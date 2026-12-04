@@ -21,7 +21,7 @@ the analog sticks.
 
 Copy the `.muxapp` into the `ARCHIVE` folder at the root of the first SD card, install it
 from **Applications → Archive Manager** (it lands in `MUOS/application/Jaffedrone`), then open
-**Applications → Jaffedrone**. Press MENU to quit. By hand instead, unzip the `.muxapp` and copy its `Jaffedrone` folder into
+**Applications → Jaffedrone**. Press MENU to quit; hold it for the audio settings. By hand instead, unzip the `.muxapp` and copy its `Jaffedrone` folder into
 `MUOS/application/`. The app reads MustardOS's own controller, so the buttons are as labelled whatever A/B
 layout MustardOS is set to; the log names the controller it found. On the Brick Pro the screen can stay dark
 after an app opens under MustardOS (it plays, but nothing shows until the power button sleeps and wakes the
@@ -491,7 +491,17 @@ on the shoulder buttons.
 | L1 / R1 | previous / next page |
 | START + B | MIDI learn: on SOUND, COMPOSE, MIX or SONG, the selected control; then move a knob or slider. Again: cancel |
 | START + A | PLAY MODE: RINGS or LATCH (see Latch) |
-| MENU | exit |
+| MENU | exit (when it's let go) |
+| hold MENU | the audio pop-up, over any page (see below) |
+
+**The audio pop-up (hold MENU):** the sound settings, the same in every TrimUI app on brickio, over the page;
+the drone plays on and START still starts and stops it. Up / down choose a row, left / right (or Y / X) change
+it, A runs it, B or MENU closes it. OUTPUT (AUTO, a USB interface first, or one by name), OUT CH (the pair of a
+multichannel interface), BUFFER (AUTO or 32-2048 frames; A keeps the buffer running now, AUTO's after it grew,
+as that interface's own), AUDIO MODE (full speed, interrupts off the audio cores: OFF at once, ON from the next
+start) and DRIVER (brickio's newer USB audio driver or the kernel's own, from the next start); below them what
+runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`, `JD_DRIVER` and `JD_BUFFER` in
+`launch.sh` still win.
 
 **Combos:** holding R2 (or L2) and pressing another button is an edit, as listed above. On PLAY, R2 held alone
 bows; once R2 is used for an edit the bow lifts (in LATCH, the string goes back as it was).

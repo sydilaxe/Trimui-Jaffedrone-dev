@@ -35,6 +35,7 @@
 #include "log.h"
 #include "perflog.h"
 #include "usbaudio.h"
+#include "uapanel.h"
 #include "blinkauto.h"
 #include "midi.h"
 #include "sticks.h"
@@ -606,6 +607,51 @@ static int map_key(SDL_Keycode k)
     }
 }
 
+/* ---- brickio's audio pop-up (uapanel): hold MENU over any page for the sound settings, the same in every app.
+ * A tap of MENU is still the page's (quit, or closing the update prompt), now on release. While the pop-up is up
+ * the buttons are its own, but START still starts and stops, and a button let go always reaches the page */
+static int pop_held_menu;
+static void pop_ui_button(int b, int down)
+{
+    if (b < 0 || b >= BTN_COUNT)
+        return;
+    Uint32 now = SDL_GetTicks();
+    if (b == BTN_MENU) {
+        if (down == pop_held_menu)
+            return;
+        pop_held_menu = down;
+        if (down)
+            uap_menu_press(now);
+        else if (uap_menu_release(now) == UAP_MENU_QUIT)
+            ui_button(BTN_MENU, 1), ui_button(BTN_MENU, 0); /* the tap, as the page has always had it */
+        return;
+    }
+    if (down && pop_held_menu)
+        uap_menu_combo();
+    if (down && uap_is_open() && b != BTN_START) {
+        static const int map[BTN_COUNT] = {[BTN_UP] = UAP_UP + 1, [BTN_DOWN] = UAP_DOWN + 1, [BTN_LEFT] = UAP_LEFT + 1,
+                                           [BTN_RIGHT] = UAP_RIGHT + 1, [BTN_A] = UAP_A + 1, [BTN_B] = UAP_B + 1,
+                                           [BTN_X] = UAP_X + 1, [BTN_Y] = UAP_Y + 1, [BTN_L1] = UAP_L1 + 1,
+                                           [BTN_R1] = UAP_R1 + 1};
+        if (map[b])
+            uap_button(map[b] - 1);
+        return;
+    }
+    ui_button(b, down);
+}
+
+static void pop_fill(int x, int y, int w, int h, unsigned rgb, void *ud) { (void)ud, gfx_fill(x, y, w, h, rgb); }
+static void pop_text(int x, int y, const char *t, unsigned rgb, void *ud) { (void)ud, gfx_text(x, y, t, rgb, FONT_SMALL); }
+static void pop_draw(uint32_t *frame)
+{
+    /* Jaffedrone's colours (ui.c): panel, line, copper, text, dim, panel 2, sea, red */
+    const UapDraw d = {pop_fill, pop_text, gfx_text_w("M", FONT_SMALL), gfx_font_h(FONT_SMALL), 0, 0x1c1f27, 0x3a3f4c,
+                       0xb3875c, 0xf2ebdd, 0x7d7f8a, 0x282c37, 0x7fd1a8, 0xff5a50, NULL};
+    gfx_target(frame);
+    gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
+    uap_draw(&d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
+}
+
 static int hat_was;
 static void on_hat(int v)
 {
@@ -613,7 +659,7 @@ static void on_hat(int v)
     static const int btn[4] = {BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT};
     for (int i = 0; i < 4; i++)
         if ((v ^ hat_was) & bits[i])
-            ui_button(btn[i], (v & bits[i]) != 0);
+            pop_ui_button(btn[i], (v & bits[i]) != 0);
     hat_was = v;
 }
 
@@ -811,7 +857,7 @@ static void on_event(const SDL_Event *e)
     case SDL_KEYDOWN:
     case SDL_KEYUP:
         if (!e->key.repeat)
-            ui_button(map_key(e->key.keysym.sym), e->type == SDL_KEYDOWN);
+            pop_ui_button(map_key(e->key.keysym.sym), e->type == SDL_KEYDOWN);
         break;
     case SDL_JOYBUTTONDOWN:
     case SDL_JOYBUTTONUP: {
@@ -825,7 +871,7 @@ static void on_event(const SDL_Event *e)
         if (pad < 0)
             break;
         if (m >= 0 && m < BTN_COUNT)
-            ui_button(m, down);
+            pop_ui_button(m, down);
 #ifdef JD_BRICKPRO
         else if (m == JB_L3) {
             if (down) {
@@ -1081,6 +1127,10 @@ int main(int argc, char **argv)
     }
     /* the Wi-Fi sync (HI5S) needs Wi-Fi: brickio's audio mode leaves it on (JD_WIFI=0 still turns it off) */
     setenv("JD_WIFI", "1", 0);
+    if (use_bio) {
+        uap_set_title("Jaffedrone");
+        ua_settings("audio.txt"); /* the pop-up's audio mode and driver, read before they start */
+    }
     if (use_bio)
         ua_pin("JD"); /* brickio's output thread a core of its own: before SDL's threads and MIDI's */
     pthread_mutexattr_t ma;
@@ -1264,6 +1314,10 @@ int main(int argc, char **argv)
         Uint32 now = SDL_GetTicks();
         ui_tick((int)(now - last));
         last = now;
+        if (uap_menu_tick(now) == UAP_MENU_OPEN && !use_bio) {
+            uap_open(0);
+            ui_notice("THE AUDIO POP-UP NEEDS BRICKIO");
+        }
         if ((Sint32)(now - next_draw) < 0) {
             SDL_Delay(2);
             continue;
@@ -1319,6 +1373,8 @@ int main(int argc, char **argv)
         int splash = ui_splash_showing();
         uint64_t f0 = now_us();
         ui_draw(fb);
+        if (uap_is_open())
+            pop_draw(fb);
         present(fb, &dst, rot);
         perf_frame(now_us() - f0);
         perf_tick();
