@@ -23,6 +23,13 @@ export LD_LIBRARY_PATH="/usr/lib:$LD_LIBRARY_PATH"
 
 # Optional settings, before ./jaffedrone (for example JD_BUFFER=256 ./jaffedrone):
 #   JD_BUFFER=256      smaller audio buffers: less delay from a press to the sound (512 by default)
+#   Audio mode and the newer USB audio driver are on by default (the log: "audio mode:", "driver:", and
+#   LATENCY / ISSUE / SUMMARY lines for the latency and any dropouts):
+#   JD_TUNE=0          no audio mode (full CPU speed, other interrupts off the audio cores; Wi-Fi stays on for the
+#                      Wi-Fi sync: JD_WIFI=0 turns it off too; all put back on exit)
+#   JD_DRIVER=builtin  the Brick's own 4.9 USB audio driver, not Linux 5.15's (snd-usb-audio-bk.ko). A run with the
+#                      newer one that doesn't end cleanly writes driver-off.txt and turns it off: delete that file
+#                      to try it again
 #   JD_RATE=44100      a lower sample rate
 #   JD_SPLIT=0         make all the sound on one core, as on the Miyoo
 #   JD_AUDIO_PATH=sdl  the old audio path (SDL, through PipeWire) instead of brickio's direct one
