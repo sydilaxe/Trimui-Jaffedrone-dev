@@ -1079,6 +1079,8 @@ int main(int argc, char **argv)
         const char *p = getenv("JD_AUDIO_PATH");
         use_bio = !(p && !strcasecmp(p, "sdl"));
     }
+    /* the Wi-Fi sync (HI5S) needs Wi-Fi: brickio's audio mode leaves it on (JD_WIFI=0 still turns it off) */
+    setenv("JD_WIFI", "1", 0);
     if (use_bio)
         ua_pin("JD"); /* brickio's output thread a core of its own: before SDL's threads and MIDI's */
     pthread_mutexattr_t ma;
