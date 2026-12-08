@@ -268,9 +268,10 @@ static void bio_latency(void)
         return;
     bio_lat_ms = st.latency_ms;
     int lat = env_int("JD_SYNC_LATENCY", (int)(st.latency_ms * rate / 1000.f));
-    lock();
-    aclock_init(rate, lat);
-    unlock();
+    /* taken gradually, the audio clock not started over (it was set up at the start, and starts its loop
+     * over by itself when the sound stops or the buffer changes): starting it over at each change (about
+     * 12 a second with two streams on the bluebox) made the clock out follow the callbacks' raw jitter */
+    aclock_set_latency(lat);
     out_lat_frames = lat;
     midi_set_latency((float)(lat + (use_ahead ? ahead_frames : 0)) / rate);
     perf_log("AUDIO", "latency %.1f ms (%s): the clock out and the link timed to it", st.latency_ms,
