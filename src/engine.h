@@ -11,7 +11,7 @@
 /* shown on the info screen and the manual; a release build sets it from the tag
    (`make JD_VERSION=0.8.0`), so this is only the version of a local build */
 #ifndef JD_VERSION
-#define JD_VERSION "0.7.0"
+#define JD_VERSION "0.9.1"
 #endif
 
 #define NS 5
