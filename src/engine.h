@@ -21,7 +21,7 @@
  * no time and leave the sound as it would be without them. */
 #define NKEY 8
 #define NV (NS + NKEY)
-#define NSP 29 /* params per string */
+#define NSP 34 /* params per string */
 #define NGP 34 /* global params */
 #define NPROG 16 /* chords in the progression memory */
 #define NPRESET 10
@@ -36,7 +36,16 @@
  * (off: the bow plays continuously). Ring fields: on, steps, pulses, rotate. */
 enum { SP_NOTE, SP_FINE, SP_LEVEL, SP_BOW, SP_DECAY, SP_BRIGHT, SP_FOLD, SP_STIFF, SP_POS, SP_BUZZ,
        SP_PON, SP_PSTEPS, SP_PPULSES, SP_PROT, SP_BON, SP_BSTEPS, SP_BPULSES, SP_BROT, SP_RATE, SP_PAN,
-       SP_PCHANCE, SP_BCHANCE, SP_HARM, SP_GATE, SP_VOICE, SP_RELEASE, SP_LATK, SP_LISTEN, SP_ACCENT };
+       SP_PCHANCE, SP_BCHANCE, SP_HARM, SP_GATE, SP_VOICE, SP_RELEASE, SP_LATK, SP_LISTEN, SP_ACCENT,
+       SP_PPHASE, SP_BPHASE, SP_SWING, SP_FEEL, SP_LOOSE };
+/* The rings' motion (JDR20, as AmbleLite's percussion lanes move; 0 everywhere in an older song):
+ * SP_PPHASE / SP_BPHASE: each ring turns on one step every 16, 8, 4, 2 or 1 bars (OFF: it stays), back
+ * where it was at START, so the strings drift against each other and come back in line (Reich).
+ * SP_SWING with SP_FEEL: each step's hit held back by SWING x the feel's share of half a step, over
+ * four steps (SWING 0 1 0 1, LILT 0 .5 .25 .75, DRAG 0 .25 .5 .75, LIMP 0 0 1 0).
+ * SP_LOOSE: the hits a little late at random (up to about 15 ms) and their strength more varied. */
+#define NPHASE 6
+enum { FEEL_SWING, FEEL_LILT, FEEL_DRAG, FEEL_LIMP, NFEEL };
 /* SP_RATE: the rings' step length, straight, triplet, dotted or quintuple
  * (engine_rate_step walks them shortest to longest), so strings can play
  * three against four, five against four ...
@@ -157,6 +166,7 @@ typedef struct {
     volatile float lfo_val[NLFO]; /* 0..1 for the display */
     volatile float bin_hz;        /* the binaural beat now, in Hz */
     volatile int step[NS][NRING];   /* current step of each ring */
+    volatile int phase_rot[NS][NRING]; /* the steps PHASE has turned each ring on since START */
     volatile float flash[NS][NRING]; /* 1 on a hit, fading (display) */
     volatile float bow_env[NS];     /* how open each bow is now */
     volatile float hand_env[NS];    /* the hand bow alone */

@@ -11,7 +11,7 @@ enum {
     BTN_COUNT
 };
 
-enum { PAGE_PLAY, PAGE_SOUND, PAGE_COMPOSE, PAGE_MIX, PAGE_SONG, PAGE_MIDI, PAGE_COUNT };
+enum { PAGE_PLAY, PAGE_RHYTHM, PAGE_SOUND, PAGE_COMPOSE, PAGE_MIX, PAGE_SONG, PAGE_MIDI, PAGE_COUNT };
 
 /* Set by the platform to serialise UI edits against the audio callback. */
 extern void (*ui_lock)(void);

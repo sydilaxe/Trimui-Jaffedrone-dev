@@ -285,6 +285,22 @@ Each string has an **ACCENT** (MIX page, 0-100): how hard its pluck ring's hits 
 each hit the bow lifts for a moment and the hit is louder, pushed out for about 70 ms. At 0 the hits sound
 as they always did; songs from before it load with 0.
 
+### Motion (RHYTHM page)
+
+The rings can move on their own, as AmbleLite's percussion lanes do, so a pattern breathes and drifts instead
+of looping exactly. All four are 0 in a song saved before this version, which plays as it did; the default song
+moves a little (string 2's pluck ring turns every 8 bars, string 5 lilts loosely).
+
+- **P PHASE / B PHASE:** the ring turns on one step every 16, 8, 4, 2 or 1 bars, so strings drift against each
+  other and come back in line, as in Reich's phasing. START brings every ring back to where it was. On PLAY the
+  pattern visibly swings round as it turns.
+- **SWING** with a **FEEL:** each hit held back by up to half a step, in a shape over four steps: SWING (the
+  2nd and 4th late), LILT (0, 1/2, 1/4, 3/4 of the way), DRAG (later and later) or LIMP (only the 3rd).
+- **LOOSE:** the hits a little late at random (up to about 15 ms) and their strength more varied.
+
+The RHYTHM page also has every ring setting of every string to the number (RATE, steps, pulses, rotation,
+phase for each ring); Y / X lower or raise a row and A on a ring's rows switches that ring.
+
 Each string also has a **GATE** (MIX page): how far its sound follows its own bow ring. At 0 the bow ring
 only shapes the bowing; at 100 it gates the string's level as well. This replaces the old master gate.
 You can always pluck or bow a string by hand on top of the rings, and mute any string from the PLAY page.
@@ -359,6 +375,9 @@ The strings are not re-plucked on a change. They keep ringing and slide to the n
   corners, and the pulses are joined into an inner shape that lights on each pluck and fills as the bow swells.
   The band at the top shows the scale, the current chord and the bars until the next change.
 - **The quiet view** (START + R2 on PLAY): only the five strings and their rings, for meditation.
+- **RHYTHM:** every ring setting of every string to the number, and their motion: PHASE, SWING, FEEL and
+  LOOSE (see [Motion](#motion-rhythm-page)). Each ring also shows its step length under it on PLAY, and a dot
+  sweeps round it from the step sounding to the next.
 - **SOUND:** tone and sound shaping. The engine, exciter and material at the top, then each string's note,
   harmonic touch, bow, decay, brightness, fold,
   stiffness, pick position and buzz, then coupling, body, tone and the sympathetic strings.
@@ -489,7 +508,7 @@ on the shoulder buttons.
 | SELECT | next chord |
 | START (tap) | start / stop the drone (its rings, chord changes and clock): the only way it starts, besides a MIDI or Wi-Fi sync START. Playing by hand or from MIDI sounds with the drone stopped, and never starts it |
 | L1 / R1 | previous / next page |
-| START + B | MIDI learn: on SOUND, COMPOSE, MIX or SONG, the selected control; then move a knob or slider. Again: cancel |
+| START + B | MIDI learn: on RHYTHM, SOUND, COMPOSE, MIX or SONG, the selected control; then move a knob or slider. Again: cancel |
 | START + A | PLAY MODE: RINGS or LATCH (see Latch) |
 | MENU | exit (when it's let go) |
 | hold MENU | the audio pop-up, over any page (see below) |
@@ -570,7 +589,7 @@ are found as they are plugged in, and a message names each one.
   chooses the string, 14-29 its voice, 85-90 the engine, 102-112 the string's rings, 113-119 the play).
   A voice's setting moves the voice of the channel the CC comes on (the selected one on other channels).
   [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
-- **MIDI learn:** on SOUND, COMPOSE, MIX or SONG, select a control, press **START + B** and move a knob:
+- **MIDI learn:** on RHYTHM, SOUND, COMPOSE, MIX or SONG, select a control, press **START + B** and move a knob:
   that CC now sets it (a CC sets one thing; one already mapped leaves its old setting). On the MIDI page the
   map lists every CC: **A** learns an entry's CC again, **Y / X** change it by hand, **R2 + Y** forgets it.
   CCs 1, 64, 74, 91, 120 and 123 are fixed. The MIDI page's settings and map belong to the Brick, not the

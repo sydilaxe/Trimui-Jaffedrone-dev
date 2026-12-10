@@ -363,22 +363,23 @@ def build(out):
                                          "changes and clock. Only START (or a MIDI or Wi-Fi START) starts it; "
                                          "playing by hand or from MIDI sounds with it stopped"),
                       (num(2), B("L1") + " / " + B("R1"),
-                       "previous / next page: PLAY, SOUND, COMPOSE, MIX, SONG, MIDI"),
+                       "previous / next page: PLAY, RHYTHM, SOUND, COMPOSE, MIX, SONG, MIDI"),
                       ("", B("SELECT"), "the next chord"),
                       (num(3), B("MENU"), "leave the app")], widths=(9 * mm, 30 * mm, None)),
                Spacer(1, 6),
                Paragraph("Listen on headphones for the deepest low end and for binaural beats; the speaker "
                          "plays little below about 200 Hz.", SMALL))]
 
-    # -------------------------------------------------- the six pages
-    s += [Paragraph("The six pages", H2)]
-    thumbs = [("play", "PLAY: the strings and their rhythms"), ("wind_sound", "SOUND: each voice's tone"),
+    # -------------------------------------------------- the seven pages
+    s += [Paragraph("The seven pages", H2)]
+    thumbs = [("play", "PLAY: the strings and their rhythms"), ("rhythm", "RHYTHM: the rings to the number, "
+              "and how they move"), ("wind_sound", "SOUND: each voice's tone"),
               ("compose", "COMPOSE: scale, chords, change"), ("mix", "MIX: levels and effects"),
               ("song", "SONG: presets, chord memory, key"), ("midi", "MIDI: channels, keys, clock, CC map")]
     cells = []
     for name, cap in thumbs:
-        cells.append([ImageFlow(name, 82), Paragraph(cap, CAP)])
-    t = Table([[c[0] for c in cells], [c[1] for c in cells]], colWidths=[87] * 6)
+        cells.append([ImageFlow(name, 70), Paragraph(cap, CAP)])
+    t = Table([[c[0] for c in cells], [c[1] for c in cells]], colWidths=[74] * 7)
     t.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("LEFTPADDING", (0, 0), (-1, -1), 2),
                            ("RIGHTPADDING", (0, 0), (-1, -1), 2)]))
     s += [t, Paragraph(B("R1") + " moves right along the tabs at the top, " + B("L1") + " left, on every "
@@ -415,6 +416,27 @@ def build(out):
                      widths=(9 * mm, 22 * mm, None))),
           Paragraph("A new step length takes over on its own next step, the ring going on from where it was, "
                     "so it never jumps mid-pattern.", SMALL), PageBreak()]
+
+    # -------------------------------------------------- RHYTHM
+    s += [Paragraph("RHYTHM: the rings, and how they move", H1),
+          Paragraph("Every ring setting of every string on one page, to the number, and the four that make the "
+                    "rings move, as AmbleLite's percussion lanes move. " + B("Y") + " / " + B("X") + " lower or "
+                    "raise a row; " + B("A") + " on a ring's rows switches that ring on or off.", P),
+          ImageFlow("rhythm", 300), Spacer(1, 6),
+          table([("RATE", "the step both rings keep: a note value in a feel, as on PLAY"),
+                 ("P / B STEPS, PULSES, ROTATE", "the pluck ring and the bow ring, as on PLAY"),
+                 ("P / B PHASE", "the ring turns on one step every 16, 8, 4, 2 or 1 bars, so strings drift "
+                                 "against each other and come back in line (Reich's phasing); START brings it "
+                                 "back home. On PLAY the pattern swings round as it turns"),
+                 ("SWING", "how far every other hit is held back, up to half a step"),
+                 ("FEEL", "the shape of the hold over four steps: SWING (the 2nd and 4th late), LILT (a rolling "
+                          "late-later-latest), DRAG (later and later) or LIMP (only the 3rd)"),
+                 ("LOOSE", "hits a little late at random (up to about 15 ms) and their strength more varied: "
+                           "a hand, not a machine")], widths=(48 * mm, None)),
+          Spacer(1, 6),
+          Paragraph("The default song moves a little: string 2's pluck ring turns a step every 8 bars and "
+                    "string 5 lilts, loosely. A song saved before this version loads with no motion and plays "
+                    "as it did.", SMALL), PageBreak()]
 
     # -------------------------------------------------- PLAY: by hand
     s += [Paragraph("Playing by hand", H1),
