@@ -33,6 +33,10 @@ int ui_quit_requested(void);
 int ui_splash_showing(void); /* the start-up screen is up */
 int ui_take_changed(void);
 int ui_selected_string(void);      /* the string hand playing plays (the sticks, too) */
+/* START held on PLAY: the selected ring (the right stick turns it while held, springing back), else -1;
+ * moved: the stick did, so START let go doesn't start or stop */
+int ui_scrub_ring(int moved);
+int ui_lanes(void); /* PLAY shows the lanes (START + Y) */
 int ui_page(void); /* the page shown (PAGE_PLAY ..) */
 void ui_notice(const char *msg);
 /* MIDI CC: a setting by its CC number, as the MIDI page maps them (learned,

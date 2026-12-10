@@ -109,6 +109,8 @@ jobs:
           grep -q "^polyrhythm: .*: 1$" $r
           grep -q "^rate grid: .*: 1$" $r
           grep -q "^ring motion: .*: 1$" $r
+          grep -q "^rings together: .*: 1$" $r
+          grep -q "^lanes view: .*: 1$" $r
           grep -q "^midi key play: .*: 1$" $r
           grep -q "^stopped: .*the drone still stopped (1: 1); R2 + up lifts the bow .*(1: 1)$" $r
           grep -q "^midi cc: .*not queued: 1$" $r

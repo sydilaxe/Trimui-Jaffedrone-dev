@@ -21,7 +21,7 @@
  * no time and leave the sound as it would be without them. */
 #define NKEY 8
 #define NV (NS + NKEY)
-#define NSP 34 /* params per string */
+#define NSP 37 /* params per string */
 #define NGP 34 /* global params */
 #define NPROG 16 /* chords in the progression memory */
 #define NPRESET 10
@@ -37,7 +37,7 @@
 enum { SP_NOTE, SP_FINE, SP_LEVEL, SP_BOW, SP_DECAY, SP_BRIGHT, SP_FOLD, SP_STIFF, SP_POS, SP_BUZZ,
        SP_PON, SP_PSTEPS, SP_PPULSES, SP_PROT, SP_BON, SP_BSTEPS, SP_BPULSES, SP_BROT, SP_RATE, SP_PAN,
        SP_PCHANCE, SP_BCHANCE, SP_HARM, SP_GATE, SP_VOICE, SP_RELEASE, SP_LATK, SP_LISTEN, SP_ACCENT,
-       SP_PPHASE, SP_BPHASE, SP_SWING, SP_FEEL, SP_LOOSE };
+       SP_PPHASE, SP_BPHASE, SP_SWING, SP_FEEL, SP_LOOSE, SP_COMP, SP_BRATE, SP_BLEN };
 /* The rings' motion (JDR20, as AmbleLite's percussion lanes move; 0 everywhere in an older song):
  * SP_PPHASE / SP_BPHASE: each ring turns on one step every 16, 8, 4, 2 or 1 bars (OFF: it stays), back
  * where it was at START, so the strings drift against each other and come back in line (Reich).
@@ -45,6 +45,15 @@ enum { SP_NOTE, SP_FINE, SP_LEVEL, SP_BOW, SP_DECAY, SP_BRIGHT, SP_FOLD, SP_STIF
  * four steps (SWING 0 1 0 1, LILT 0 .5 .25 .75, DRAG 0 .25 .5 .75, LIMP 0 0 1 0).
  * SP_LOOSE: the hits a little late at random (up to about 15 ms) and their strength more varied. */
 #define NPHASE 6
+/* SP_COMP (interlock, as a gamelan's paired parts): the pluck ring listens to the previous string's pluck
+ * ring (string 1 to string 5), as set, its pulses where it's on and the string isn't muted (not its own
+ * COMP or CHANCE). AVOID: a hit that lands with one of that ring's is left out; FILL: this ring plays
+ * each of its own steps on which that ring is silent (its own pulses aside).
+ * SP_BRATE: the bow ring's own step length (0: SAME as RATE, else rate + 1).
+ * SP_BLEN: how long each bow ring pulse holds the bow open (0: STEP, open until the next step as
+ * before; then 1/4, 1/2, 3/4 of a step, 2, 3, 4, 8 steps, through the rests). */
+enum { COMP_OFF, COMP_AVOID, COMP_FILL, NCOMP };
+#define NBLEN 8
 enum { FEEL_SWING, FEEL_LILT, FEEL_DRAG, FEEL_LIMP, NFEEL };
 /* SP_RATE: the rings' step length, straight, triplet, dotted or quintuple
  * (engine_rate_step walks them shortest to longest), so strings can play
@@ -135,7 +144,9 @@ enum { MODE_MONO, MODE_CHORD };
  * them and keep its tempo only (over the Brick link, its bar too). Both
  * belong to the unit, like WIFI SYNC: loading a preset keeps them. */
 enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
-enum { LT_CUTOFF, LT_LEVEL, LT_PITCH, LT_BOW, LT_DELAY, LT_VERB, NLT };
+/* LT_SWING .. LT_ROTATE move the rings: SWING and LOOSE up or down by half the depth, each ring's pulses
+ * and rotation up to half its steps either way (every string alike; the song's values in the middle) */
+enum { LT_CUTOFF, LT_LEVEL, LT_PITCH, LT_BOW, LT_DELAY, LT_VERB, LT_SWING, LT_LOOSE, LT_PULSES, LT_ROTATE, NLT };
 enum { SH_SINE, SH_TRI, SH_SAW, SH_SQUARE, SH_RANDOM, NSH };
 
 typedef struct {
@@ -167,6 +178,8 @@ typedef struct {
     volatile float bin_hz;        /* the binaural beat now, in Hz */
     volatile int step[NS][NRING];   /* current step of each ring */
     volatile int phase_rot[NS][NRING]; /* the steps PHASE has turned each ring on since START */
+    volatile int rot_mod[NS][NRING];   /* the rotation the LFOs and the stick add now */
+    volatile int pulse_mod[NS][NRING]; /* the pulses the LFOs add (or take) now */
     volatile float flash[NS][NRING]; /* 1 on a hit, fading (display) */
     volatile float bow_env[NS];     /* how open each bow is now */
     volatile float hand_env[NS];    /* the hand bow alone */
@@ -291,6 +304,13 @@ int engine_latch_state(int v); /* LATCH: how voice v (a string or a key voice) d
 void engine_next_chord(void);  /* the next chord of the progression */
 void engine_set_scale(int sc); /* retune: each string moves to the nearest degree */
 void engine_euclid_random(int s, int ring); /* a new simple rhythm for one ring */
+int engine_ring_rate(int s, int ring); /* the rate ring plays at (the bow's own, or RATE) */
+/* the Brick Pro's stick, scrubbing: ring turned on (or back) this many steps while held; 0 lets it spring back */
+void engine_scrub(int s, int ring, int steps);
+/* the lanes: whether ring of string s hits on 24th k (k: engine_position() * 6), as the ring is now (its
+ * PHASE, the LFOs, the stick and COMP; not CHANCE, nor a rate change to come): 1 a pulse, 0 a rest, 2 a
+ * pulse COMP leaves out, -1 no step of that ring starts there */
+int engine_lane_hit(int s, int ring, int64_t k);
 int euclid_hit(int steps, int pulses, int rot, int step);
 int engine_nscales(void);
 const char *engine_scale_name(int sc);

@@ -358,6 +358,7 @@ int main(int argc, char **argv)
     const int secs = 12, chunk = RATE / 100;
     int16_t *pcm = malloc(sizeof(int16_t) * 2 * RATE * secs);
     static const char *const pages[PAGE_COUNT] = {"play", "rhythm", "sound", "compose", "mix", "song", "midi"};
+    int lanes_on = 0, lanes_off = 0;
     for (int t = 0, f = 0; t < secs * 100; t++, f += chunk) {
         engine_render(pcm + 2 * f, chunk);
         ui_tick(10);
@@ -381,7 +382,20 @@ int main(int argc, char **argv)
             shot(out, "play_bow", fb);
             ui_button(BTN_R2, 0);
         }
+        if (t == 570) { /* START + Y: the lanes (string 3 avoiding string 2's pulses, for the picture) */
+            song.sp[2][SP_COMP] = COMP_AVOID, song.sp[2][SP_RATE] = 1, song.sp[2][SP_PSTEPS] = 8, song.sp[2][SP_PPULSES] = 5;
+            ui_button(BTN_START, 1), press(BTN_Y), ui_button(BTN_START, 0);
+            lanes_on = ui_lanes() && live.playing;
+        }
+        if (t == 640) {
+            shot(out, "lanes", fb);
+            ui_button(BTN_START, 1), press(BTN_Y), ui_button(BTN_START, 0);
+            lanes_off = !ui_lanes() && live.playing;
+            song_default();
+        }
     }
+    printf("lanes view: START + Y on PLAY shows the lanes, the drone going on %d, again the rings %d: %d\n", lanes_on,
+           lanes_off, lanes_on && lanes_off);
     /* the Brick Pro's right stick on SOUND: R3 maps FOLD of string 2, and
      * the stick plays it and HARM (the marks light while it moves them) */
     {
@@ -1052,12 +1066,133 @@ int main(int argc, char **argv)
         int old_still = song_load(p19) && song.sp[2][SP_ACCENT] == o19.sp[2][SP_ACCENT];
         for (int v = 0; v < NS; v++)
             old_still &= !song.sp[v][SP_PPHASE] && !song.sp[v][SP_BPHASE] && !song.sp[v][SP_SWING] &&
-                         !song.sp[v][SP_LOOSE] && !song.sp[v][SP_FEEL];
+                         !song.sp[v][SP_LOOSE] && !song.sp[v][SP_FEEL] && !song.sp[v][SP_COMP] &&
+                         !song.sp[v][SP_BRATE] && !song.sp[v][SP_BLEN];
         song_default();
         printf("ring motion: PHASE 1 BAR turned %d in 4 bars (want 4), the bow ring %d, back at START %d (1: %d); "
                "SWING onsets on the grid / half a step late: straight %.0f/%.0f, swung %.0f/%.0f (1: %d); the default song moves %d, a JDR19 song "
                "still %d: %d\n", turned, bow_still, back, phase_ok, gap_even[0], gap_odd[0], gap_even[1], gap_odd[1],
                swing_ok, def_moves, old_still, phase_ok && swing_ok && def_moves && old_still);
+    }
+
+    /* the rings together: COMP (string 2 avoids or fills string 1's pulses, in the lanes and in what
+     * plays), the bow ring on its own rate, B LENGTH, the LFOs on the rings, the stick's scrub */
+    {
+        song_default();
+        song.gp[GP_CHANGES] = 0, song.gp[GP_BPM] = 120;
+        for (int l = 0; l < NLFO; l++)
+            song.lfo[l][LP_DEPTH] = 0;
+        for (int v = 0; v < NS; v++) {
+            int *P = song.sp[v];
+            P[SP_PPHASE] = P[SP_BPHASE] = P[SP_SWING] = P[SP_LOOSE] = 0, P[SP_PCHANCE] = P[SP_BCHANCE] = 100;
+        }
+        int *A = song.sp[0], *B = song.sp[1];
+        A[SP_PON] = 1, A[SP_PSTEPS] = 8, A[SP_PPULSES] = 3, A[SP_PROT] = 0, A[SP_RATE] = 1; /* E(3,8) on 1/8 */
+        B[SP_PON] = 1, B[SP_PSTEPS] = 8, B[SP_PPULSES] = 5, B[SP_PROT] = 0, B[SP_RATE] = 1; /* E(5,8) */
+        song.on[0] = song.on[1] = 1;
+        engine_init(RATE);
+        int both = 0, b_off = 0, b_avoid = 0, b_fill = 0, b_left_out = 0, together = 0;
+        for (int c = 0; c < 3; c++) {
+            B[SP_COMP] = c;
+            for (int64_t k = 0; k < 96; k += 12) { /* a bar of eighths */
+                int a = engine_lane_hit(0, RING_PLUCK, k), b = engine_lane_hit(1, RING_PLUCK, k);
+                if (c == 0)
+                    b_off += b == 1, both += a == 1 && b == 1;
+                if (c == 1)
+                    b_avoid += b == 1, b_left_out += b == 2, together += a == 1 && b == 1;
+                if (c == 2)
+                    b_fill += b == 1, together += a == 1 && b == 1;
+            }
+        }
+        /* E(3,8) and E(5,8) from step 0 share 3 pulses: AVOID keeps 2 of 5, FILL plays the 5 gaps */
+        int comp_ok = b_off == 5 && both > 0 && b_avoid == 5 - both && b_left_out == both && b_fill == 5 && together == 0;
+        /* and in what plays: string 2's plucks over 2 bars, counted by its ring's flashes (pluck counts) */
+        int played[3] = {0, 0, 0};
+        for (int c = 0; c < 3; c++) {
+            B[SP_COMP] = c;
+            engine_init(RATE);
+            engine_set_playing(1);
+            float was = 0.f;
+            for (int i = 0; i < 4000; i++) { /* 4 s: 2 bars at 120 */
+                engine_render(pcm, RATE / 1000);
+                float fl = live.flash[1][RING_PLUCK];
+                played[c] += fl > was + 0.5f;
+                was = fl;
+            }
+            engine_set_playing(0);
+        }
+        int play_ok = played[0] == 10 && played[1] == 2 * (5 - both) && played[2] == 10;
+        B[SP_COMP] = 0;
+
+        /* the bow ring on its own rate: 1/4T against the pluck's 1/8, 6 steps a bar against 8 */
+        B[SP_BON] = 1, B[SP_BSTEPS] = 16, B[SP_BPULSES] = 4, B[SP_BRATE] = 9 + 1; /* rate 9: 1/4T */
+        engine_init(RATE);
+        engine_set_playing(1);
+        int pl = -1, bl = -1, p_steps = 0, b_steps = 0;
+        for (int i = 0; i < 2000; i++) { /* a bar */
+            engine_render(pcm, RATE / 1000);
+            p_steps += live.step[1][RING_PLUCK] != pl, pl = live.step[1][RING_PLUCK];
+            b_steps += live.step[1][RING_BOW] != bl, bl = live.step[1][RING_BOW];
+        }
+        engine_set_playing(0);
+        int own_ok = engine_ring_rate(1, RING_BOW) == 9 && engine_ring_rate(1, RING_PLUCK) == 1 && p_steps >= 8 &&
+                     p_steps <= 9 && b_steps >= 6 && b_steps <= 7;
+        B[SP_BRATE] = 0;
+
+        /* B LENGTH: a bow pulse on every 4th 1/8 step; the share of the time the bow is open */
+        float open_share[3];
+        static const int lens[3] = {0, 1, 5}; /* STEP, 1/4 STEP, 3 STEPS */
+        for (int t = 0; t < 3; t++) {
+            B[SP_BSTEPS] = 4, B[SP_BPULSES] = 1, B[SP_BROT] = 0, B[SP_BLEN] = lens[t];
+            engine_init(RATE);
+            engine_set_playing(1);
+            int open = 0, n = 0;
+            for (int i = 0; i < 4000; i++) {
+                engine_render(pcm, RATE / 1000);
+                if (i > 100)
+                    open += live.bow_env[1] > 0.5f, n++;
+            }
+            engine_set_playing(0);
+            open_share[t] = (float)open / n;
+        }
+        int len_ok = open_share[1] < open_share[0] - 0.05f && open_share[2] > open_share[0] + 0.2f;
+        B[SP_BLEN] = 0, B[SP_BON] = 0;
+
+        /* the LFOs on the rings: PULSES and ROTATE move them while it plays */
+        song.lfo[0][LP_TARGET] = LT_PULSES, song.lfo[0][LP_DEPTH] = 100, song.lfo[0][LP_RATE] = 2; /* (1 BAR: the rings look at it on their steps) */
+        song.lfo[1][LP_TARGET] = LT_ROTATE, song.lfo[1][LP_DEPTH] = 100, song.lfo[1][LP_RATE] = 2;
+        engine_init(RATE);
+        engine_set_playing(1);
+        int pm_lo = 0, pm_hi = 0, rm_moved = 0;
+        for (int i = 0; i < 4000; i++) {
+            engine_render(pcm, RATE / 1000);
+            pm_lo |= live.pulse_mod[1][RING_PLUCK] < 0, pm_hi |= live.pulse_mod[1][RING_PLUCK] > 0;
+            rm_moved |= live.rot_mod[1][RING_PLUCK] != 0;
+        }
+        engine_set_playing(0);
+        int lfo_ok = pm_lo && pm_hi && rm_moved;
+        song.lfo[0][LP_DEPTH] = song.lfo[1][LP_DEPTH] = 0;
+        engine_init(RATE);
+
+        /* the stick's scrub: the ring turned 2 steps on while held, back when let go */
+        int before[8], scrubbed[8], after[8], shift_ok = 1;
+        for (int i = 0; i < 8; i++)
+            before[i] = engine_lane_hit(0, RING_PLUCK, i * 12);
+        engine_scrub(0, RING_PLUCK, 2);
+        for (int i = 0; i < 8; i++)
+            scrubbed[i] = engine_lane_hit(0, RING_PLUCK, i * 12);
+        engine_scrub(0, RING_PLUCK, 0);
+        for (int i = 0; i < 8; i++) {
+            after[i] = engine_lane_hit(0, RING_PLUCK, i * 12);
+            shift_ok &= scrubbed[(i + 2) % 8] == before[i] && after[i] == before[i];
+        }
+        song_default();
+        printf("rings together: COMP lanes OFF %d, shared %d, AVOID %d (out %d), FILL %d, together %d (1: %d); "
+               "played OFF/AVOID/FILL %d/%d/%d (1: %d); bow on its own rate %d steps to %d (1: %d); B LENGTH open "
+               "STEP %.2f 1/4 %.2f 3 STEPS %.2f (1: %d); LFO pulses -%d +%d rotate %d (1: %d); scrub %d: %d\n",
+               b_off, both, b_avoid, b_left_out, b_fill, together, comp_ok, played[0], played[1], played[2], play_ok,
+               b_steps, p_steps, own_ok, open_share[0], open_share[1], open_share[2], len_ok, pm_lo, pm_hi, rm_moved,
+               lfo_ok, shift_ok, comp_ok && play_ok && own_ok && len_ok && lfo_ok && shift_ok);
     }
 
     /* sympathetic strings: each tuning, and how much they add */

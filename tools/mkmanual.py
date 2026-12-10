@@ -407,9 +407,11 @@ def build(out):
           side(Brick("play", {"L2": 1, "UP": 2, "DOWN": 2, "LEFT": 3, "RIGHT": 3, "B": 4, "X": 5, "Y": 5, "A": 6}),
                table([(num(1), "hold " + B("L2"), "then:"),
                       (num(2), B("▲") + " " + B("▼"), "more / fewer steps"),
-                      (num(3), B("◀") + " " + B("▶"), "the step's note value (right is shorter): 1/32, 1/16, 1/8, "
-                                                             "1/4, 1/2, 1 bar, 2 bars, keeping its feel where it has one"),
-                      (num(4), B("B"), "the feel: straight, triplet, dotted, quintuple (each value has those "
+                      (num(3), B("◀") + " " + B("▶"), "the selected ring's note value (right is shorter): 1/32, "
+                                                             "1/16, 1/8, 1/4, 1/2, 1 bar, 2 bars, keeping its feel "
+                                                             "where it has one. On the bow ring it is the bow's own "
+                                                             "rate (B RATE)"),
+                      (num(4), B("B"), "its feel: straight, triplet, dotted, quintuple (each value has those "
                                        "that fit: 1/8 has all four, 1 bar only straight)"),
                       (num(5), B("X") + " " + B("Y"), "rotate the pattern on / back"),
                       (num(6), B("A"), "mute or unmute the string (a red bar marks it)")],
@@ -419,24 +421,47 @@ def build(out):
 
     # -------------------------------------------------- RHYTHM
     s += [Paragraph("RHYTHM: the rings, and how they move", H1),
-          Paragraph("Every ring setting of every string on one page, to the number, and the four that make the "
+          Paragraph("Every ring setting of every string on one page, to the number, and the ones that make the "
                     "rings move, as AmbleLite's percussion lanes move. " + B("Y") + " / " + B("X") + " lower or "
                     "raise a row; " + B("A") + " on a ring's rows switches that ring on or off.", P),
           ImageFlow("rhythm", 300), Spacer(1, 6),
-          table([("RATE", "the step both rings keep: a note value in a feel, as on PLAY"),
+          table([("RATE", "the pluck ring's step (the bow ring's too, unless it has its own): a note value in "
+                          "a feel, as on PLAY"),
                  ("P / B STEPS, PULSES, ROTATE", "the pluck ring and the bow ring, as on PLAY"),
                  ("P / B PHASE", "the ring turns on one step every 16, 8, 4, 2 or 1 bars, so strings drift "
                                  "against each other and come back in line (Reich's phasing); START brings it "
                                  "back home. On PLAY the pattern swings round as it turns"),
+                 ("COMP", "interlock, as a gamelan's paired parts: the pluck ring listens to the previous "
+                          "string's (string 1 to string 5). AVOID leaves out the hits that land with that "
+                          "ring's; FILL plays each of its own steps on which that ring is silent"),
+                 ("B RATE", "the bow ring's own step (SAME: RATE's)"),
+                 ("B LEN", "how long a bow pulse holds the bow open: STEP (until the next step), 1/4, 1/2, "
+                           "3/4 of a step for short swells, or 2, 3, 4, 8 steps through the rests"),
                  ("SWING", "how far every other hit is held back, up to half a step"),
                  ("FEEL", "the shape of the hold over four steps: SWING (the 2nd and 4th late), LILT (a rolling "
                           "late-later-latest), DRAG (later and later) or LIMP (only the 3rd)"),
                  ("LOOSE", "hits a little late at random (up to about 15 ms) and their strength more varied: "
                            "a hand, not a machine")], widths=(48 * mm, None)),
           Spacer(1, 6),
+          Paragraph("The LFOs (COMPOSE) can move the rings too, with TARGET <b>SWING</b>, <b>LOOSE</b>, "
+                    "<b>PULSES</b> or <b>ROTATE</b>: every string alike, the song's values in the middle, each "
+                    "ring's pulses and rotation up to half its steps either way.", SMALL),
           Paragraph("The default song moves a little: string 2's pluck ring turns a step every 8 bars and "
                     "string 5 lilts, loosely. A song saved before this version loads with no motion and plays "
                     "as it did.", SMALL), PageBreak()]
+
+    # -------------------------------------------------- the lanes
+    s += [Paragraph("The lanes", H1),
+          side(Brick("lanes", {"START": 1, "Y": 1}),
+               Paragraph(B("START") + " + " + B("Y") + " on PLAY shows every string's rings as lines of hits in "
+                         "time, half a bar behind and a bar and a half ahead of the playhead, so the strings' "
+                         "rhythms can be read against each other: how COMP interlocks them, how a triplet ring "
+                         "crosses a straight one. Pluck pulses are diamonds (a hit COMP leaves out is a small "
+                         "ring), bow pulses are bars as long as they hold, a bow ring that's off a steady line. "
+                         "Every PLAY control still works. Again to see the rings.", P),
+               table([(num(1), B("START") + " + " + B("Y"), "the lanes / the rings")],
+                     widths=(9 * mm, 24 * mm, None))),
+          Spacer(1, 6), PageBreak()]
 
     # -------------------------------------------------- PLAY: by hand
     s += [Paragraph("Playing by hand", H1),
@@ -792,7 +817,10 @@ def build(out):
                                              "its most, left down to its least"),
                       ("", "L3 (left click)", "pluck the string"),
                       ("", "R3 (right click)", "the next chord; on SOUND, put the row under the cursor on the "
-                                              "right stick")], widths=(9 * mm, 30 * mm, None)),
+                                              "right stick"),
+                      ("", "START + right stick ◀ ▶", "on PLAY, scrub the selected ring: it turns back or on, up "
+                                                     "to half its steps, and springs back when let go")],
+                     widths=(9 * mm, 30 * mm, None)),
                Spacer(1, 6),
                Paragraph("<b>JD_BEND=7</b> in launch.sh bends up to seven semitones.", SMALL)),
           Paragraph("Choosing the right stick's control", H2),
