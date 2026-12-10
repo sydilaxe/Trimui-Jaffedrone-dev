@@ -42,10 +42,11 @@ void (*ui_lock)(void) = nop;
 void (*ui_unlock)(void) = nop;
 
 static const uint32_t scol[NS] = {0xc9a67c, 0xad7f61, 0xd9c3a0, 0x9fb7a4, 0x7f9aa6};
-static const char *const page_names[PAGE_COUNT] = {"PLAY", "SOUND", "COMPOSE", "MIX", "SONG", "MIDI"};
+static const char *const page_names[PAGE_COUNT] = {"PLAY", "RHYTHM", "SOUND", "COMPOSE", "MIX", "SONG", "MIDI"};
 static int page, cur_s;
 static int ring;  /* PLAY: the selected ring of the selected string */
 static int quiet; /* PLAY: the quiet view, strings and rings only */
+static int lanes; /* PLAY: the lanes, every ring as a line of hits in time (START + Y) */
 static int l2_used, r2_used;
 static int bowing = -1; /* the string bowed by hand (R2 held) */
 static int latch_on(void) { return song.gp[GP_PLAYMODE] == PLAY_LATCH; }
@@ -198,6 +199,15 @@ static void update_action(int b)
 }
 void ui_init(void) { splash_ms = 2500; }
 int ui_selected_string(void) { return cur_s; }
+int ui_scrub_ring(int moved)
+{
+    if (page != PAGE_PLAY || !held[BTN_START] || latch_on() || splash_ms > 0)
+        return -1;
+    if (moved) /* (START let go then is no tap: the drone goes on) */
+        start_used = 1;
+    return ring;
+}
+int ui_lanes(void) { return lanes; }
 int ui_page(void) { return page; }
 int ui_splash_showing(void) { return splash_ms > 0; }
 
@@ -243,7 +253,7 @@ typedef struct {
     short x, y, w, h;
     char kind, a, b;
 } Cell;
-#define MAXC 64
+#define MAXC 96
 static Cell cells[MAXC];
 static int ncell, sel_cell[PAGE_COUNT];
 
@@ -255,6 +265,24 @@ static void cell(int x, int y, int w, int h, int kind, int a, int b)
 
 /* SOUND: per-string tone above, the shared resonance below */
 static const int sound_rows[9] = {SP_NOTE, SP_HARM, SP_BOW, SP_DECAY, SP_BRIGHT, SP_FOLD, SP_STIFF, SP_POS, SP_BUZZ};
+/* RHYTHM: each string's rings to the number, and their motion (PHASE, COMP, SWING, FEEL, LOOSE) */
+#define NRHY 15
+static const int rhythm_rows[NRHY] = {SP_RATE,    SP_PSTEPS, SP_PPULSES, SP_PROT,   SP_PPHASE,
+                                      SP_COMP,    SP_BRATE,  SP_BSTEPS,  SP_BPULSES, SP_BROT,
+                                      SP_BPHASE,  SP_BLEN,   SP_SWING,   SP_FEEL,   SP_LOOSE};
+#define RHY_Y (BODY_Y + 24)
+/* the ring a RHYTHM row belongs to (A there switches it), or -1 */
+static int row_ring(int p)
+{
+    if ((p >= SP_PON && p <= SP_PROT) || p == SP_PPHASE || p == SP_COMP)
+        return RING_PLUCK;
+    if ((p >= SP_BON && p <= SP_BROT) || p == SP_BPHASE || p == SP_BRATE || p == SP_BLEN)
+        return RING_BOW;
+    return -1;
+}
+#define RHY_RH 25
+/* the rows' places: RATE, a gap, the pluck ring, a gap, the bow ring, a gap, the timing */
+static int rhy_y(int r) { return RHY_Y + r * RHY_RH + (r >= 1) * 3 + (r >= 6) * 3 + (r >= 12) * 3; }
 #define SOUND_Y (BODY_Y + 60)
 #define SOUND_RH 31
 #define ENGINE_Y (BODY_Y + 26)
@@ -684,6 +712,11 @@ static void layout(int pg)
         for (int i = 0; i < 5; i++)
             cell(i * cw + 3, BAND_Y + 36, cw - 6, 34, CK_F, 0, FX_SCOUNT + i);
         break;
+    case PAGE_RHYTHM:
+        for (int r = 0; r < NRHY; r++)
+            for (int s = 0; s < NS; s++)
+                cell(s * cw + 2, rhy_y(r), cw - 4, RHY_RH - 3, CK_S, s, rhythm_rows[r]);
+        break;
     case PAGE_COMPOSE:
         for (int r = 0; r < 7; r++) {
             cell(COMP_X, BODY_Y + r * 34, COMP_CW - 6, 31, CK_G, 0, comp_a[r]);
@@ -843,6 +876,10 @@ static void adjust(int dir, int repeats)
     int nv = clampi(*v + dir * step, d->min, d->max);
     if (c->kind == CK_S && c->b == SP_RATE) /* the rates, shortest to longest */
         nv = engine_rate_step(*v, dir);
+    if (c->kind == CK_S && c->b == SP_BRATE) { /* SAME, then the rates shortest to longest */
+        int rk = *v > 0 ? engine_rate_rank(*v - 1) + dir : dir > 0 ? 0 : -1;
+        nv = rk < 0 ? 0 : engine_rate_at(rk > NRATE - 1 ? NRATE - 1 : rk) + 1;
+    }
     if (c->kind == CK_MAP) /* a CC not fixed, and not another entry's */
         for (;;) {
             int used = cc_fixed(nv);
@@ -872,6 +909,13 @@ static void adjust(int dir, int repeats)
         nv = fam == 0 ? 0 : fam == 1 ? 1 : VOICE_PERC(0);
     }
     set_cell(c, d, v, nv);
+    if (c->kind == CK_S && (c->b == SP_PSTEPS || c->b == SP_BSTEPS || c->b == SP_PPULSES || c->b == SP_BPULSES)) {
+        /* a ring's pulses never more than its steps; editing a ring switches it on */
+        int *P = song.sp[(int)c->a], rg = c->b >= SP_BON;
+        if (P[RING_P(rg, 2)] > P[RING_P(rg, 1)])
+            P[RING_P(rg, 2)] = P[RING_P(rg, 1)];
+        P[RING_P(rg, 0)] = 1;
+    }
 }
 
 /* a cell to a new value, with all that goes with it (as a press would): the
@@ -965,16 +1009,62 @@ static int cell_string(void)
 }
 
 /* PLAY: change one field of the selected ring and show the pattern */
+/* the rate the selected ring plays at, as a SP_RATE value; set it (the bow ring: its own) */
+static int ring_rate_now(void) { return engine_ring_rate(cur_s, ring); }
+static void ring_rate_set(int r)
+{
+    if (ring == RING_BOW) /* (back on the pluck's rate: SAME again, following it) */
+        song.sp[cur_s][SP_BRATE] = r == song.sp[cur_s][SP_RATE] ? 0 : r + 1;
+    else
+        song.sp[cur_s][SP_RATE] = r;
+}
 static void ring_show(void)
 {
     const int *P = song.sp[cur_s];
-    char rn[16];
+    char rn[24];
     sparam_format(cur_s, SP_RATE, rn, sizeof rn);
+    if (ring == RING_BOW && P[SP_BRATE] > 0) {
+        char br[16];
+        sparam_format(cur_s, SP_BRATE, br, sizeof br);
+        snprintf(rn, sizeof rn, "%s OWN", br);
+    }
     if (!P[RING_P(ring, 0)])
         say("%d %s OFF%s", cur_s + 1, ring ? "BOW" : "PLUCK", ring ? " (BOW HOLDS)" : "");
     else
         say("%d %s E(%d,%d) >%d %s", cur_s + 1, ring ? "BOW" : "PLUCK", P[RING_P(ring, 2)], P[RING_P(ring, 1)],
             P[RING_P(ring, 3)], rn);
+}
+
+/* the feel each string's rate was last given (L2 + B): kept while L2 + left / right walks the note
+ * values, where that value has it */
+static int rate_feel_want[NS][NRING] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
+
+/* L2 + left / right: the note value, one step (dir -1 shorter), in the feel it has where that value has it */
+static void rate_value_step(int dir)
+{
+    int v, f;
+    engine_rate_cell(ring_rate_now(), &v, &f);
+    if (rate_feel_want[cur_s][ring] >= 0)
+        f = rate_feel_want[cur_s][ring];
+    int nv = clampi(v + dir, 0, NRATEVAL - 1), r = engine_rate_of(nv, f);
+    ring_rate_set(r >= 0 ? r : engine_rate_of(nv, 0)); /* (no such feel there: straight) */
+    ring_show();
+}
+
+/* L2 + B: the next feel the note value has (straight, triplet, dotted, quintuple) */
+static void rate_feel_step(void)
+{
+    int v, f;
+    engine_rate_cell(ring_rate_now(), &v, &f);
+    for (int i = 1; i <= NRATEFEEL; i++) {
+        int nf = (f + i) % NRATEFEEL, r = engine_rate_of(v, nf);
+        if (r >= 0) {
+            rate_feel_want[cur_s][ring] = nf;
+            ring_rate_set(r);
+            break;
+        }
+    }
+    ring_show();
 }
 
 static void ring_edit(int field, int dir)
@@ -1005,9 +1095,10 @@ static void play_action(int b)
         switch (b) {
         case BTN_UP: ring_edit(1, +1); return;
         case BTN_DOWN: ring_edit(1, -1); return;
-        case BTN_RIGHT: ring_edit(SP_RATE, -1); return; /* right = faster */
-        case BTN_LEFT: ring_edit(SP_RATE, +1); return;
-        case BTN_X: ring_edit(2, +1); return; /* more pulses */
+        case BTN_RIGHT: rate_value_step(-1); return; /* right = faster: the note value */
+        case BTN_LEFT: rate_value_step(+1); return;
+        case BTN_B: rate_feel_step(); return; /* straight, triplet, dotted, quintuple */
+        case BTN_X: ring_edit(3, +1); return; /* rotate on */
         case BTN_Y: ring_edit(3, -1); return; /* rotate back */
         case BTN_A: /* mute or unmute the string (it fades) */
             song.on[cur_s] = !song.on[cur_s];
@@ -1047,8 +1138,8 @@ static void play_action(int b)
         }
     }
     /* the rings play like HI5's pattern cells and RadioScan's rhythms:
-     * A on/off, B fewer pulses (wrapping back to all), X rotate, Y a new
-     * pattern; the d-pad picks the string and the ring */
+     * A on/off, B / X fewer / more pulses, Y a new pattern; the d-pad picks
+     * the string and the ring (L2: steps, the rate, rotate) */
     int *P = song.sp[cur_s];
     if (latch_on()) /* LATCH: up / down RELEASE, X / Y bow ATTACK, B (held) a harmonic, A lets all go */
         switch (b) {
@@ -1092,14 +1183,8 @@ static void play_action(int b)
         P[RING_P(ring, 0)] = !P[RING_P(ring, 0)];
         ring_show();
         break;
-    case BTN_B: {
-        int pu = P[RING_P(ring, 2)];
-        P[RING_P(ring, 2)] = pu > 1 ? pu - 1 : P[RING_P(ring, 1)];
-        P[RING_P(ring, 0)] = 1;
-        ring_show();
-        break;
-    }
-    case BTN_X: ring_edit(3, +1); break;
+    case BTN_B: ring_edit(2, -1); break; /* fewer pulses */
+    case BTN_X: ring_edit(2, +1); break; /* more */
     case BTN_Y:
         engine_euclid_random(cur_s, ring);
         ring_show();
@@ -1233,6 +1318,16 @@ static void action(int b, int repeats)
             return;
         }
         break;
+    case BTN_Y:
+        if (held[BTN_START] && page == PAGE_PLAY) { /* START + Y on PLAY: the rings or the lanes */
+            start_used = 1;
+            if (!repeats) {
+                lanes = !lanes;
+                say("%s", lanes ? "LANES: EVERY RING IN TIME" : "RINGS");
+            }
+            return;
+        }
+        break;
     case BTN_A:
         if (held[BTN_START]) { /* START + A: PLAY MODE RINGS or LATCH */
             start_used = 1;
@@ -1292,7 +1387,18 @@ static void action(int b, int repeats)
     case BTN_DOWN: nav(0, 1); return;
     case BTN_LEFT: nav(-1, 0); return;
     case BTN_RIGHT: nav(1, 0); return;
-    case BTN_A: /* mute the string the cell belongs to */
+    case BTN_A: /* mute the string the cell belongs to (RHYTHM: a ring's rows switch the ring) */
+        if (page == PAGE_RHYTHM && cs >= 0) {
+            layout(page);
+            const Cell *c = sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
+            int rg = c && c->kind == CK_S ? row_ring(c->b) : -1;
+            if (rg >= 0) {
+                int *on = &song.sp[cs][RING_P(rg, 0)];
+                *on = !*on;
+                say("%d %s RING %s", cs + 1, rg ? "BOW" : "PLUCK", *on ? "ON" : "OFF");
+                return;
+            }
+        }
         if (cs >= 0) {
             song.on[cs] = !song.on[cs];
             say("STRING %d %s", cs + 1, song.on[cs] ? "ON" : "MUTED");
@@ -1512,14 +1618,14 @@ static void param_row(int x, int y, int w, int h, int sel, int on, const char *n
     if (gfx_text_w(name, FONT_SMALL) + gfx_text_w(val, FONT_SMALL) + 24 <= w) /* a long value hides the name */
         gfx_text(x + 9, y + 2, name, sel ? col : C_DIM, FONT_SMALL);
     gfx_text(x + w - 9 - gfx_text_w(val, FONT_SMALL), y + 2, val, on ? C_TEXT : C_DIM, FONT_SMALL);
-    int bx = x + 9, bw = w - 18, by = y + h - 8;
-    gfx_fill(bx, by, bw, 4, C_LINE);
+    int bx = x + 9, bw = w - 18, bh = h < 26 ? 2 : 4, by = y + h - (h < 26 ? 3 : 8); /* (a short row: a thin bar) */
+    gfx_fill(bx, by, bw, bh, C_LINE);
     if (bipolar) {
         int mid = bx + bw / 2, end = bx + (int)(bw * t);
-        gfx_fill(end < mid ? end : mid, by, abs(end - mid) + 1, 4, on ? col : C_DIM);
+        gfx_fill(end < mid ? end : mid, by, abs(end - mid) + 1, bh, on ? col : C_DIM);
     }
     else
-        gfx_fill(bx, by, (int)(bw * t), 4, on ? col : C_DIM);
+        gfx_fill(bx, by, (int)(bw * t), bh, on ? col : C_DIM);
 }
 
 /* a vibrating string: a standing wave whose amplitude follows the meter */
@@ -1649,7 +1755,8 @@ static void draw_header(void)
 static void draw_footer(void)
 {
     static const char *const hints[PAGE_COUNT] = {
-        "A:ON/OFF B:FEWER Y:NEW L2:PLUCK R2:BOW L2+R2:HARM L1/R1:PAGE",
+        "A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM L1/R1:PAGE",
+        "D-PAD:MOVE Y:- X:+ A:RING ON/OFF (TIME: MUTE) B:PLUCK L1/R1",
         "D-PAD:MOVE Y:- X:+ A:MUTE B:PLUCK L1/R1:PAGE SEL:CHORD",
         "D-PAD:MOVE Y:- X:+ B:PLUCK L1/R1:PAGE SEL:NEXT CHORD",
         "D-PAD:MOVE Y:- X:+ A:MUTE B:PLUCK L1/R1:PAGE SEL:CHORD",
@@ -1673,15 +1780,15 @@ static void draw_footer(void)
             : cp_ ? "L2:STRIKE R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO L1/R1:PAGE"
                   : "L2:PLUCK R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO L1/R1:PAGE";
     else if (page == PAGE_PLAY && cp_)
-        h = "A:ON/OFF B:FEWER Y:NEW L2:STRIKE R2:BOW L2+R2:HARM L1/R1:PAGE";
+        h = "A:ON/OFF B/X:PULSES Y:NEW L2:STRIKE R2:BOW L2+R2:HARM L1/R1:PAGE";
     else if (page == PAGE_PLAY && cw_)
-        h = "A:ON/OFF B:FEWER Y:NEW L2:TONGUE R2:BLOW L2+R2:OVER L1/R1:PAGE";
+        h = "A:ON/OFF B/X:PULSES Y:NEW L2:TONGUE R2:BLOW L2+R2:OVER L1/R1:PAGE";
     else if (page == PAGE_PLAY)
-        h = "A:ON/OFF B:FEWER Y:NEW L2:PLUCK R2:BOW L2+R2:HARM L1/R1:PAGE";
+        h = "A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM L1/R1:PAGE";
     if (learn_on)
         h = "LEARNING: MOVE A KNOB OR SLIDER   START+B: CANCEL";
     else if (page == PAGE_PLAY && held[BTN_L2])
-        h = "L2+ ^v:STEPS <>:RATE X:MORE PULSES Y:ROTATE BACK A:MUTE";
+        h = "L2+ ^v:STEPS <>:RATE B:FEEL X/Y:ROTATE A:MUTE";
     else if (page == PAGE_PLAY && held[BTN_R2])
         h = "R2+ X/Y:RING CHANCE <>:SCALE ^v:TONE A/B:BODY";
     gfx_fill(0, FOOTER_Y, SCREEN_W, SCREEN_H - FOOTER_Y, C_PANEL);
@@ -1804,9 +1911,10 @@ static void draw_cells(void)
             snprintf(mn, sizeof mn, "VOICE %d", c->b - M_VCH + 1);
         if (c->kind == CK_M && c->b < M_KEYS && !*v)
             on = 0;
-        param_row(c->x, c->y, c->w, c->h, i == sel_cell[page], on,
-                  c->kind == CK_S ? sparam_name(c->a, c->b) : c->kind == CK_M && c->b < M_KEYS ? mn : d->name, val, t,
-                  d->min < 0, cell_col(c));
+        const char *nm = c->kind == CK_S ? sparam_name(c->a, c->b) : c->kind == CK_M && c->b < M_KEYS ? mn : d->name;
+        if (page == PAGE_RHYTHM && c->kind == CK_S && row_ring(c->b) >= 0 && !song.sp[(int)c->a][RING_P(row_ring(c->b), 0)])
+            on = 0; /* the ring is off */
+        param_row(c->x, c->y, c->w, c->h, i == sel_cell[page], on, nm, val, t, d->min < 0, cell_col(c));
         /* the rows the right stick plays, on the string it plays: a mark at
          * the right edge, lit while the stick moves them */
         if (sticks_on && c->kind == CK_S && c->a == cur_s && (c->b == stick_p || c->b == SP_HARM)) {
@@ -1850,6 +1958,16 @@ static void draw_sound(void)
         int h = (int)(fminf(1.f, engine_symp_meter(k) * 6.f) * 10.f);
         gfx_fill(SCREEN_W - 10 - (n - k) * 5, BAND_Y + 36 + 30 - h, 3, h + 1, C_SEA);
     }
+}
+
+/* RHYTHM: the strings' heads, then RATE, the pluck ring, the bow ring and the timing, a line between */
+static void draw_rhythm(void)
+{
+    string_heads(BODY_Y, RHY_Y - BODY_Y - 3);
+    static const int heads[3] = {1, 6, 12}; /* the pluck ring (P), the bow ring (B), the timing */
+    for (int h = 0; h < 3; h++)
+        slant(0, rhy_y(heads[h]) - 3, SCREEN_W, rhy_y(heads[h]) - 4, 1, gfx_mix(C_BG, C_COPPER, 0.6f));
+    draw_cells();
 }
 
 static void draw_compose(void)
@@ -2110,19 +2228,45 @@ static void draw_midi(void)
 /* a Euclidean ring as geometry: the steps are the corners of a polygon, the
  * pulses are joined into a second polygon inside it, which lights on a hit.
  * glow (0..1) fills it: the flash for plucks, the bow's swell for bows. */
-static void draw_ring(float cx, float cy, float r, const int *P, int rg, int cur, float glow, uint32_t col, int sel,
-                      int dim)
+/* PHASE's turns, eased: the pulses swing round to their new place over a moment instead of jumping
+ * (in steps still to go, per string and ring) */
+static float phase_ease[NS][NRING];
+static int phase_seen[NS][NRING];
+static void draw_ring(int s, float cx, float cy, float r, const int *P, int rg, int cur, float glow, uint32_t col,
+                      int sel, int dim)
 {
     int on = P[RING_P(rg, 0)] && !dim, steps = P[RING_P(rg, 1)], pulses = P[RING_P(rg, 2)], rot = P[RING_P(rg, 3)];
+    float ease = 0.f;
+    if (steps > 0 && on) { /* what the LFOs and the stick do to it now */
+        pulses = live.pulse_mod[s][rg] ? clampi(pulses + live.pulse_mod[s][rg], 1, steps) : pulses;
+        rot = ((rot + live.rot_mod[s][rg]) % steps + steps) % steps;
+    }
+    if (steps > 0) {
+        int pr = live.phase_rot[s][rg];
+        if (pr != phase_seen[s][rg]) {
+            phase_ease[s][rg] = pr == 0 ? 0.f : phase_ease[s][rg] + 1.f; /* (back to 0 at START: no swing) */
+            phase_seen[s][rg] = pr;
+        }
+        phase_ease[s][rg] *= 0.85f;
+        if (phase_ease[s][rg] < 0.01f)
+            phase_ease[s][rg] = 0.f;
+        ease = phase_ease[s][rg];
+        rot = (rot + pr) % steps;
+    }
     uint32_t edge = on ? gfx_mix(C_PANEL2, col, 0.45f) : C_LINE;
-    float vx[16], vy[16];
+    float vx[16], vy[16], qx[16], qy[16]; /* the corners; the pulses' places, still turning */
     for (int i = 0; i < steps; i++) {
         float a = -1.5707963f + 6.2831853f * i / steps;
         vx[i] = cx + r * cosf(a);
         vy[i] = cy + r * sinf(a);
+        a -= 6.2831853f * ease / steps;
+        qx[i] = cx + r * cosf(a);
+        qy[i] = cy + r * sinf(a);
     }
     if (sel) /* a square frame, chamfered, around the selected ring */
         gfx_rect((int)(cx - r - 10), (int)(cy - r - 10), (int)(2 * r + 20), (int)(2 * r + 20), 1, col);
+    /* the cycle as a faint circle behind the corners (a ring of two steps is a ring, not a line) */
+    gfx_ring(cx, cy, r, 1.f, on ? gfx_mix(C_BG, col, 0.22f) : gfx_mix(C_BG, C_LINE, 0.6f));
     /* the pulse polygon, filled as a fan */
     int px[16], np = 0;
     for (int i = 0; i < steps; i++)
@@ -2133,15 +2277,15 @@ static void draw_ring(float cx, float cy, float r, const int *P, int rg, int cur
                        : glow > 0.03f && !dim ? gfx_mix(C_BG, col, 0.5f * glow) : gfx_mix(C_BG, C_LINE, 0.5f);
     if (np >= 3)
         for (int k = 1; k + 1 < np; k++)
-            gfx_tri(vx[px[0]], vy[px[0]], vx[px[k]], vy[px[k]], vx[px[k + 1]], vy[px[k + 1]], fill);
+            gfx_tri(qx[px[0]], qy[px[0]], qx[px[k]], qy[px[k]], qx[px[k + 1]], qy[px[k + 1]], fill);
     for (int k = 0; np >= 2 && k < np; k++) {
         int a = px[k], b = px[(k + 1) % np];
         if (np == 2 && k == 1)
             break;
-        line(vx[a], vy[a], vx[b], vy[b], 2.f, on ? gfx_mix(fill, col, 0.6f) : C_LINE);
+        line(qx[a], qy[a], qx[b], qy[b], 2.f, on ? gfx_mix(fill, col, 0.6f) : C_LINE);
     }
     if (np == 1 && on)
-        line(cx, cy, vx[px[0]], vy[px[0]], 2.f, gfx_mix(fill, col, 0.6f));
+        line(cx, cy, qx[px[0]], qy[px[0]], 2.f, gfx_mix(fill, col, 0.6f));
     /* the outer polygon */
     if (steps >= 2)
         for (int i = 0; i < steps; i++) {
@@ -2154,13 +2298,21 @@ static void draw_ring(float cx, float cy, float r, const int *P, int rg, int cur
     for (int i = 0; i < steps; i++) {
         int hit = euclid_hit(steps, pulses, rot, i);
         if (hit)
-            diamond(vx[i], vy[i], 5.f, on ? col : C_DIM);
+            diamond(qx[i], qy[i], 5.f, on ? col : C_DIM);
         else
             diamond(vx[i], vy[i], 2.5f, edge);
         if (on && i == cur && live.playing) {
             diamond(vx[i], vy[i], 8.f, C_TEXT);
             diamond(vx[i], vy[i], 6.f, hit ? col : C_BG);
         }
+    }
+    /* the playhead: a dot sweeping round the circle from the step sounding to the next, so a faster
+     * ring visibly turns faster */
+    if (on && live.playing && steps >= 2 && cur >= 0 && cur < steps) {
+        double div = engine_rate_t24(engine_ring_rate(s, rg)), pos = engine_position() * 6.0; /* 24ths of a beat */
+        float frac = (float)(fmod(pos, div) / div);
+        float a = -1.5707963f + 6.2831853f * (cur + frac) / steps;
+        gfx_disc(cx + r * cosf(a), cy + r * sinf(a), 3.f, C_TEXT);
     }
 }
 
@@ -2211,6 +2363,83 @@ static void draw_latch(int s, int x, int y, int w, int h, uint32_t col, int sel,
     gfx_text(x + w / 2 - gfx_text_w(lb, FONT_SMALL) / 2, (int)yb + 22, lb, sel ? col : C_DIM, FONT_SMALL);
 }
 
+/* the lanes: each string's two rings as lines of hits, half a bar behind and a bar and a half ahead of
+ * the playhead, so the strings' rhythms can be seen against each other (COMP's interlock, the rates) */
+#define LANE_BACK 48
+#define LANE_SPAN 192
+static void draw_lanes(int top)
+{
+    const int x0 = 70, x1 = SCREEN_W - 10, W = x1 - x0;
+    int rowh = (FOOTER_Y - 8 - top) / NS;
+    double kf = engine_position() * 6.0; /* 24ths of a beat */
+    int64_t ka = (int64_t)floor(kf) - LANE_BACK, kb = ka + LANE_SPAN;
+    if (ka < 0)
+        ka = 0;
+#define LX(k) (x0 + (float)(((double)(k) - kf + LANE_BACK) / LANE_SPAN) * W)
+    for (int s = 0; s < NS; s++) {
+        int y = top + s * rowh, sel = s == cur_s, on = song.on[s];
+        uint32_t col = scol[s];
+        const int *P = song.sp[s];
+        roof(3, y, SCREEN_W - 6, rowh - 4, 4, sel ? gfx_mix(C_BG, col, 0.10f) : C_PANEL);
+        char nm[24], dn[16];
+        engine_degree_name(song.gp[GP_MODE] == MODE_MONO ? song.sp[0][SP_NOTE] : P[SP_NOTE], dn, sizeof dn);
+        snprintf(nm, sizeof nm, "%d %s", s + 1, dn);
+        gfx_text(10, y + 6, nm, on ? col : C_DIM, FONT_SMALL);
+        if (P[SP_COMP]) {
+            char cv[16];
+            sparam_format(s, SP_COMP, cv, sizeof cv);
+            gfx_text(10, y + 26, cv, sel ? col : C_DIM, FONT_SMALL);
+        }
+        int py = y + rowh / 3, by = y + rowh * 2 / 3;
+        /* the beats faint, the bars brighter */
+        for (int64_t k = (ka / 24) * 24; k <= kb; k += 24) {
+            float x = LX(k);
+            if (x >= x0 && x <= x1)
+                gfx_fill((int)x, y + 6, 1, rowh - 14, k % 96 ? gfx_mix(C_PANEL, C_LINE, 0.5f) : C_LINE);
+        }
+        gfx_fill(x0, py, W, 1, gfx_mix(C_PANEL, C_LINE, 0.6f));
+        /* the bow lane: a bar for each pulse as long as it holds (B LENGTH), a steady one when it's off */
+        if (!P[SP_BON]) {
+            if (on && P[SP_BOW] > 0)
+                gfx_fill(x0, by - 2, W, 4, gfx_mix(C_BG, col, 0.35f));
+        }
+        else {
+            int div = engine_rate_t24(engine_ring_rate(s, RING_BOW));
+            static const float bl[NBLEN] = {1.f, 0.25f, 0.5f, 0.75f, 2.f, 3.f, 4.f, 8.f};
+            float len = bl[clampi(P[SP_BLEN], 0, NBLEN - 1)] * div;
+            for (int64_t k = ka - (int64_t)len; k <= kb; k++) {
+                if (k < 0 || engine_lane_hit(s, RING_BOW, k) != 1)
+                    continue;
+                float xa = fmaxf(LX(k), (float)x0), xb = fminf(LX(k + len) - 1.f, (float)x1);
+                if (xb > xa)
+                    gfx_fill((int)xa, by - 5, (int)(xb - xa) + 1, 10,
+                             !on ? C_OFF : k + len < kf ? gfx_mix(C_BG, col, 0.3f) : gfx_mix(C_BG, col, 0.7f));
+            }
+        }
+        /* the pluck lane: pulses as diamonds, rests as dots, a pulse COMP leaves out as a ring */
+        for (int64_t k = ka; k <= kb; k++) {
+            int h = engine_lane_hit(s, RING_PLUCK, k);
+            if (h < 0)
+                continue;
+            float x = LX(k);
+            if (x < x0 || x > x1)
+                continue;
+            int past = k < (int64_t)kf;
+            uint32_t c = !on || !P[SP_PON] ? C_DIM : past ? gfx_mix(C_BG, col, 0.45f) : col;
+            if (h == 1)
+                diamond(x, (float)py, 6.f, c);
+            else if (h == 2)
+                gfx_ring(x, (float)py, 4.f, 1.f, gfx_mix(C_BG, c, 0.6f));
+            else
+                gfx_fill((int)x, py - 1, 2, 3, gfx_mix(C_PANEL, C_LINE, 0.9f));
+        }
+    }
+    /* the playhead */
+    float xp = LX(kf);
+    gfx_fill((int)xp, top, 2, NS * rowh - 6, C_TEXT);
+#undef LX
+}
+
 static void draw_play(void)
 {
     const int cw = SCREEN_W / NS;
@@ -2233,6 +2462,10 @@ static void draw_play(void)
     }
 
     int top = BODY_Y + 46;
+    if (lanes && !latch_on()) {
+        draw_lanes(top);
+        return;
+    }
     for (int s = 0; s < NS; s++) {
         int x = s * cw + 3, w = cw - 6, sel = s == cur_s, on = song.on[s];
         uint32_t col = scol[s];
@@ -2258,23 +2491,34 @@ static void draw_play(void)
         }
         float r = 38.f, cx = x + w / 2.f;
         float pcy = sy + 20 + r + 12, bcy = pcy + 2 * r + 34;
-        draw_ring(cx, pcy, r, P, RING_PLUCK, live.step[s][RING_PLUCK], live.flash[s][RING_PLUCK], col,
+        draw_ring(s, cx, pcy, r, P, RING_PLUCK, live.step[s][RING_PLUCK], live.flash[s][RING_PLUCK], col,
                   sel && ring == RING_PLUCK, !on);
-        draw_ring(cx, bcy, r, P, RING_BOW, live.step[s][RING_BOW], P[SP_BON] ? live.bow_env[s] : live.hand_env[s], col,
+        draw_ring(s, cx, bcy, r, P, RING_BOW, live.step[s][RING_BOW], P[SP_BON] ? live.bow_env[s] : live.hand_env[s], col,
                   sel && ring == RING_BOW, !on);
         /* when the bow ring is off the bow holds: a steady bar across the ring */
         if (!P[SP_BON] && on && P[SP_BOW] > 0)
             gfx_fill((int)(cx - r * 0.6f), (int)bcy - 1, (int)(r * 1.2f), 3, gfx_mix(C_BG, col, 0.5f));
-        char lb[24];
+        char lb[40];
         int wnd = engine_voice_wind(s), prc = engine_voice_perc(s);
         const char *pw = wnd ? "TONGUE" : prc ? "STRIKE" : "PLUCK";
+        char rn[16]; /* the step length both rings keep, under the pluck ring */
+        sparam_format(s, SP_RATE, rn, sizeof rn);
         if (P[SP_PCHANCE] < 100)
-            snprintf(lb, sizeof lb, "%s %d%%", pw, P[SP_PCHANCE]);
+            snprintf(lb, sizeof lb, "%s %d%%", rn, P[SP_PCHANCE]);
         else
-            snprintf(lb, sizeof lb, "%s", pw);
+            snprintf(lb, sizeof lb, "%s %s", pw, rn);
         gfx_text((int)cx - gfx_text_w(lb, FONT_SMALL) / 2, (int)(pcy + r + 4), lb, sel && ring == 0 ? col : C_DIM, FONT_SMALL);
-        snprintf(lb, sizeof lb, P[SP_BCHANCE] < 100 ? (wnd ? "BREATH %d%%" : "BOW %d%%") : (wnd ? "BREATH" : "BOW"),
-                 P[SP_BCHANCE]);
+        if (P[SP_BRATE] > 0) { /* the bow ring on its own rate */
+            char br[16];
+            sparam_format(s, SP_BRATE, br, sizeof br);
+            if (P[SP_BCHANCE] < 100)
+                snprintf(lb, sizeof lb, "%s %d%%", br, P[SP_BCHANCE]);
+            else
+                snprintf(lb, sizeof lb, "%s %s", wnd ? "BREATH" : "BOW", br);
+        }
+        else
+            snprintf(lb, sizeof lb, P[SP_BCHANCE] < 100 ? (wnd ? "BREATH %d%%" : "BOW %d%%") : (wnd ? "BREATH" : "BOW"),
+                     P[SP_BCHANCE]);
         gfx_text((int)cx - gfx_text_w(lb, FONT_SMALL) / 2, (int)(bcy + r + 4), lb, sel && ring == 1 ? col : C_DIM, FONT_SMALL);
     }
 }
@@ -2288,8 +2532,8 @@ static void draw_quiet(void)
         int y = 120 + s * 72, on = song.on[s];
         const int *P = song.sp[s];
         draw_string_big(40, SCREEN_W - 150, y, on ? live.meter[s] : 0.f, live.phase[s], scol[s], on, 2.4f, vkind_of(s));
-        draw_ring(SCREEN_W - 110, y, 20.f, P, RING_PLUCK, live.step[s][RING_PLUCK], live.flash[s][RING_PLUCK], scol[s], 0, !on);
-        draw_ring(SCREEN_W - 50, y, 20.f, P, RING_BOW, live.step[s][RING_BOW], P[SP_BON] ? live.bow_env[s] : live.hand_env[s],
+        draw_ring(s, SCREEN_W - 110, y, 20.f, P, RING_PLUCK, live.step[s][RING_PLUCK], live.flash[s][RING_PLUCK], scol[s], 0, !on);
+        draw_ring(s, SCREEN_W - 50, y, 20.f, P, RING_BOW, live.step[s][RING_BOW], P[SP_BON] ? live.bow_env[s] : live.hand_env[s],
                   scol[s], 0, !on);
     }
     const char *cn = engine_chord_name();
@@ -2373,6 +2617,7 @@ void ui_draw(uint32_t *fb)
     draw_header();
     switch (page) {
     case PAGE_PLAY: draw_play(); break;
+    case PAGE_RHYTHM: draw_rhythm(); break;
     case PAGE_SOUND: draw_sound(); break;
     case PAGE_COMPOSE: draw_compose(); break;
     case PAGE_SONG: draw_song(); break;
@@ -2425,6 +2670,10 @@ int ui_midi_cc(int ch, int cc, int v)
     int *p = cell_ref(&c, &d);
     if (c.kind == CK_S && c.b == SP_RATE) /* the rates by length, not by number */
         set_cell(&c, d, p, engine_rate_at(((NRATE - 1) * v + 63) / 127));
+    else if (c.kind == CK_S && c.b == SP_BRATE) { /* SAME at the bottom, then by length */
+        int x = (NRATE * v + 63) / 127;
+        set_cell(&c, d, p, x ? engine_rate_at(x - 1) + 1 : 0);
+    }
     else
         set_cell(&c, d, p, d->min + ((d->max - d->min) * v + 63) / 127);
     return 1;

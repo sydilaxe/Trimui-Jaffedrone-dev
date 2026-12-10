@@ -266,8 +266,9 @@ LATCH and the RELEASE times are saved with songs and presets.
 ## Rhythm: two rings per string
 
 Each string has two Euclidean rings (steps, pulses, rotation) that share one step length (RATE), straight,
-triplet, dotted or quintuple, as on RadioScan: 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4T, 1/8., 1/4, 5/16, 1/4., 1/2,
-5/8, 1 bar and 2 bars. Each string keeps its own time, so five strings play real polyrhythms: eighths against
+triplet, dotted or quintuple, as on RadioScan: a note value (1/32, 1/16, 1/8, 1/4, 1/2, 1 bar, 2 bars) in a feel
+(straight; triplet 1/32T to 1/2T; dotted 1/16. to 1/2.; quintuple 5/32, 5/16, 5/8). A new step length takes over
+on its own next step and the ring goes on from where it was, so a change never jumps mid-pattern. Each string keeps its own time, so five strings play real polyrhythms: eighths against
 eighth triplets, sixteenths against quintuple 5/16ths. The default song keeps it gentle: string 1 plucks every half note, string 2 3 in 8
 on eighths, string 3 2 in 3 on quarter triplets (three against two, slowly), string 4 only drones and string 5
 plucks 2 in 5 on 5/16ths, now and then.
@@ -283,6 +284,40 @@ fifth of a step to swell in or out), so a bow rhythm reads as pulses.
 Each string has an **ACCENT** (MIX page, 0-100): how hard its pluck ring's hits stand out of the drone. On
 each hit the bow lifts for a moment and the hit is louder, pushed out for about 70 ms. At 0 the hits sound
 as they always did; songs from before it load with 0.
+
+### Motion (RHYTHM page)
+
+The rings can move on their own, as AmbleLite's percussion lanes do, so a pattern breathes and drifts instead
+of looping exactly. All four are 0 in a song saved before this version, which plays as it did; the default song
+moves a little (string 2's pluck ring turns every 8 bars, string 5 lilts loosely).
+
+- **P PHASE / B PHASE:** the ring turns on one step every 16, 8, 4, 2 or 1 bars, so strings drift against each
+  other and come back in line, as in Reich's phasing. START brings every ring back to where it was. On PLAY the
+  pattern visibly swings round as it turns.
+- **SWING** with a **FEEL:** each hit held back by up to half a step, in a shape over four steps: SWING (the
+  2nd and 4th late), LILT (0, 1/2, 1/4, 3/4 of the way), DRAG (later and later) or LIMP (only the 3rd).
+- **LOOSE:** the hits a little late at random (up to about 15 ms) and their strength more varied.
+- **COMP** (interlock, like a gamelan's paired parts): the pluck ring listens to the previous string's pluck
+  ring (string 1 listens to string 5). **AVOID** leaves out each hit that lands with one of that ring's, so
+  the two weave instead of doubling. **FILL** plays each of its own steps on which that ring is silent,
+  whatever its own pulses. It hears that ring as set (its pulses, if it's on and not muted), not its own COMP
+  or CHANCE.
+- **B RATE:** the bow ring's own step length. SAME follows RATE, as before. On PLAY, L2 + left / right and
+  L2 + B with the bow ring selected set it; back on the pluck's rate it is SAME again.
+- **B LEN:** how long each bow pulse holds the bow open. STEP is as before (until the next step); 1/4, 1/2 or
+  3/4 of a step gives short swells; 2, 3, 4 or 8 steps hold it through the rests that follow.
+
+The LFOs (COMPOSE page) can move the rings too: their TARGET can be **SWING**, **LOOSE** (up or down by up to
+half the depth), **PULSES** or **ROTATE** (each ring up to half its steps either way, every string alike, the
+song's values in the middle). The rings take the change on their next steps.
+
+The RHYTHM page also has every ring setting of every string to the number (RATE, steps, pulses, rotation,
+phase, COMP, B RATE and B LEN); Y / X lower or raise a row and A on a ring's rows switches that ring.
+
+**The lanes** (START + Y on PLAY, again for the rings): every string's two rings as lines of hits in time,
+half a bar behind and a bar and a half ahead of the playhead, so the rhythms can be read against each other.
+Pluck pulses are diamonds (a hit COMP leaves out is a small ring), bow pulses are bars as long as they hold,
+and a bow ring that's off is a steady line. Every PLAY control still works there.
 
 Each string also has a **GATE** (MIX page): how far its sound follows its own bow ring. At 0 the bow ring
 only shapes the bowing; at 100 it gates the string's level as well. This replaces the old master gate.
@@ -358,6 +393,10 @@ The strings are not re-plucked on a change. They keep ringing and slide to the n
   corners, and the pulses are joined into an inner shape that lights on each pluck and fills as the bow swells.
   The band at the top shows the scale, the current chord and the bars until the next change.
 - **The quiet view** (START + R2 on PLAY): only the five strings and their rings, for meditation.
+- **The lanes** (START + Y on PLAY): every ring as a line of hits in time (see [Motion](#motion-rhythm-page)).
+- **RHYTHM:** every ring setting of every string to the number, and their motion: PHASE, COMP, B RATE,
+  B LEN, SWING, FEEL and LOOSE (see [Motion](#motion-rhythm-page)). Each ring also shows its step length under it on PLAY, and a dot
+  sweeps round it from the step sounding to the next.
 - **SOUND:** tone and sound shaping. The engine, exciter and material at the top, then each string's note,
   harmonic touch, bow, decay, brightness, fold,
   stiffness, pick position and buzz, then coupling, body, tone and the sympathetic strings.
@@ -464,19 +503,20 @@ on the shoulder buttons.
 | Left / right | choose a string |
 | Up / down | choose the pluck ring / the bow ring |
 | A | switch the ring on / off |
-| B | fewer pulses, wrapping back to all |
-| X | rotate the pattern |
+| B / X | fewer / more pulses |
 | Y | a new simple pattern |
 | L2 | pluck the selected string by hand, the moment it is pressed (WIND: tongue a note). Held, L2 still shapes the ring |
 | START + L2 | drop a dulcimer mallet on it: a bright hit, then rebounds, each lower and sooner, until it rests (WIND: a flutter tongue; STRUCK: a hard mallet, bouncing) |
 | R2 (hold) | bow the selected string by hand: the bow is drawn slowly, swelling over about two seconds and brightening as it bites, then sings steadily while R2 is held (WIND: blow). Held, R2 still makes the quick sound changes, bowing as it does |
 | L2 + R2, either first | bow with a harmonic touch: the next harmonic up sings (WIND: overblow, an octave up, a twelfth for REED); bowing with R2, add L2 for overblows as you bow |
 | L2 + up / down | more / fewer steps |
-| L2 + left / right | step length, straight, triplet, dotted or quintuple (right = faster) |
-| L2 + X | more pulses |
-| L2 + Y | rotate back |
+| L2 + left / right | the selected ring's note value, 1/32 to 2 bars (right = shorter), keeping its feel where it has one; on the bow ring this is its own rate (B RATE) |
+| L2 + B | the selected ring's feel: straight, triplet, dotted, quintuple (those the value has) |
+| L2 + X / Y | rotate the pattern on / back |
 | L2 + A | mute / unmute the string (it fades out and in; a red bar marks it) |
 | START + R2 | the quiet view |
+| START + Y | the lanes / the rings |
+| START + right stick left / right (Brick Pro) | turn the selected ring back / on, up to half its steps, springing back when let go |
 | R2 + left / right | previous / next scale |
 | R2 + up / down | tone (cutoff) |
 | R2 + X / Y | the selected ring's chance more / less (10% steps) |
@@ -489,7 +529,7 @@ on the shoulder buttons.
 | SELECT | next chord |
 | START (tap) | start / stop the drone (its rings, chord changes and clock): the only way it starts, besides a MIDI or Wi-Fi sync START. Playing by hand or from MIDI sounds with the drone stopped, and never starts it |
 | L1 / R1 | previous / next page |
-| START + B | MIDI learn: on SOUND, COMPOSE, MIX or SONG, the selected control; then move a knob or slider. Again: cancel |
+| START + B | MIDI learn: on RHYTHM, SOUND, COMPOSE, MIX or SONG, the selected control; then move a knob or slider. Again: cancel |
 | START + A | PLAY MODE: RINGS or LATCH (see Latch) |
 | MENU | exit (when it's let go) |
 | hold MENU | the audio pop-up, over any page (see below) |
@@ -556,7 +596,7 @@ are found as they are plugged in, and a message names each one.
   chooses the string, 14-29 its voice, 85-90 the engine, 102-112 the string's rings, 113-119 the play).
   A voice's setting moves the voice of the channel the CC comes on (the selected one on other channels).
   [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
-- **MIDI learn:** on SOUND, COMPOSE, MIX or SONG, select a control, press **START + B** and move a knob:
+- **MIDI learn:** on RHYTHM, SOUND, COMPOSE, MIX or SONG, select a control, press **START + B** and move a knob:
   that CC now sets it (a CC sets one thing; one already mapped leaves its old setting). On the MIDI page the
   map lists every CC: **A** learns an entry's CC again, **Y / X** change it by hand, **R2 + Y** forgets it.
   CCs 1, 64, 74, 91, 120 and 123 are fixed. The MIDI page's settings and map belong to the Brick, not the
@@ -645,6 +685,7 @@ PLAY and spring back when let go; nothing they do is saved.
 | right, up / down | HARM: up touches higher harmonics, to the 5th; down, lower, to none (a wind voice: its register; struck: the mode the bow sings) |
 | right, left / right | the SOUND control mapped to the stick (BRIGHT at first): right up to its most, left down to its least |
 | L3 / R3 (click) | pluck the string / the next chord; on SOUND, R3 maps the row under the cursor to the right stick |
+| START held, right, left / right | on PLAY, scrub the selected ring: it turns back or on, up to half its steps, and springs back when the stick (or START) is let go. The drone doesn't start or stop when START is let go |
 
 **Full range.** Each stick reaches its controls' whole range, straight or on a diagonal. A stick seldom
 reaches the end of its axis, so each direction learns how far it really goes (it is first taken to go 60% of

@@ -47,7 +47,11 @@ static inline float exp_neg(float x)
     return u.f;
 }
 
-#define SONG_MAGIC 0x4a445213u    /* JDR19: triplet, dotted and quintuple ring rates, ACCENT (TrimUI) */
+static int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
+static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
+
+#define SONG_MAGIC 0x4a445214u    /* JDR20: the rings' motion: PHASE, SWING, FEEL, LOOSE, COMP, B RATE, B LENGTH (TrimUI) */
+#define SONG_MAGIC_V19 0x4a445213u /* JDR19: triplet, dotted and quintuple ring rates, ACCENT (TrimUI) */
 #define SONG_MAGIC_V18 0x4a445212u /* JDR18: the MIDI clock settings (TrimUI) */
 #define SONG_MAGIC_V17 0x4a445211u /* JDR17: mono + clock output (v0.13) */
 #define SONG_MAGIC_V16 0x4a445210u /* JDR16: AIR, and each voice playing or listening (v0.12) */
@@ -98,6 +102,7 @@ typedef struct {
 #define NFX_V6 12
 #define NFX_V15 17 /* effect params up to JDR15 (before AIR) */
 #define NSP_V18 28 /* string params up to JDR18 (before ACCENT) */
+#define NSP_V19 29 /* string params up to JDR19 (before PHASE, SWING, FEEL, LOOSE) */
 #define NSP_V15 27
 typedef struct {
     uint32_t magic;
@@ -201,6 +206,18 @@ typedef struct { /* JDR17: the song before the MIDI clock settings */
     char prog_name[NPROG][24];
 } SongV17;
 
+typedef struct { /* JDR19: the song before the rings' motion */
+    uint32_t magic;
+    int on[NS];
+    int sp[NS][NSP_V19];
+    int gp[NGP];
+    int lfo[NLFO][NLP];
+    int fx[NFX];
+    int prog_n, prog_pos;
+    int prog_note[NPROG][NS], prog_fine[NPROG][NS];
+    char prog_name[NPROG][24];
+} SongV19;
+
 typedef struct { /* JDR18: the song before the new rates and ACCENT */
     uint32_t magic;
     int on[NS];
@@ -289,7 +306,9 @@ static const ParamDef sparams[NSP] = {
     {"BOW RING", 0, 1}, {"B STEPS", 1, 16}, {"B PULSES", 1, 16}, {"B ROTATE", 0, 15}, {"RATE", 0, NRATE - 1},
     {"PAN", -50, 50},   {"P CHANCE", 0, 100}, {"B CHANCE", 0, 100}, {"HARM", 0, 4}, {"GATE", 0, 100},
     {"VOICE", 0, NEXCITE + NPERC}, {"RELEASE", 0, 100}, {"ATTACK", 0, 100}, {"AURA", 0, 2},
-    {"ACCENT", 0, 100}};
+    {"ACCENT", 0, 100}, {"P PHASE", 0, NPHASE - 1}, {"B PHASE", 0, NPHASE - 1}, {"SWING", 0, 100},
+    {"FEEL", 0, NFEEL - 1}, {"LOOSE", 0, 100}, {"COMP", 0, NCOMP - 1}, {"B RATE", 0, NRATE},
+    {"B LEN", 0, NBLEN - 1}};
 static const ParamDef gparams[NGP] = {{"VOICING", 0, 1},   {"SCALE", 0, NSCALE - 1}, {"ROOT", 24, 72},
                                       {"CHANGES", 0, 5},   {"BPM", 40, 200},         {"DRIFT", 0, 100},
                                       {"GLIDE", 0, 7},     {"CUTOFF", 0, 100},       {"MASTER", 0, 100},
@@ -314,11 +333,40 @@ static const ParamDef fparams[NFX] = {{"TIME", 0, 7},   {"FEEDBK", 0, 95}, {"MIX
 /* ring step lengths, in 24ths of a beat: the first six are the old ones
  * (their numbers are in saved songs), then the triplets, dotted and
  * quintuple ones; rate_order walks them shortest to longest */
-static const int rate_t24[NRATE] = {6, 12, 24, 48, 96, 192, 3, 4, 8, 16, 18, 30, 36, 60};
+static const int rate_t24[NRATE] = {6, 12, 24, 48, 96, 192, 3, 4, 8, 16, 18, 30, 36, 60,
+                                    2, 32, 9, 72, 15}; /* (and these fill the grid below: 0.10) */
 static const char *const rate_names[NRATE] = {"1/16", "1/8", "1/4",  "1/2",  "1 BAR", "2 BARS", "1/32",
-                                              "1/16T", "1/8T", "1/4T", "1/8.", "5/16", "1/4.", "5/8"};
-static const int rate_order[NRATE] = {6, 7, 0, 8, 1, 9, 10, 2, 11, 12, 3, 13, 4, 5};
+                                              "1/16T", "1/8T", "1/4T", "1/8.", "5/16", "1/4.", "5/8",
+                                              "1/32T", "1/2T", "1/16.", "1/2.", "5/32"};
+static const int rate_order[NRATE] = {14, 6, 7, 0, 8, 16, 1, 18, 9, 10, 2, 11, 15, 12, 3, 13, 17, 4, 5};
+/* the rates as a grid: a note value (1/32 .. 2 BARS) by a feel (straight, triplet, dotted, quintuple);
+ * -1 where there is none */
+static const int rate_grid[NRATEFEEL][NRATEVAL] = {
+    {6, 0, 1, 2, 3, 4, 5},       /* straight */
+    {14, 7, 8, 9, 15, -1, -1},   /* triplet: two thirds */
+    {-1, 16, 10, 12, 17, -1, -1}, /* dotted: half again */
+    {-1, -1, 18, 11, 13, -1, -1}, /* quintuple: five quarters */
+};
+static const char *const feel_names[NRATEFEEL] = {"STRAIGHT", "TRIPLET", "DOTTED", "QUINTUPLE"};
+const char *engine_rate_feel_name(int f) { return feel_names[f < 0 || f >= NRATEFEEL ? 0 : f]; }
+void engine_rate_cell(int r, int *value, int *feel)
+{
+    for (int f = 0; f < NRATEFEEL; f++)
+        for (int v = 0; v < NRATEVAL; v++)
+            if (rate_grid[f][v] == r) {
+                *value = v, *feel = f;
+                return;
+            }
+    *value = 1, *feel = 0;
+}
+int engine_rate_of(int value, int feel)
+{
+    if (value < 0 || value >= NRATEVAL || feel < 0 || feel >= NRATEFEEL)
+        return -1;
+    return rate_grid[feel][value];
+}
 static float rate16(int r) { return rate_t24[r < 0 || r >= NRATE ? 0 : r] / 6.f; } /* in 16ths */
+int engine_rate_t24(int r) { return rate_t24[r < 0 || r >= NRATE ? 0 : r]; }
 int engine_rate_rank(int r)
 {
     for (int i = 0; i < NRATE; i++)
@@ -352,7 +400,8 @@ static const char *const sync_names[NSYNCMODE] = {"OFF", "AUTO", "LEAD", "FOLLOW
 static const float lfo_div16[7] = {64.f, 32.f, 16.f, 8.f, 4.f, 2.f, 1.f};
 static const char *const lfo_rate_names[7] = {"4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/8", "1/16"};
 static const char *const shape_names[NSH] = {"SINE", "TRI", "SAW", "SQUARE", "RANDOM"};
-static const char *const target_names[NLT] = {"CUTOFF", "LEVEL", "PITCH", "BOW", "DELAY", "REVERB"};
+static const char *const target_names[NLT] = {"CUTOFF", "LEVEL", "PITCH", "BOW", "DELAY", "REVERB",
+                                                   "SWING", "LOOSE", "PULSES", "ROTATE"};
 static const float dly_div16[8] = {1.f, 2.f, 3.f, 4.f, 6.f, 8.f, 12.f, 16.f};
 static const char *const dly_names[8] = {"1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 BAR"};
 /* GLIDE: how long a note change takes to settle, in 16ths of the tempo */
@@ -367,12 +416,13 @@ static const char *const glide_names[8] = {"OFF", "1/32", "1/16", "1/8", "1/4", 
 /* the default rings: a steady pulse and two rhythms across it, gently. String
  * 1 plucks every half note, 2 plucks 3 in 8 on eighths, 3 plucks 2 in 3 on
  * quarter triplets (three against two, slowly), 4 only drones and 5 plucks
- * 2 in 5 on 5/16ths, now and then */
-static const int def_sp[NS][NSP] = {{0, 0, 80, 30, 85, 45, 0, 0, 0, 0, 1, 2, 1, 0, 0, 4, 2, 0, 2, 0, 100, 100, 0, 0, 0, 55, 68, 0, 35},
-                                    {4, -4, 65, 40, 90, 40, 0, 0, 0, 0, 1, 8, 3, 0, 0, 5, 3, 0, 1, -22, 100, 100, 0, 0, 0, 55, 68, 0, 30},
-                                    {7, 3, 55, 35, 90, 55, 0, 0, 0, 0, 1, 3, 2, 0, 0, 3, 2, 0, 9, 22, 100, 100, 0, 0, 0, 55, 68, 0, 30},
-                                    {11, 0, 40, 50, 90, 65, 0, 0, 0, 0, 0, 5, 3, 0, 0, 7, 3, 0, 2, -12, 100, 100, 0, 0, 0, 55, 68, 0, 0},
-                                    {14, 2, 30, 50, 93, 70, 0, 0, 0, 0, 1, 5, 2, 0, 0, 5, 3, 0, 11, 12, 75, 100, 0, 0, 0, 55, 68, 0, 25}};
+ * 2 in 5 on 5/16ths, now and then. They move a little (JDR20): string 2's
+ * pluck ring turns a step every 8 bars, and string 5 lilts, loosely */
+static const int def_sp[NS][NSP] = {{0, 0, 80, 30, 85, 45, 0, 0, 0, 0, 1, 2, 1, 0, 0, 4, 2, 0, 2, 0, 100, 100, 0, 0, 0, 55, 68, 0, 35, 0, 0, 0, 0, 0, 0, 0, 0},
+                                    {4, -4, 65, 40, 90, 40, 0, 0, 0, 0, 1, 8, 3, 0, 0, 5, 3, 0, 1, -22, 100, 100, 0, 0, 0, 55, 68, 0, 30, 2, 0, 0, 0, 0, 0, 0, 0},
+                                    {7, 3, 55, 35, 90, 55, 0, 0, 0, 0, 1, 3, 2, 0, 0, 3, 2, 0, 9, 22, 100, 100, 0, 0, 0, 55, 68, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0},
+                                    {11, 0, 40, 50, 90, 65, 0, 0, 0, 0, 0, 5, 3, 0, 0, 7, 3, 0, 2, -12, 100, 100, 0, 0, 0, 55, 68, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                                    {14, 2, 30, 50, 93, 70, 0, 0, 0, 0, 1, 5, 2, 0, 0, 5, 3, 0, 11, 12, 75, 100, 0, 0, 0, 55, 68, 0, 25, 0, 0, 35, 1, 20, 0, 0, 0}};
 static const int def_gp[NGP] = {MODE_CHORD, 1, 45, 4, 72, 30, 3, 70, 80, SYNC_OFF, 50, 50, 45, 30, 75, 1,
                                 ENG_STRINGS, EX_FLUTE, MAT_WOOD, 0, SUB_OCT, 60, 20, 45, 0, MODAL_AUTO, PROG_FREE, PLAY_RINGS,
                                 OUT_STEREO, 0, 1, 5, MIDI_AUTO, 0};
@@ -506,6 +556,33 @@ void sparam_format(int s, int p, char *b, int n)
     }
     case SP_FINE: snprintf(b, n, "%+dc", x); return;
     case SP_RATE: snprintf(b, n, "%s", rate_names[x < 0 || x >= NRATE ? 0 : x]); return;
+    case SP_PPHASE:
+    case SP_BPHASE: {
+        static const char *const pn[NPHASE] = {"OFF", "16 BARS", "8 BARS", "4 BARS", "2 BARS", "1 BAR"};
+        snprintf(b, n, "%s", pn[x < 0 || x >= NPHASE ? 0 : x]);
+        return;
+    }
+    case SP_FEEL: {
+        static const char *const fn[NFEEL] = {"SWING", "LILT", "DRAG", "LIMP"};
+        snprintf(b, n, "%s", fn[x < 0 || x >= NFEEL ? 0 : x]);
+        return;
+    }
+    case SP_SWING:
+    case SP_LOOSE: snprintf(b, n, x ? "%d%%" : "OFF", x); return;
+    case SP_COMP: {
+        static const char *const cn[NCOMP] = {"OFF", "AVOID", "FILL"};
+        if (x > 0 && x < NCOMP)
+            snprintf(b, n, "%s %d", cn[x], (s + NS - 1) % NS + 1);
+        else
+            snprintf(b, n, "OFF");
+        return;
+    }
+    case SP_BRATE: snprintf(b, n, "%s", x <= 0 || x > NRATE ? "SAME" : rate_names[x - 1]); return;
+    case SP_BLEN: {
+        static const char *const ln[NBLEN] = {"STEP", "1/4 STEP", "1/2 STEP", "3/4 STEP", "2 STEPS", "3 STEPS", "4 STEPS", "8 STEPS"};
+        snprintf(b, n, "%s", ln[x < 0 || x >= NBLEN ? 0 : x]);
+        return;
+    }
     case SP_HARM: {
         static const char *const hn[5] = {"OFF", "2ND", "3RD", "4TH", "5TH"};
         static const char *const rn[5] = {"1ST", "2ND", "3RD", "4TH", "5TH"};
@@ -1186,7 +1263,13 @@ static void played_params(int out[NV][NSP])
     }
 }
 
-void engine_set_playing(int on) { live.playing = on; }
+static void motion_reset(void);
+void engine_set_playing(int on)
+{
+    if (on && !live.playing)
+        motion_reset();
+    live.playing = on;
+}
 
 float engine_bpm(void) { return bpm_f; }
 void engine_set_bpm(float b)
@@ -1215,43 +1298,242 @@ double engine_steps_per_frame(void) { return live.playing && sr > 0.f ? bpm_f / 
 /* a new 24th of a beat: the rings whose step it starts advance (each at its
  * own rate: straight, triplet, dotted, quintuple), pluck and open bows;
  * on a 16th, maybe a chord change */
+/* a rate changed while playing: the rings go on from the step after the last one played, on the
+ * new rate's grid, instead of jumping to where k / div would put them (ring_off) */
+static int64_t ring_off[NS][NRING], ring_last[NS][NRING];
+static int ring_div[NS][NRING];
+/* the rings' motion: PHASE's turns since START, and the hits SWING and LOOSE hold back (samples to go;
+ * the pluck's strength and accent, the bow's opening) */
+static int phase_rot[NS][NRING];
+static const int phase_bars[NPHASE] = {0, 16, 8, 4, 2, 1};
+static const float feel_off[NFEEL][4] = {{0, 1, 0, 1}, {0, .5f, .25f, .75f}, {0, .25f, .5f, .75f}, {0, 0, 1, 0}};
+/* the LFOs on the rings (-0.5 .. 0.5 x depth, summed), set each sub-block; the stick's scrub */
+static float mod_swing, mod_loose, mod_pulses, mod_rot;
+static volatile int scrub_rot[NS][NRING];
+/* B LENGTH: a bow ring pulse's length in steps (0: STEP, as before) */
+static const float blen_steps[NBLEN] = {0.f, 0.25f, 0.5f, 0.75f, 2.f, 3.f, 4.f, 8.f};
+static int bow_left[NS]; /* samples the bow stays open (B LENGTH), 0: none */
+typedef struct {
+    int pluck_n, bow_n; /* samples until the held hit (0: none) */
+    float amp, acc;
+    int bow_open;
+    int bow_len; /* B LENGTH: samples it then stays open */
+} Held;
+static Held held_hit[NS];
+static void pluck_now(String *st, const int *P, float amp, float acc)
+{
+    st->acc = acc;
+    if (st->acc > 0.f) /* ACCENT: a harder hit, the bow lifted for a moment */
+        amp *= 1.f + 0.5f * st->acc, st->acc_env = 1.f;
+    string_pluck(st, amp);
+    (void)P;
+}
+/* the bow ring opens (or closes) the bow; len: B LENGTH's samples it holds open */
+static void bow_set(int s, int open, int len)
+{
+    str[s].bow_open = open && !LISTENING(&str[s]);
+    bow_left[s] = open ? len : 0;
+}
+/* each sample: the held hits whose time has come, and the bows whose B LENGTH is up */
+static void held_tick(void)
+{
+    for (int s = 0; s < NS; s++) {
+        Held *h = &held_hit[s];
+        if (h->pluck_n > 0 && --h->pluck_n == 0)
+            pluck_now(&str[s], song.sp[s], h->amp, h->acc);
+        if (h->bow_n > 0 && --h->bow_n == 0)
+            bow_set(s, h->bow_open, h->bow_len);
+        if (bow_left[s] > 0 && --bow_left[s] == 0)
+            str[s].bow_open = 0;
+    }
+}
+/* START: the rings back where they were, nothing held */
+static void motion_reset(void)
+{
+    memset(phase_rot, 0, sizeof phase_rot);
+    memset(held_hit, 0, sizeof held_hit);
+    memset(bow_left, 0, sizeof bow_left);
+    for (int s = 0; s < NS; s++)
+        for (int r = 0; r < NRING; r++)
+            live.phase_rot[s][r] = 0;
+}
+static int ring_rate(const int *P, int r)
+{
+    int x = r == RING_BOW && P[SP_BRATE] > 0 ? P[SP_BRATE] - 1 : P[SP_RATE];
+    return x < 0 || x >= NRATE ? 0 : x;
+}
+int engine_ring_rate(int s, int r) { return ring_rate(song.sp[s], r); }
+void engine_scrub(int s, int r, int steps)
+{
+    if (s >= 0 && s < NS && r >= 0 && r < NRING)
+        scrub_rot[s][r] = steps;
+}
+/* the ring's shape now: its steps, its pulses (with the LFOs) and its rotation (with PHASE, the LFOs and
+ * the stick); with nothing moving it, the song's, as before */
+static void ring_shape(int s, int r, int *steps, int *pulses, int *rot, int show)
+{
+    const int *P = song.sp[s];
+    int st = P[RING_P(r, 1)], pu = P[RING_P(r, 2)], ro = P[RING_P(r, 3)];
+    int pm = 0, rm = scrub_rot[s][r];
+    if (st > 0) {
+        if (mod_pulses != 0.f)
+            pm = (int)lrintf(mod_pulses * st);
+        if (mod_rot != 0.f)
+            rm += (int)lrintf(mod_rot * st);
+        if (pm)
+            pu = clampi(pu + pm, 1, st);
+        ro = ((ro + phase_rot[s][r] + rm) % st + st) % st;
+    }
+    if (show) /* (the audio thread's; the lanes only look) */
+        live.pulse_mod[s][r] = pm, live.rot_mod[s][r] = rm;
+    *steps = st, *pulses = pu, *rot = ro;
+}
+/* ring r of string s's step index on 24th k (div: its step length), going on from the last step played
+ * after a rate change; commit: it is played now */
+static int64_t ring_index(int s, int r, int64_t k, int div, int commit)
+{
+    int64_t off = ring_off[s][r];
+    if (ring_div[s][r] && div != ring_div[s][r])
+        off = ring_last[s][r] + 1 - k / div;
+    if (commit) {
+        ring_off[s][r] = off;
+        ring_div[s][r] = div;
+        ring_last[s][r] = k / div + off;
+    }
+    return k / div + off;
+}
+/* the pluck ring's pulse on 24th k, as set (for COMP to listen to): 1 a pulse where the ring is on and
+ * the string not muted */
+static int pluck_pulse(int s, int64_t k)
+{
+    const int *P = song.sp[s];
+    int div = rate_t24[ring_rate(P, RING_PLUCK)];
+    if (k % div || !P[SP_PON] || !song.on[s])
+        return 0;
+    int steps, pulses, rot;
+    ring_shape(s, RING_PLUCK, &steps, &pulses, &rot, 0);
+    return steps > 0 && euclid_hit(steps, pulses, rot, (int)(ring_index(s, RING_PLUCK, k, div, 0) % steps));
+}
+/* COMP: the hit the pluck ring plays, given its own and the previous string's */
+static int comp_hit(int s, int hit, const int *pre)
+{
+    switch (song.sp[s][SP_COMP]) {
+    case COMP_AVOID: return hit && !pre[(s + NS - 1) % NS];
+    case COMP_FILL: return !pre[(s + NS - 1) % NS];
+    }
+    return hit;
+}
+int engine_lane_hit(int s, int r, int64_t k)
+{
+    if (s < 0 || s >= NS || r < 0 || r >= NRING || k < 0)
+        return -1;
+    const int *P = song.sp[s];
+    int div = rate_t24[ring_rate(P, r)];
+    if (k % div)
+        return -1;
+    int steps, pulses, rot;
+    ring_shape(s, r, &steps, &pulses, &rot, 0);
+    if (steps <= 0 || !P[RING_P(r, 0)])
+        return 0;
+    int hit = euclid_hit(steps, pulses, rot, (int)(ring_index(s, r, k, div, 0) % steps));
+    if (r == RING_PLUCK && P[SP_COMP]) {
+        int pre[NS] = {0};
+        int n = (s + NS - 1) % NS;
+        pre[n] = pluck_pulse(n, k);
+        int c = comp_hit(s, hit, pre);
+        return hit && !c ? 2 : c; /* (2: a pulse of its own COMP leaves out) */
+    }
+    return hit;
+}
 static void on_step(int64_t k)
 {
+    /* PHASE: on each bar, the rings due turn on a step */
+    if (k > 0 && k % 96 == 0)
+        for (int s = 0; s < NS; s++)
+            for (int r = 0; r < NRING; r++) {
+                int pb = phase_bars[clampi(song.sp[s][r ? SP_BPHASE : SP_PPHASE], 0, NPHASE - 1)];
+                if (pb && (k / 96) % pb == 0) {
+                    int steps = song.sp[s][RING_P(r, 1)] > 0 ? song.sp[s][RING_P(r, 1)] : 1;
+                    phase_rot[s][r] = (phase_rot[s][r] + 1) % steps;
+                    live.phase_rot[s][r] = phase_rot[s][r];
+                }
+            }
+    if (song.gp[GP_PLAYMODE] == PLAY_LATCH) /* in LATCH the rings rest */
+        goto chords;
+    /* COMP: the pluck rings' pulses on this 24th, as set, before any ring moves on */
+    int pre[NS] = {0};
+    for (int s = 0; s < NS; s++)
+        if (song.sp[(s + 1) % NS][SP_COMP])
+            pre[s] = pluck_pulse(s, k);
     for (int s = 0; s < NS; s++) {
         const int *P = song.sp[s];
         String *st = &str[s];
-        int div = rate_t24[P[SP_RATE] < 0 || P[SP_RATE] >= NRATE ? 0 : P[SP_RATE]];
-        if (k % div || song.gp[GP_PLAYMODE] == PLAY_LATCH) /* in LATCH the rings rest */
-            continue;
-        int64_t idx = k / div;
+        Held *h = &held_hit[s];
+        int late = 0, late_div = 0; /* SWING and LOOSE: how late this step's hits sound, in samples */
         for (int r = 0; r < NRING; r++) {
-            int steps = P[RING_P(r, 1)], pulses = P[RING_P(r, 2)], rot = P[RING_P(r, 3)];
+            int div = rate_t24[ring_rate(P, r)];
+            if (k % div)
+                continue;
+            int64_t idx = ring_index(s, r, k, div, 1);
+            if (div != late_div) { /* (both rings on one rate: one lateness, as before) */
+                late = 0, late_div = div;
+                float loose = clampf(P[SP_LOOSE] / 100.f + mod_loose, 0.f, 1.f);
+                float swing = clampf(P[SP_SWING] / 100.f + mod_swing, 0.f, 1.f);
+                if (swing > 0.f || loose > 0.f) {
+                    float step_smp = div / 24.f * 60.f / bpm_f * sr;
+                    float d = swing * feel_off[clampi(P[SP_FEEL], 0, NFEEL - 1)][idx % 4] * 0.5f * step_smp;
+                    if (loose > 0.f) /* (its random numbers only drawn when it's on: an older song's sequence kept) */
+                        d += frand() * loose * fminf(0.015f * sr, 0.4f * step_smp);
+                    late = (int)d;
+                }
+            }
+            float loose = clampf(P[SP_LOOSE] / 100.f + mod_loose, 0.f, 1.f);
+            /* a hit still held from the ring's last step sounds now */
+            if (r == RING_PLUCK && h->pluck_n > 0)
+                h->pluck_n = 0, pluck_now(st, P, h->amp, h->acc);
+            if (r == RING_BOW && h->bow_n > 0)
+                h->bow_n = 0, bow_set(s, h->bow_open, h->bow_len);
+            int steps, pulses, rot;
+            ring_shape(s, r, &steps, &pulses, &rot, 1);
             int i = (int)(idx % steps), hit = euclid_hit(steps, pulses, rot, i);
             live.step[s][r] = i;
             if (!P[RING_P(r, 0)]) {
                 if (r == RING_BOW)
-                    st->bow_open = !LISTENING(st);
+                    bow_set(s, 1, 0);
                 continue;
             }
+            if (r == RING_PLUCK)
+                hit = comp_hit(s, hit, pre);
             /* CHANCE: each pulse plays only so often */
             if (hit && frand() * 100.f >= P[r == RING_BOW ? SP_BCHANCE : SP_PCHANCE])
                 hit = 0;
-            if (r == RING_BOW)
-                st->bow_open = hit && !LISTENING(st);
+            if (r == RING_BOW) {
+                /* B LENGTH: a pulse holds the bow open so long, through the rests after it */
+                int bl = clampi(P[SP_BLEN], 0, NBLEN - 1);
+                int len = bl ? (int)(blen_steps[bl] * div / 24.f * 60.f / bpm_f * sr) + 1 : 0;
+                if (!hit && bow_left[s] > 0)
+                    ; /* still held open */
+                else if (late > 0)
+                    h->bow_n = late, h->bow_open = hit, h->bow_len = len;
+                else
+                    bow_set(s, hit, len);
+            }
             if (!hit)
                 continue;
             flash[s][r] = 1.f;
             if (r == RING_PLUCK && song.on[s]) {
-                /* the first pulse of the cycle a little stronger */
+                /* the first pulse of the cycle a little stronger; LOOSE spreads the others wider */
                 int first = ((i - rot) % steps + steps) % steps == 0;
-                float amp = first ? 0.85f : 0.55f + 0.2f * frand();
-                st->acc = P[SP_ACCENT] / 100.f;
-                if (st->acc > 0.f) /* ACCENT: a harder hit, the bow lifted for a moment */
-                    amp *= 1.f + 0.5f * st->acc, st->acc_env = 1.f;
-                string_pluck(st, amp);
+                float amp = first ? 0.85f : 0.55f - 0.25f * loose + (0.2f + 0.45f * loose) * frand();
+                float acc = P[SP_ACCENT] / 100.f;
+                if (late > 0)
+                    h->pluck_n = late, h->amp = amp, h->acc = acc;
+                else
+                    pluck_now(st, P, amp, acc);
             }
         }
     }
+chords:
     if (k % 6) /* the chords change on 16ths */
         return;
     int64_t k16 = k / 6;
@@ -2863,6 +3145,7 @@ void engine_voices(EngineBlock *b, int frames)
         /* modulation, once per sub-block */
         double pos16 = engine_position();
         float m_cut = 0.f, m_lvl = 1.f, m_pitch = 0.f, m_bow = 1.f, m_dly = 1.f, m_verb = 1.f;
+        mod_swing = mod_loose = mod_pulses = mod_rot = 0.f;
         for (int l = 0; l < NLFO; l++) {
             float v = lfo_value(l, pos16), depth = song.lfo[l][LP_DEPTH] / 100.f;
             live.lfo_val[l] = v;
@@ -2873,6 +3156,10 @@ void engine_voices(EngineBlock *b, int frames)
             case LT_BOW: m_bow *= 1.f - depth * (1.f - v); break;
             case LT_DELAY: m_dly *= 1.f - depth * (1.f - v); break;
             case LT_VERB: m_verb *= 1.f - depth * (1.f - v); break;
+            case LT_SWING: mod_swing += depth * (v - 0.5f); break; /* (on the rings' next steps) */
+            case LT_LOOSE: mod_loose += depth * (v - 0.5f); break;
+            case LT_PULSES: mod_pulses += depth * (v - 0.5f); break;
+            case LT_ROTATE: mod_rot += depth * (v - 0.5f); break;
             }
         }
         sm->cut = m_cut + ex_tone, sm->dly = m_dly, sm->verb = m_verb * (1.f + ex_space);
@@ -2990,6 +3277,7 @@ void engine_voices(EngineBlock *b, int frames)
                     last24 = k24;
                     on_step(k24);
                 }
+                held_tick();
             }
             play_g += (play_t - play_g) * (play_t > play_g ? att_k : rel_k);
 
@@ -3668,6 +3956,12 @@ void engine_init(int sample_rate)
     beat = 0;
     beat_phase = 0.0;
     last24 = -1;
+    memset(ring_off, 0, sizeof ring_off);
+    memset(ring_last, 0, sizeof ring_last);
+    memset(ring_div, 0, sizeof ring_div);
+    memset((void *)scrub_rot, 0, sizeof scrub_rot);
+    mod_swing = mod_loose = mod_pulses = mod_rot = 0.f;
+    motion_reset();
     dly_time_cur = 0.f;
     bridge = bridge_x1 = bridge_hp = 0.f;
     lev_env = 0.f;
@@ -3712,7 +4006,6 @@ void engine_init(int sample_rate)
 
 /* ------------------------------------------------------------ song state */
 
-static int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
 
 static void fill_default(Song *s)
 {
@@ -3788,6 +4081,7 @@ FROM_V1X(from_v15, SongV15)
 FROM_V1X(from_v16, SongV16)
 FROM_V1X(from_v17, SongV17)
 FROM_V1X(from_v18, SongV18)
+FROM_V1X(from_v19, SongV19)
 
 static void from_v12(Song *s, const SongV12 *o)
 {
@@ -3934,6 +4228,7 @@ static int song_read(const char *path, Song *out)
     SongV16 o16;
     SongV17 o17;
     SongV18 o18;
+    SongV19 o19;
     SongV6 o6;
     SongV7 o7;
     SongV8 o8;
@@ -3945,6 +4240,10 @@ static int song_read(const char *path, Song *out)
         memcpy(&magic, buf, sizeof magic);
     if (magic == SONG_MAGIC && got == sizeof s)
         memcpy(&s, buf, sizeof s);
+    else if (magic == SONG_MAGIC_V19 && got == sizeof o19) {
+        memcpy(&o19, buf, sizeof o19);
+        from_v19(&s, &o19);
+    }
     else if (magic == SONG_MAGIC_V18 && got == sizeof o18) {
         memcpy(&o18, buf, sizeof o18);
         from_v18(&s, &o18);
@@ -4008,12 +4307,16 @@ static int song_read(const char *path, Song *out)
             s.lfo[l][p] = clampi(s.lfo[l][p], lparams[p].min, lparams[p].max);
     for (int p = 0; p < NFX; p++)
         s.fx[p] = clampi(s.fx[p], fparams[p].min, fparams[p].max);
-    /* (the magic numbers count up, JDR3 .. JDR19) */
+    /* (the magic numbers count up, JDR3 .. JDR20) */
     if (magic < SONG_MAGIC_V12) /* the beat was in half hertz before JDR12 */
         s.fx[FX_BINBEAT] = beat_index(s.fx[FX_BINBEAT] * 0.5f);
-    if (magic < SONG_MAGIC) /* no ACCENT before JDR19: the hits as they were */
+    if (magic < SONG_MAGIC_V19) /* no ACCENT before JDR19: the hits as they were */
         for (int i = 0; i < NS; i++)
             s.sp[i][SP_ACCENT] = 0;
+    if (magic < SONG_MAGIC) /* no motion before JDR20: the rings as they were */
+        for (int i = 0; i < NS; i++)
+            s.sp[i][SP_PPHASE] = s.sp[i][SP_BPHASE] = s.sp[i][SP_SWING] = s.sp[i][SP_FEEL] = s.sp[i][SP_LOOSE] =
+                s.sp[i][SP_COMP] = s.sp[i][SP_BRATE] = s.sp[i][SP_BLEN] = 0;
     if (magic < SONG_MAGIC_V13 && s.gp[GP_ENGINE] == ENG_WIND) {
         /* a WIND song from before v0.6: every voice takes the exciter, and
          * the body the bore's material, as the engine used to */

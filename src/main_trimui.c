@@ -770,6 +770,7 @@ static void on_hat(int v)
 #define STICK_CFG "jaffedrone_stick.cfg"
 static int stick_bowing = -1, stick_bent = -1;
 static int rs_s = -1, rs_p = -1, rs_harm = -1000, rs_val = -1000; /* what the right stick plays now */
+static int scrub_s = -1, scrub_r = -1; /* the ring the right stick turns (START held on PLAY) */
 static float bend_range = 2.f;
 static float stk[STK_AXES];
 static int leds;
@@ -825,6 +826,21 @@ static void sticks_apply(void)
     engine_express_bend(s, stk[STK_LX] * bend_range);
     stick_bent = s;
 
+    /* START held on PLAY: the right stick left / right turns the selected ring back or on, up to half its
+     * steps, springing back when let go (or START is) */
+    int sr_ = ui_scrub_ring(stk[STK_RX] != 0.f);
+    if (scrub_s >= 0 && (sr_ != scrub_r || s != scrub_s)) {
+        engine_scrub(scrub_s, scrub_r, 0);
+        scrub_s = scrub_r = -1;
+    }
+    if (sr_ >= 0) {
+        int steps = song.sp[s][RING_P(sr_, 1)];
+        engine_scrub(s, sr_, (int)lrintf(stk[STK_RX] * steps * 0.5f));
+        scrub_s = s, scrub_r = sr_;
+        right_release();
+        ui_unlock();
+        return;
+    }
     /* the right stick: HARM up / down, the mapped control left / right */
     int p = ui_stick_param();
     if (rs_s != s || rs_p != p) {
@@ -1428,6 +1444,10 @@ int main(int argc, char **argv)
             bio_latency();
             route_update(); /* MULTICHANNEL and OUT CH into the audio thread's table */
         }
+#ifdef JD_BRICKPRO
+        if (scrub_s >= 0 && ui_scrub_ring(0) < 0) /* START let go with the stick still over: it springs back */
+            sticks_apply();
+#endif
         if (link_audio) { /* a Brick taking the sound, or no longer */
             static int peers_was;
             BlinkHello hh;

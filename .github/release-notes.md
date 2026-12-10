@@ -15,6 +15,17 @@ from **Applications → Archive Manager**, then open **Applications → Jaffedro
   driver; the newer driver no longer fails with "open: Invalid argument" on high-speed interfaces, nor crashes
   the kernel.
 
+**New: rings that move and interlock**
+- RATE is a note value and a feel (straight, triplet, dotted, quintuple): L2 + left / right and L2 + B on PLAY.
+  A new rate goes on from the next step, without a jump. B / X now give fewer / more pulses; rotate is L2 + X / Y.
+- A new **RHYTHM** page (after PLAY) with every ring setting to the number, and motion: **PHASE** (a ring turns
+  a step every 16 to 1 bars), **SWING** with a **FEEL** (swing, lilt, drag, limp), **LOOSE**, **COMP** (a ring
+  AVOIDs or FILLs the previous string's hits, like a gamelan's paired parts), the bow ring's own **B RATE** and
+  **B LEN** (how long a bow pulse holds). The LFOs can move SWING, LOOSE, PULSES and ROTATE.
+- **The lanes** (START + Y on PLAY): every ring as a line of hits in time. On the Brick Pro, START + the right
+  stick scrubs the selected ring round, springing back.
+- Songs from before load with all of it off and play as they did; the default song moves a little.
+
 **New: updates itself**
 - A few seconds after it starts, Jaffedrone asks GitHub for the latest release and, when it's newer, offers
   it: **A** downloads this device's package, puts it in place and restarts; **B** asks again next time. Your
