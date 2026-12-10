@@ -4,6 +4,17 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**New: each string on its own output (brickio 0.7.2)**
+- **MULTICHANNEL** in the audio pop-up (hold MENU), off at first: on an interface with more outputs, 1-2 carry the
+  mix and 3-7 strings 1-5, each mono and dry, lined up with the mix, to record or mix the five apart. On an
+  interface with fewer outputs the strings without one stay in the mix only, and the row says which. Off, nothing
+  changes: the mix on OUT CH's pair, exactly as before. Kept in `jaffedrone_audio.cfg`.
+- brickio 0.7.2: the MCHStreamer ADAT, MixPre-6 II, bluebox and OP-Z start with buffers that suit them; the
+  MCHStreamer's clock source is a CLOCK row in the pop-up (its own or its ADAT input's), and "CLOCK ... NOT
+  LOCKED" is shown when it has no signal; interfaces whose packets are under a millisecond stay on the built-in
+  driver; the newer driver no longer fails with "open: Invalid argument" on high-speed interfaces, nor crashes
+  the kernel.
+
 **New: updates itself**
 - A few seconds after it starts, Jaffedrone asks GitHub for the latest release and, when it's newer, offers
   it: **A** downloads this device's package, puts it in place and restarts; **B** asks again next time. Your

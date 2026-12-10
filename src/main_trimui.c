@@ -38,6 +38,7 @@
 #include "uapanel.h"
 #include "blinkauto.h"
 #include "midi.h"
+#include "route.h"
 #include "sticks.h"
 #include "sync.h"
 #include "ui.h"
@@ -111,6 +112,12 @@ static int use_ahead;
 static void render_marked(int16_t *out, int frames)
 {
     engine_render(out, frames);
+    aclock_made(frames, engine_position(), engine_steps_per_frame());
+}
+/* the same, with the strings' own lanes (NS floats a frame; lanes may be NULL): the mix is the same */
+static void render_marked_lanes(int16_t *out, float *lanes, int frames)
+{
+    engine_render_lanes(out, lanes, frames);
     aclock_made(frames, engine_position(), engine_steps_per_frame());
 }
 
@@ -204,37 +211,46 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
         timing.us_max = spent;
 }
 
-/* brickio's audio thread: stereo float out. The engine's 16-bit blocks (from
- * the render ahead, or made here under bio_mx) turned to float at the very end */
+/* brickio's audio thread (process_mc: every channel the interface has, out_ch of them, zeroed by brickio).
+ * The engine's 16-bit stereo blocks (from the render ahead, or made here under bio_mx) turned to float at
+ * the very end, and the strings' own lanes beside them; route.c puts them on the channels (the table the
+ * main thread handed over, read once a callback). Nothing here allocates, logs or waits on the screen */
 #define BIO_MAX 2048
-static void bio_process(const float *in, float *out, int frames, int have_input, void *ud)
+static RouteBox route_box;
+static int multichannel; /* the setting (MULTICHANNEL in the pop-up, jaffedrone_audio.cfg) */
+static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, int frames, int have_input, void *ud)
 {
-    (void)in, (void)have_input, (void)ud;
+    (void)in, (void)in_ch, (void)have_input, (void)ud; /* a synth: no input (no_input) */
     static int16_t s[2 * BIO_MAX];
+    static float lanes_buf[NS * BIO_MAX], stereo[2 * BIO_MAX];
     uint64_t t0 = now_us(), perf_t0 = perf_audio_begin(frames);
-    if (!bio_ready) {
-        memset(out, 0, sizeof(float) * 2 * (size_t)frames);
+    const Route *r = route_current(&route_box);
+    if (!bio_ready || out_ch <= 0) {
         perf_audio_end(perf_t0);
-        return;
+        return; /* (out is already silence) */
     }
+    /* the lanes only when a string has a channel on this interface */
+    float *lanes = route_lanes_on(r, out_ch) ? lanes_buf : NULL;
     timing.calls++;
     aclock_request(t0, frames);
     for (int done = 0; done < frames;) {
         int n = frames - done < BIO_MAX ? frames - done : BIO_MAX;
         if (use_ahead) {
-            int got = ahead_read(s, n);
+            int got = ahead_read_lanes(s, lanes, n);
             if (got < n)
                 aclock_silence(n - got);
         }
         else {
             pthread_mutex_lock(&bio_mx);
-            render_marked(s, n);
+            render_marked_lanes(s, lanes, n);
             pthread_mutex_unlock(&bio_mx);
         }
-        for (int i = 0; i < 2 * n; i++)
-            out[2 * done + i] = s[i] * (1.f / 32768.f);
-        if (link_audio)
-            link_send(out + 2 * done, n, t0, done);
+        route_apply(r, s, lanes, out + (size_t)done * (size_t)out_ch, out_ch, n);
+        if (link_audio) {
+            for (int i = 0; i < 2 * n; i++)
+                stereo[i] = s[i] * (1.f / 32768.f);
+            link_send(stereo, n, t0, done);
+        }
         perf_audio_output(s, n); /* JUMP: a click made here */
         track_peak(s, n);
         done += n;
@@ -245,6 +261,79 @@ static void bio_process(const float *in, float *out, int frames, int have_input,
     if (spent > timing.us_max)
         timing.us_max = spent;
 }
+
+/* main thread, each frame: the routing for the setting and the pop-up's OUT CH, handed to the audio
+ * thread when it changes (the hand-over waits a frame while the audio thread is still on the last one) */
+static void route_update(void)
+{
+    static Route sent;
+    static int sent_ok;
+    UaStatus st;
+    ua_status(&st);
+    Route want;
+    route_make(&want, multichannel, st.out_pair);
+    if (sent_ok && !memcmp(&want, &sent, sizeof want))
+        return;
+    if (!route_publish(&route_box, &want))
+        return;
+    if (!sent_ok || want.multichannel != sent.multichannel)
+        perf_log("AUDIO", "multichannel %s", want.multichannel ? "on: 1-2 the mix, 3-7 strings 1-5 (each mono)"
+                                                              : "off: the mix on OUT CH, as before");
+    sent = want;
+    sent_ok = 1;
+}
+
+/* MULTICHANNEL, the app's own row in the audio pop-up: kept in jaffedrone_audio.cfg, off at first */
+#define AUDIO_CFG "jaffedrone_audio.cfg"
+static void mc_cfg_load(void)
+{
+    FILE *f = fopen(AUDIO_CFG, "r");
+    int v;
+    if (f) {
+        if (fscanf(f, "multichannel=%d", &v) == 1)
+            multichannel = v != 0;
+        fclose(f);
+    }
+}
+static void mc_cfg_save(void)
+{
+    FILE *f = fopen(AUDIO_CFG, "w");
+    if (f) {
+        fprintf(f, "multichannel=%d\n", multichannel);
+        fclose(f);
+    }
+}
+static void mc_row_value(char *b, int n, void *ud)
+{
+    (void)ud;
+    if (!multichannel) {
+        snprintf(b, (size_t)n, "OFF");
+        return;
+    }
+    UaStatus st;
+    ua_status(&st);
+    Route r;
+    route_make(&r, 1, 0);
+    int on = route_lanes_on(&r, st.out_ch);
+    if (on == NS)
+        snprintf(b, (size_t)n, "ON  1-2 mix, 3-%d strings 1-%d", ROUTE_LANE0 + NS, NS);
+    else if (on == 0)
+        snprintf(b, (size_t)n, "ON  1-2 mix; strings not on this interface");
+    else if (on == 1)
+        snprintf(b, (size_t)n, "ON  1-2 mix, 3 string 1; 2-%d not on this interface", NS);
+    else
+        snprintf(b, (size_t)n, "ON  1-2 mix, 3-%d strings 1-%d; %d-%d not on this interface", ROUTE_LANE0 + on, on,
+                 on + 1, NS);
+}
+static void mc_row_adjust(int dir, void *ud)
+{
+    (void)dir, (void)ud;
+    multichannel = !multichannel;
+    mc_cfg_save();
+    route_update();
+}
+static void mc_row_press(void *ud) { mc_row_adjust(1, ud); }
+static const UapRow app_rows[] = {{"MULTICHANNEL", mc_row_value, mc_row_adjust, mc_row_press, NULL}};
 
 static void bio_opened(int frames, const char *device)
 {
@@ -1131,6 +1220,11 @@ int main(int argc, char **argv)
     if (use_bio) {
         uap_set_title("Jaffedrone");
         ua_settings("audio.txt"); /* the pop-up's audio mode and driver, read before they start */
+        mc_cfg_load();
+        uap_set_rows("JAFFEDRONE", app_rows, (int)(sizeof app_rows / sizeof app_rows[0]));
+        Route r0;
+        route_make(&r0, multichannel, 0); /* the pair, once brickio has opened one (route_update) */
+        route_box_init(&route_box, &r0);
     }
     if (use_bio)
         ua_pin("JD"); /* brickio's output thread a core of its own: before SDL's threads and MIDI's */
@@ -1223,7 +1317,7 @@ int main(int argc, char **argv)
     ahead_frames = ahead;
     int have_audio;
     if (use_bio) {
-        UaConfig ac = {.app = "JD", .process = bio_process, .log = perf_log, .settings = "audio.txt",
+        UaConfig ac = {.app = "JD", .process_mc = bio_process_mc, .log = perf_log, .settings = "audio.txt",
                        .opened = bio_opened, .rate = rate, .no_input = 1};
         ua_start(&ac); /* silent until the render is chosen (bio_ready) */
         have_audio = 1;
@@ -1237,7 +1331,8 @@ int main(int argc, char **argv)
         if (split)
             use_ahead = ahead_start_split(rate, chunk, ahead, 1, pin ? 2 : -1, pin ? 3 : -1);
         if (!use_ahead)
-            use_ahead = ahead_start(render_marked, rate, chunk, ahead, 1);
+            use_ahead = use_bio ? ahead_start_lanes(render_marked_lanes, rate, chunk, ahead, 1)
+                                : ahead_start(render_marked, rate, chunk, ahead, 1);
         /* the first buffer made before the device asks for it */
         for (int i = 0; use_ahead && i < 100 && ahead_ready() < ahead; i++)
             SDL_Delay(2);
@@ -1327,10 +1422,11 @@ int main(int argc, char **argv)
         if (use_bio) {
             int notes = ua_tick(); /* the watchdog, hot-plug, the buffer */
             char nb[96];
-            for (int bit = 1; bit <= UA_NOTE_REOPEN; bit <<= 1)
+            for (int bit = 1; bit <= UA_NOTE_LAST; bit <<= 1) /* CLOCK ... NOT LOCKED and any later notes */
                 if ((notes & bit) && ua_note_text(bit, nb, sizeof nb))
                     ui_notice(nb);
             bio_latency();
+            route_update(); /* MULTICHANNEL and OUT CH into the audio thread's table */
         }
         if (link_audio) { /* a Brick taking the sound, or no longer */
             static int peers_was;

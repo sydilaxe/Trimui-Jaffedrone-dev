@@ -222,6 +222,12 @@ void engine_block_free(EngineBlock *b);
 int engine_block_frames(const EngineBlock *b);
 void engine_voices(EngineBlock *b, int frames);
 void engine_effects(const EngineBlock *b, int16_t *out);
+/* Each string on its own as well (a multichannel interface's outputs 3-7): lanes gets NS floats a frame,
+ * string 1 first, each dry (no sympathetic strings, body, delay or reverb; those stay in the mix) but
+ * through the mix's loudness, leveller and MASTER and lined up with it. The mix in out is the same
+ * sample for sample with or without them. lanes may be NULL. */
+void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes);
+void engine_render_lanes(int16_t *out, float *lanes, int frames);
 void engine_set_playing(int on);
 void engine_pluck(int s);
 void engine_pluck_amp(int s, float amp);  /* a pluck this strong (0 .. 1; engine_pluck is 0.9) */
