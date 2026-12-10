@@ -14,6 +14,7 @@
 #include "link.h"
 #include "ahead.h"
 #include "midi.h"
+#include "route.h"
 #include "sticks.h"
 #include "engine.h"
 #include "gfx.h"
@@ -2208,9 +2209,10 @@ int main(int argc, char **argv)
         engine_set_playing(1);
         ahead_start(slow_render, RATE, 256, 1024, 0);
         for (int i = 0; i < frames; i += 1024) {
-            while (ahead_ready() < 1024) /* no deadline here: this compares the sound only */
+            int n = frames - i < 1024 ? frames - i : 1024; /* (frames isn't a whole number of reads) */
+            while (ahead_ready() < n) /* no deadline here: this compares the sound only */
                 sleep_until(mono_s() + 0.001);
-            ahead_read(via + 2 * i, 1024);
+            ahead_read(via + 2 * i, n);
         }
         AheadStats as;
         ahead_take_stats(&as);
@@ -2236,9 +2238,10 @@ int main(int argc, char **argv)
         engine_set_playing(1);
         int split_ok = ahead_start_split(RATE, 256, 1024, 0, -1, -1);
         for (int i = 0; i < frames; i += 1024) {
-            while (ahead_ready() < 1024)
+            int n = frames - i < 1024 ? frames - i : 1024;
+            while (ahead_ready() < n)
                 sleep_until(mono_s() + 0.001);
-            ahead_read(via + 2 * i, 1024);
+            ahead_read(via + 2 * i, n);
         }
         ahead_take_stats(&as);
         ahead_stop();
@@ -2256,6 +2259,150 @@ int main(int argc, char **argv)
         printf("render split: two threads %d, voices %.1f%% and effects %.1f%% of the work; same sound %d\n", split_ok,
                100.0 * as.us_voices / fmax(1, as.us_voices + as.us_effects),
                100.0 * as.us_effects / fmax(1, as.us_voices + as.us_effects), split_same);
+    }
+
+    /* multichannel (brickio 0.7.2's process_mc, route.c): the routing tables on interfaces of 1, 2, 4 and 8
+     * outputs, off and on; nothing written past out_ch; the hand-over; and the engine's string lanes */
+    {
+        enum { F = 64, GUARD = 4 };
+        static int16_t mix[2 * F];
+        static float lanes[NS * F], out[(8 + GUARD) * F];
+        for (int i = 0; i < F; i++) {
+            mix[2 * i] = (int16_t)(1000 + i), mix[2 * i + 1] = (int16_t)(-2000 - i);
+            for (int k = 0; k < NS; k++)
+                lanes[NS * i + k] = 0.1f * (k + 1) + 0.0001f * i;
+        }
+        const float k16 = 1.f / 32768.f;
+        /* run a table on out_ch channels, with sentinels past the last frame; 1 if every channel holds what
+         * the layout says and nothing past out_ch was touched */
+#define ROUTE_CASE(ok, r, och, want_mix, want_lane)                                                               \
+        do {                                                                                                     \
+            for (int i_ = 0; i_ < (8 + GUARD) * F; i_++)                                                          \
+                out[i_] = i_ < (och) * F ? 0.f : 99.f;                                                           \
+            route_apply(r, mix, lanes, out, och, F);                                                             \
+            ok = 1;                                                                                              \
+            for (int i_ = (och) * F; i_ < (8 + GUARD) * F; i_++)                                                  \
+                ok &= out[i_] == 99.f;                                                                           \
+            for (int i_ = 0; i_ < F; i_++)                                                                       \
+                for (int c_ = 0; c_ < (och); c_++) {                                                             \
+                    float w_ = 0.f;                                                                              \
+                    if ((och) == 1)                                                                              \
+                        w_ = 0.5f * (mix[2 * i_] * k16 + mix[2 * i_ + 1] * k16);                                  \
+                    else if (c_ == (want_mix))                                                                   \
+                        w_ = mix[2 * i_] * k16;                                                                  \
+                    else if (c_ == (want_mix) + 1)                                                               \
+                        w_ = mix[2 * i_ + 1] * k16;                                                              \
+                    else if ((want_lane) && c_ >= ROUTE_LANE0 && c_ < ROUTE_LANE0 + NS)                          \
+                        w_ = lanes[NS * i_ + c_ - ROUTE_LANE0];                                                  \
+                    ok &= out[i_ * (och) + c_] == w_;                                                            \
+                }                                                                                                \
+        } while (0)
+        Route off0, off1, off3, on;
+        route_make(&off0, 0, 0), route_make(&off1, 0, 1), route_make(&off3, 0, 3), route_make(&on, 1, 2);
+        int o_sp, o_mono, o_8, o_8p, o_4p3, on_2, on_4, on_8, on_mono, on_7;
+        ROUTE_CASE(o_sp, &off0, 2, 0, 0);   /* the speaker: the mix on 1-2, as before */
+        ROUTE_CASE(o_mono, &off0, 1, 0, 0); /* a mono output: the two sides' average, as before */
+        ROUTE_CASE(o_8, &off0, 8, 0, 0);    /* off on the MCHStreamer: 1-2 only */
+        ROUTE_CASE(o_8p, &off1, 8, 2, 0);   /* off, OUT CH 3-4: the mix there, as brickio's stereo path did */
+        ROUTE_CASE(o_4p3, &off3, 4, 0, 0);  /* OUT CH 7-8 on a 4-channel interface: back to 1-2, as before */
+        ROUTE_CASE(on_2, &on, 2, 0, 1);     /* on, stereo: 1-2 the mix, the strings dropped (they're in it) */
+        ROUTE_CASE(on_4, &on, 4, 0, 1);     /* on, 4 channels: strings 1-2 on 3-4, strings 3-5 dropped */
+        ROUTE_CASE(on_8, &on, 8, 0, 1);     /* on, 8 channels: 3-7 strings 1-5, 8 silent */
+        ROUTE_CASE(on_7, &on, 7, 0, 1);     /* exactly the layout */
+        ROUTE_CASE(on_mono, &on, 1, 0, 1);  /* on, mono: the mix's average only */
+        int lanes_on = route_lanes_on(&on, 2) == 0 && route_lanes_on(&on, 4) == 2 && route_lanes_on(&on, 7) == NS &&
+                       route_lanes_on(&on, 8) == NS && route_lanes_on(&off0, 8) == 0;
+        int ch8_silent = 1; /* output 8 stays silent with the layout on */
+        memset(out, 0, sizeof out); /* (brickio zeroes it before each call) */
+        route_apply(&on, mix, lanes, out, 8, F);
+        for (int i = 0; i < F; i++)
+            ch8_silent &= out[i * 8 + 7] == 0.f;
+        printf("multichannel off: speaker %d, mono %d, 8 ch on 1-2 %d, OUT CH 3-4 %d, a pair past the interface on "
+               "1-2 %d (want 1s: as before)\n", o_sp, o_mono, o_8, o_8p, o_4p3);
+        printf("multichannel on: 2 ch %d, 4 ch %d, 7 ch %d, 8 ch %d (8th silent %d), mono %d; strings with a channel "
+               "%d; nothing past out_ch in any (want 1s)\n", on_2, on_4, on_7, on_8, ch8_silent, on_mono, lanes_on);
+
+        /* the hand-over: a second change waits until the audio thread has taken the first, so it never
+         * rewrites the slot being read */
+        RouteBox box;
+        route_box_init(&box, &off0);
+        const Route *r1 = route_current(&box);
+        int p1 = route_publish(&box, &on), p2 = route_publish(&box, &off1); /* the second: not yet */
+        const Route *r2 = route_current(&box);
+        int p3 = route_publish(&box, &off1);
+        const Route *r3 = route_current(&box);
+        int hand = r1->multichannel == 0 && p1 == 1 && p2 == 0 && r2->multichannel == 1 && r2 != r1 && p3 == 1 &&
+                   r3->multichannel == 0 && r3->mix_ch == 2 && r3 != r2;
+        printf("multichannel hand-over: double buffer, a change waits for the audio thread %d (want 1)\n", hand);
+
+        /* the engine's lanes: the mix the same sample for sample with them; a string alone is in its own
+         * lane only; a muted string's lane silent; and the split render ahead gives the same lanes */
+        int nf = RATE * 2;
+        int16_t *m0 = malloc(sizeof(int16_t) * 2 * nf), *m1 = malloc(sizeof(int16_t) * 2 * nf);
+        float *l1 = malloc(sizeof(float) * NS * nf), *l2 = malloc(sizeof(float) * NS * nf);
+        song_default();
+        engine_init(RATE);
+        engine_set_playing(1);
+        for (int i = 0; i < nf; i += 256)
+            engine_render(m0 + 2 * i, 256);
+        song_default();
+        engine_init(RATE);
+        engine_set_playing(1);
+        for (int i = 0; i < nf; i += 256)
+            engine_render_lanes(m1 + 2 * i, l1 + NS * i, 256);
+        int mix_same = memcmp(m0, m1, sizeof(int16_t) * 2 * nf) == 0;
+        double le[NS] = {0};
+        for (int i = 0; i < nf; i++)
+            for (int k = 0; k < NS; k++)
+                le[k] += (double)l1[NS * i + k] * l1[NS * i + k];
+        int all_sound = 1;
+        for (int k = 0; k < NS; k++)
+            all_sound &= le[k] > 1e-3 && song.on[k];
+        /* string 3 alone, then muted */
+        song_default();
+        for (int k = 0; k < NS; k++)
+            song.on[k] = k == 2;
+        engine_init(RATE);
+        engine_set_playing(1);
+        for (int i = 0; i < nf; i += 256)
+            engine_render_lanes(m1 + 2 * i, l1 + NS * i, 256);
+        double alone[NS] = {0};
+        for (int i = 0; i < nf; i++)
+            for (int k = 0; k < NS; k++)
+                alone[k] += fabs(l1[NS * i + k]);
+        int only3 = alone[2] > 1.0;
+        for (int k = 0; k < NS; k++)
+            only3 &= k == 2 || alone[k] == 0.0;
+        int bounded = 1;
+        for (int i = 0; i < NS * nf; i++)
+            bounded &= l1[i] <= 1.f && l1[i] >= -1.f;
+        /* split, through the ring: the same mix and the same lanes as one thread */
+        song_default();
+        engine_init(RATE);
+        engine_set_playing(1);
+        for (int i = 0; i < nf; i += 256)
+            engine_render_lanes(m0 + 2 * i, l1 + NS * i, 256);
+        song_default();
+        engine_init(RATE);
+        engine_set_playing(1);
+        int sok = ahead_start_split(RATE, 256, 1024, 0, -1, -1);
+        for (int i = 0; i < nf; i += 1024) {
+            int n = nf - i < 1024 ? nf - i : 1024;
+            while (ahead_ready() < n)
+                sleep_until(mono_s() + 0.001);
+            ahead_read_lanes(m1 + 2 * i, l2 + NS * i, n);
+        }
+        ahead_stop();
+        int split_lanes = sok && memcmp(m0, m1, sizeof(int16_t) * 2 * nf) == 0 &&
+                          memcmp(l1, l2, sizeof(float) * NS * nf) == 0;
+        printf("multichannel lanes: the mix the same with them %d, every string in its lane %d, a string alone only in "
+               "its own %d, within full scale %d, split render ahead the same %d (want 1s)\n", mix_same, all_sound,
+               only3, bounded, split_lanes);
+        free(m0), free(m1), free(l1), free(l2);
+        song_default();
+        engine_init(RATE);
+        engine_set_playing(1);
+#undef ROUTE_CASE
     }
 
     /* USB MIDI (midi.c), bytes in as from a port: a key plays the selected
