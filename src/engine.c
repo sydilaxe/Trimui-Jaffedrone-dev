@@ -917,7 +917,7 @@ static float agc_ms, agc_g = 4.f, lev_env, lev_g = 1.f;
  * can turn down smoothly ahead of a pluck instead of flattening its front */
 #define LA_MAX 512
 static float la_buf[2][LA_MAX];
-static float la_lane[LA_MAX][NS]; /* the strings' own outputs, held back with the mix */
+static float la_lane[NS][LA_MAX]; /* the strings' own lanes, held back the same (engine_effects_lanes) */
 static int la_w;
 static float f_ic1[2], f_ic2[2];
 static float lfo_rand[NLFO];
@@ -2935,7 +2935,7 @@ static void flush_denormals(void)
 typedef struct {
     float L, R;   /* the voices, panned */
     float br;     /* the bridge, as the sympathetic strings hear it */
-    float lane[NS]; /* each string alone, at the centre: its own output on a multichannel interface */
+    float lane[NS]; /* each string alone, dry (its own output on a multichannel interface) */
     float play;   /* the START fade */
     double phase; /* the beat's phase, for the clock out */
     int playing;
@@ -3490,7 +3490,7 @@ void engine_voices(EngineBlock *b, int frames)
                 vpk[s] = fmaxf(vpk[s], fabsf(o));
                 if (key)
                     continue;
-                lane[s] = o; /* as the mix has it at pan 0 */
+                lane[s] = o; /* as the mix has it at the centre (pan 0) */
                 if (fabsf(o) > engine_vout_pk[s])
                     engine_vout_pk[s] = fabsf(o);
                 if (air_on) /* its sound goes into the air (who hears it: see air_g) */
@@ -3570,6 +3570,9 @@ void engine_voices(EngineBlock *b, int frames)
 
 void engine_effects(const EngineBlock *b, int16_t *out) { engine_effects_lanes(b, out, NULL); }
 
+/* the strings' own lanes (lanes: NS a frame, or NULL): each string dry, through the mix's own leveller,
+ * loudness and MASTER, and held back the same look-ahead, so they line up with the mix sample for sample.
+ * Nothing of the mix's own arithmetic (nor its dither) changes with them */
 void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
 {
     flush_denormals();
@@ -3852,12 +3855,10 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
             lev_g += (lev_t - lev_g) * (lev_t < lev_g ? lev_att : lev_slow);
             la_buf[0][la_w] = L;
             la_buf[1][la_w] = R;
-            if (lanes)
-                for (int s = 0; s < NS; s++)
-                    la_lane[la_w][s] = vo->lane[s] * agc_g;
             int la_r = la_w - la_n;
             if (la_r < 0)
                 la_r += LA_MAX;
+            int la_w_prev = la_w;
             la_w = la_w + 1 < LA_MAX ? la_w + 1 : 0;
             L = la_buf[0][la_r] * lev_g;
             R = la_buf[1][la_r] * lev_g;
@@ -3865,14 +3866,11 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
             master_g += (master_t - master_g) * g_ramp;
             L = softclip(L * master_g);
             R = softclip(R * master_g);
-            if (lanes) {
-                /* each string alone: held back with the mix, turned as the mix is (leveller,
-                 * master), and clipped as it is. Never heard by anything else here */
-                const float *ln = la_lane[la_r];
-                float *dst = lanes + (size_t)n * NS, lg = lev_g * master_g;
-                for (int s = 0; s < NS; s++) /* at the mix's level: its 16 bits are 32000 at full */
-                    dst[s] = softclip(ln[s] * lg) * (32000.f / 32768.f);
-            }
+            if (lanes)
+                for (int k = 0; k < NS; k++) {
+                    la_lane[k][la_w_prev] = vo->lane[k] * agc_g;
+                    lanes[NS * n + k] = softclip(la_lane[k][la_r] * lev_g * master_g);
+                }
             float a = fmaxf(fabsf(L), fabsf(R));
             if (a > mm)
                 mm = a;
@@ -3918,7 +3916,6 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
 /* both stages, one after the other: the block grows to fit the longest
  * request (the tests ask for seconds at a time) */
 void engine_render(int16_t *out, int frames) { engine_render_lanes(out, NULL, frames); }
-
 void engine_render_lanes(int16_t *out, float *lanes, int frames)
 {
     static EngineBlock *blk;

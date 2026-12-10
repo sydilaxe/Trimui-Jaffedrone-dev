@@ -4,6 +4,28 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**New: each string on its own output (brickio 0.7.2)**
+- **MULTICHANNEL** in the audio pop-up (hold MENU), off at first: on an interface with more outputs, 1-2 carry the
+  mix and 3-7 strings 1-5, each mono and dry, lined up with the mix, to record or mix the five apart. On an
+  interface with fewer outputs the strings without one stay in the mix only, and the row says which. Off, nothing
+  changes: the mix on OUT CH's pair, exactly as before. Kept in `jaffedrone_audio.cfg`.
+- brickio 0.7.2: the MCHStreamer ADAT, MixPre-6 II, bluebox and OP-Z start with buffers that suit them; the
+  MCHStreamer's clock source is a CLOCK row in the pop-up (its own or its ADAT input's), and "CLOCK ... NOT
+  LOCKED" is shown when it has no signal; interfaces whose packets are under a millisecond stay on the built-in
+  driver; the newer driver no longer fails with "open: Invalid argument" on high-speed interfaces, nor crashes
+  the kernel.
+
+**New: rings that move and interlock**
+- RATE is a note value and a feel (straight, triplet, dotted, quintuple): L2 + left / right and L2 + B on PLAY.
+  A new rate goes on from the next step, without a jump. B / X now give fewer / more pulses; rotate is L2 + X / Y.
+- A new **RHYTHM** page (after PLAY) with every ring setting to the number, and motion: **PHASE** (a ring turns
+  a step every 16 to 1 bars), **SWING** with a **FEEL** (swing, lilt, drag, limp), **LOOSE**, **COMP** (a ring
+  AVOIDs or FILLs the previous string's hits, like a gamelan's paired parts), the bow ring's own **B RATE** and
+  **B LEN** (how long a bow pulse holds). The LFOs can move SWING, LOOSE, PULSES and ROTATE.
+- **The lanes** (START + Y on PLAY): every ring as a line of hits in time. On the Brick Pro, START + the right
+  stick scrubs the selected ring round, springing back.
+- Songs from before load with all of it off and play as they did; the default song moves a little.
+
 **New: updates itself**
 - A few seconds after it starts, Jaffedrone asks GitHub for the latest release and, when it's newer, offers
   it: **A** downloads this device's package, puts it in place and restarts; **B** asks again next time. Your

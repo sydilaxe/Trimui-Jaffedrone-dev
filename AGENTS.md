@@ -19,11 +19,14 @@ leader through usbfs), the audio clock, Wi-Fi sync and the performance log are `
 sydilaxe/Brickio-dev's `src/` at the commit in `lib/brickio/BRICKIO_VERSION`: update it with Brickio-dev's
 `tools/brickio-sync.sh`, never by editing it here (a change belongs in brickio, where every app gets it, and
 where the link's bytes are checked so the apps keep linking to each other). The sound goes through brickio's
-`usbaudio` (`bio_process`, reading the render ahead, or rendering under `bio_mx`); `JD_AUDIO_PATH=sdl` keeps the
+`usbaudio` (`bio_process_mc`, every channel: reading the render ahead, or rendering under `bio_mx`, then
+`src/route.c` puts the mix and the strings' lanes on the channels from a table the main thread hands over
+through a double buffer; MULTICHANNEL off is the old sound exactly); `JD_AUDIO_PATH=sdl` keeps the
 old SDL path (`audio_cb`): keep both working. MIDI is brickio's reader and its musical clock wired by `mclockio`
 (the MIDI page's IN DIV / OUT DIV and START OUT are `mclock_set_ratio` and `mclock_set_start_out`). The engine is shared with
 the Miyoo version; keep `engine_render` and the split `engine_voices` / `engine_effects` the same sound,
-sample for sample (the harness checks "render split ... same sound 1"). Nothing in the effects stage may
+sample for sample (the harness checks "render split ... same sound 1"), and the strings' lanes
+(`engine_effects_lanes`) never change the mix ("multichannel lanes: the mix the same with them 1"). Nothing in the effects stage may
 feed back into the voices.
 
 `GP_MIDI` and `GP_MIDISTART` (the MIDI clock's way and START / STOP in, the MIDI page's CLOCK IN, CLOCK OUT and START IN switches) are the TrimUI's: they made the

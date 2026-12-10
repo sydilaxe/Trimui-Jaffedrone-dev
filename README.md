@@ -539,25 +539,11 @@ the drone plays on and START still starts and stops it. Up / down choose a row, 
 it, A runs it, B or MENU closes it. OUTPUT (AUTO, a USB interface first, or one by name), OUT CH (the pair of a
 multichannel interface), BUFFER (AUTO or 32-2048 frames; A keeps the buffer running now, AUTO's after it grew,
 as that interface's own), AUDIO MODE (full speed, interrupts off the audio cores: OFF at once, ON from the next
-start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the next start) and, on an interface
-with more than one clock (the MCHStreamer), CLOCK (its own or its ADAT input's; NOT LOCKED when that source has
-no signal); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`, `JD_DRIVER`
-and `JD_BUFFER` in `launch.sh` still win.
-
-Under JAFFEDRONE, **MULTICHANNEL** (off by default, kept in `jaffedrone_audio.cfg`) gives each string an output of
-its own on a multichannel interface (the MCHStreamer, a MixPre):
-
-| Channels | MULTICHANNEL off | MULTICHANNEL on |
-|---|---|---|
-| 1-2 | the mix (on the OUT CH pair) | the mix |
-| 3-7 | | strings 1-5, each alone, in mono |
-
-A string's own channel is the string dry, at the centre: before the sympathetic strings, body, binaural, TONE,
-delay and reverb, which stay in the mix, but levelled and turned by MASTER with it, so the outputs sit
-together on a mixer. On an interface with fewer channels the strings that don't fit are only in the mix (the row
-says how many have their own: ON: STRINGS 1-2 ON 3-4 on a four-channel one, ON: 2 CH, THE MIX ONLY on a stereo
-one). The speaker, headphones and any stereo interface sound exactly as before either way. Jaffedrone has no
-input.
+start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the next start) and CLOCK (an
+interface with more than one clock source, the MCHStreamer: its own or its ADAT input's; NOT LOCKED when the
+source has no signal); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
+`JD_DRIVER` and `JD_BUFFER` in `launch.sh` still win. Under JAFFEDRONE, Jaffedrone's own row:
+**MULTICHANNEL** (left / right or A), kept in `jaffedrone_audio.cfg`; see *Multichannel* below.
 
 **Combos:** holding R2 (or L2) and pressing another button is an edit, as listed above. On PLAY, R2 held alone
 bows; once R2 is used for an edit the bow lifts (in LATCH, the string goes back as it was).
@@ -665,6 +651,28 @@ can use USB audio and MIDI gear on the same hub, and one that follows a drum mac
 take it back when it is unplugged. `JD_AUDIO=internal` keeps the speaker; `JD_AUDIO=<name>` picks a device
 by name (the log lists what was opened).
 
+**Multichannel:** on an interface with more outputs than two (the MCHStreamer's 8 over ADAT, a MixPre),
+each string can have an output of its own, to record or mix the five apart. MULTICHANNEL in the audio pop-up
+(hold MENU), off at first:
+
+| | outputs |
+|---|---|
+| **OFF** | the mix on OUT CH's pair (1-2 at first), exactly as before |
+| **ON** | 1-2 the mix; 3, 4, 5, 6, 7 strings 1-5, each mono; 8 silent |
+
+- Each string's output is the string alone, dry: its sound as it goes into the mix (pan in the middle), without
+  the sympathetic strings, body, delay and reverb, which stay in the mix. It goes through the same loudness,
+  leveller and MASTER as the mix and lines up with it sample for sample, so the outputs sum and record
+  together cleanly. The MIDI keys' voices stay in the mix only.
+- The strings stay in the mix too: 1-2 sound the same, on or off.
+- On an interface with fewer outputs the strings that have no channel are left out (they are still in the
+  mix), and the row says which: `ON  1-2 mix, 3-4 strings 1-2; 3-5 not on this interface` on four outputs,
+  `strings not on this interface` on a stereo one or the speaker. Swapping interfaces while it plays is
+  followed at once.
+- With MULTICHANNEL on the mix is always on 1-2, whatever OUT CH says.
+- Jaffedrone has no input, so there is nothing to choose for one.
+- Only on brickio's path (not `JD_AUDIO_PATH=sdl`).
+
 ## Brick Pro: the sticks
 
 The Brick Pro build (`Jaffedrone-mustardos-brickpro.muxapp`) adds the two analog sticks. They play the string selected on
@@ -733,7 +741,8 @@ before `./jaffedrone`:
 - `JD_SPLIT=0`: make all the sound on one core, as on the Miyoo; `JD_PIN=0`: let the system place the
   threads.
 - `JD_AHEAD=0`: make the sound in the driver's request (to compare).
-- `JD_RATE=44100`: a lower sample rate, about 8% less work.
+- `JD_RATE=44100`: a lower sample rate, about 8% less work (48000, the default, is what every interface and
+  the other apps run at).
 - `JD_SYNC_LATENCY=512`: the frames the sound driver holds before they're heard (brickio's figure for the
   interface by default; the buffer size on the SDL path).
   Wi-Fi sync lines units up by what is heard, to within a millisecond or so; change this only if this unit
