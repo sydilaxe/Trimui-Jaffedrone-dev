@@ -13,9 +13,11 @@
 #define RING (16384) /* frames, a power of two */
 
 static int16_t ring[RING * 2];
+static float lring[RING * NS]; /* each string alone, frame by frame with the ring (engine_effects_lanes) */
 static volatile uint32_t wpos, rpos; /* frames written and read, ever */
 static int chunk_, ahead_, rate_, rt_ok;
 static void (*render_)(int16_t *, int);
+static void (*render_lanes_)(int16_t *, float *, int);
 static pthread_t th;
 static pthread_mutex_t eng; /* the engine: the thread and setting changes (set up on the first start) */
 static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;  /* the ring's waiting */
@@ -93,6 +95,7 @@ static void *loop_effects(void *arg)
     (void)arg;
     pin(core_e);
     static int16_t piece[4096 * 2];
+    static float lpiece[4096 * NS];
     while (running) {
         pthread_mutex_lock(&mx);
         while (running && edone == vdone)
@@ -103,7 +106,7 @@ static void *loop_effects(void *arg)
             break;
         uint64_t t0 = now_us();
         pthread_mutex_lock(&eng_fx);
-        engine_effects(blk[i % NBLK], piece);
+        engine_effects_lanes(blk[i % NBLK], piece, lpiece);
         pthread_mutex_unlock(&eng_fx);
         count((uint32_t)(now_us() - t0), &st.us_effects);
         uint32_t w = wpos;
@@ -111,6 +114,7 @@ static void *loop_effects(void *arg)
             uint32_t r = (w + k) & (RING - 1);
             ring[2 * r] = piece[2 * k];
             ring[2 * r + 1] = piece[2 * k + 1];
+            memcpy(lring + (size_t)r * NS, lpiece + (size_t)k * NS, sizeof(float) * NS);
         }
         __sync_synchronize(); /* the frames before the count that shows them */
         pthread_mutex_lock(&mx);
@@ -128,6 +132,7 @@ static void *loop(void *arg)
 {
     (void)arg;
     static int16_t piece[4096 * 2];
+    static float lpiece[4096 * NS];
     while (running) {
         pthread_mutex_lock(&mx);
         while (running && wpos - rpos >= (uint32_t)ahead_)
@@ -137,7 +142,10 @@ static void *loop(void *arg)
             break;
         uint64_t t0 = now_us();
         pthread_mutex_lock(&eng);
-        render_(piece, chunk_);
+        if (render_lanes_)
+            render_lanes_(piece, lpiece, chunk_);
+        else
+            render_(piece, chunk_);
         pthread_mutex_unlock(&eng);
         uint32_t spent = (uint32_t)(now_us() - t0);
         st.us_sum += spent;
@@ -149,6 +157,10 @@ static void *loop(void *arg)
             uint32_t k = (w + i) & (RING - 1);
             ring[2 * k] = piece[2 * i];
             ring[2 * k + 1] = piece[2 * i + 1];
+            if (render_lanes_)
+                memcpy(lring + (size_t)k * NS, lpiece + (size_t)i * NS, sizeof(float) * NS);
+            else
+                memset(lring + (size_t)k * NS, 0, sizeof(float) * NS);
         }
         __sync_synchronize(); /* the frames before the count that shows them */
         pthread_mutex_lock(&mx);
@@ -233,10 +245,22 @@ int ahead_start_split(int rate, int chunk, int ahead, int rt, int cv, int ce)
 
 int ahead_split(void) { return split && running; }
 
+static int start_one(void (*render)(int16_t *, int), void (*render_lanes)(int16_t *, float *, int), int rate,
+                     int chunk, int ahead, int rt);
 int ahead_start(void (*render)(int16_t *, int), int rate, int chunk, int ahead, int rt)
+{
+    return start_one(render, NULL, rate, chunk, ahead, rt);
+}
+int ahead_start_lanes(void (*render)(int16_t *, float *, int), int rate, int chunk, int ahead, int rt)
+{
+    return start_one(NULL, render, rate, chunk, ahead, rt);
+}
+static int start_one(void (*render)(int16_t *, int), void (*render_lanes)(int16_t *, float *, int), int rate,
+                     int chunk, int ahead, int rt)
 {
     split = 0;
     render_ = render;
+    render_lanes_ = render_lanes;
     rate_ = rate;
     chunk_ = chunk < 16 ? 16 : chunk > 4096 ? 4096 : chunk;
     ahead_ = ahead < chunk_ ? chunk_ : ahead > RING / 2 ? RING / 2 : ahead;
@@ -288,7 +312,9 @@ int ahead_ready(void)
     return n;
 }
 
-int ahead_read(int16_t *out, int frames)
+int ahead_read(int16_t *out, int frames) { return ahead_read_lanes(out, NULL, frames); }
+
+int ahead_read_lanes(int16_t *out, float *lanes, int frames)
 {
     /* wait for the frames, at most a buffer's time: past that the device
      * would run dry anyway, and the missing part is silence */
@@ -313,9 +339,13 @@ int ahead_read(int16_t *out, int frames)
         uint32_t k = (r + i) & (RING - 1);
         out[2 * i] = ring[2 * k];
         out[2 * i + 1] = ring[2 * k + 1];
+        if (lanes)
+            memcpy(lanes + (size_t)i * NS, lring + (size_t)k * NS, sizeof(float) * NS);
     }
     if (n < frames) {
         memset(out + 2 * n, 0, (size_t)(frames - n) * 4);
+        if (lanes)
+            memset(lanes + (size_t)n * NS, 0, sizeof(float) * NS * (size_t)(frames - n));
         st.short_frames += (uint32_t)(frames - n);
         st.short_calls++;
     }

@@ -17,6 +17,8 @@ typedef struct {
 /* start the thread: render(out, frames) is called in pieces of `chunk`
  * frames, keeping `ahead` frames ready. rt asks for real-time priority. */
 int ahead_start(void (*render)(int16_t *, int), int rate, int chunk, int ahead, int rt);
+/* the same, with each string's own output as well (NS floats a frame: engine_render_lanes) */
+int ahead_start_lanes(void (*render)(int16_t *, float *, int), int rate, int chunk, int ahead, int rt);
 /* the same, in two stages on two threads: engine_voices and engine_effects
  * (see engine.h), a block apart. Each thread is pinned to its core (cv, ce;
  * -1 leaves it free). The sound is the same as engine_render's in the same
@@ -29,6 +31,9 @@ int ahead_rt(void); /* the thread got real-time priority */
  * still being made; whatever is missing is silence. Returns the frames
  * that were there. */
 int ahead_read(int16_t *out, int frames);
+/* the same, with the strings' own outputs into lanes (NS floats a frame; NULL: not wanted). With
+ * ahead_start (no lanes) they are silence */
+int ahead_read_lanes(int16_t *out, float *lanes, int frames);
 int ahead_ready(void); /* frames made and waiting */
 /* hold the sound still while its settings change (the thread's lock) */
 void ahead_lock(void);

@@ -28,8 +28,8 @@ BIO_AUDIO := $(BIO)/usbaudio.c $(BIO)/duplex.c $(BIO)/aring.c $(BIO)/blinkauto.c
 SRC    := src/engine.c src/ui.c src/gfx.c src/log.c
 HDR    := src/engine.h src/ui.h src/gfx.h src/log.h src/font_data.h src/logo_data.h $(wildcard $(BIO)/*.h)
 NET    := src/net.c src/update.c # the self-updater, on the device and in build/jd_update
-PLAT   := src/ahead.c src/midi.c src/sticks.c src/main_trimui.c $(BIO_CLOCK) $(BIO_AUDIO)
-PLATH  := src/ahead.h src/midi.h src/sticks.h src/net.h src/update.h
+PLAT   := src/ahead.c src/route.c src/midi.c src/sticks.c src/main_trimui.c $(BIO_CLOCK) $(BIO_AUDIO)
+PLATH  := src/ahead.h src/route.h src/midi.h src/sticks.h src/net.h src/update.h
 CFLAGS := -O2 -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -fno-math-errno -I$(BIO) \
           -DJD_BRICKIO='"$(shell cat $(BIO)/BRICKIO_VERSION)"' 
 APP    := dist/Jaffedrone
@@ -103,9 +103,9 @@ build/jd_update: $(NET) src/main_update.c src/engine.h src/net.h src/update.h bu
 update-test: build/jd_update
 	sh tools/update_test.sh
 
-build/jd_test: $(SRC) src/ahead.c src/midi.c src/sticks.c src/main_test.c $(BIO_CLOCK) $(HDR) $(PLATH)
+build/jd_test: $(SRC) src/ahead.c src/route.c src/midi.c src/sticks.c src/main_test.c $(BIO_CLOCK) $(HDR) $(PLATH)
 	@mkdir -p build
-	cc $(CFLAGS) -o $@ $(SRC) src/ahead.c src/midi.c src/sticks.c src/main_test.c $(BIO_CLOCK) -lm -lpthread
+	cc $(CFLAGS) -o $@ $(SRC) src/ahead.c src/route.c src/midi.c src/sticks.c src/main_test.c $(BIO_CLOCK) -lm -lpthread
 
 build/jd_bench: $(SRC) src/main_bench.c $(BIO)/sync.c $(BIO)/aclock.c $(HDR)
 	@mkdir -p build

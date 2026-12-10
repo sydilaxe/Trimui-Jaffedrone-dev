@@ -99,6 +99,9 @@ jobs:
           grep -q "render ahead: .* made ahead [01] (want under 2); same sound 1" $r
           # the TrimUI's four cores: voices and effects on two threads, the same sound
           grep -q "render split: two threads 1, .*same sound 1" $r
+          # MULTICHANNEL: each string on its own channel, the mix unchanged; the routing on 1, 2, 4 and 8 channels
+          grep -q "^lanes: .*: 1$" $r
+          grep -q "^routing: .*: 1$" $r
           # USB MIDI and the Brick Pro's sticks
           grep -q "midi key: A3 -> .*(want 220: 1)" $r
           grep -q "^midi keys: .*(1: 1): 1$" $r

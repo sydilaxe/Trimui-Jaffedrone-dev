@@ -840,6 +840,7 @@ static float agc_ms, agc_g = 4.f, lev_env, lev_g = 1.f;
  * can turn down smoothly ahead of a pluck instead of flattening its front */
 #define LA_MAX 512
 static float la_buf[2][LA_MAX];
+static float la_lane[LA_MAX][NS]; /* the strings' own outputs, held back with the mix */
 static int la_w;
 static float f_ic1[2], f_ic2[2];
 static float lfo_rand[NLFO];
@@ -2652,6 +2653,7 @@ static void flush_denormals(void)
 typedef struct {
     float L, R;   /* the voices, panned */
     float br;     /* the bridge, as the sympathetic strings hear it */
+    float lane[NS]; /* each string alone, at the centre: its own output on a multichannel interface */
     float play;   /* the START fade */
     double phase; /* the beat's phase, for the clock out */
     int playing;
@@ -2992,6 +2994,7 @@ void engine_voices(EngineBlock *b, int frames)
             play_g += (play_t - play_g) * (play_t > play_g ? att_k : rel_k);
 
             float L = 0.f, R = 0.f, br = 0.f, pg_most = play_g;
+            float lane[NS] = {0};
             for (int s = 0; s < NV; s++) {
                 if (s == NS) /* the key voices: their own random numbers */
                     rng_keep = rng, rng = rng_k;
@@ -3199,6 +3202,7 @@ void engine_voices(EngineBlock *b, int frames)
                 vpk[s] = fmaxf(vpk[s], fabsf(o));
                 if (key)
                     continue;
+                lane[s] = o; /* as the mix has it at pan 0 */
                 if (fabsf(o) > engine_vout_pk[s])
                     engine_vout_pk[s] = fabsf(o);
                 if (air_on) /* its sound goes into the air (who hears it: see air_g) */
@@ -3225,6 +3229,7 @@ void engine_voices(EngineBlock *b, int frames)
 
             VoiceOut *vo = &b->v[n];
             vo->L = L, vo->R = R, vo->br = bridge, vo->play = pg_most;
+            memcpy(vo->lane, lane, sizeof lane);
             vo->phase = beat_phase;
             vo->playing = live.playing;
         }
@@ -3275,7 +3280,9 @@ void engine_voices(EngineBlock *b, int frames)
     }
 }
 
-void engine_effects(const EngineBlock *b, int16_t *out)
+void engine_effects(const EngineBlock *b, int16_t *out) { engine_effects_lanes(b, out, NULL); }
+
+void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
 {
     flush_denormals();
     int frames = b->frames;
@@ -3557,6 +3564,9 @@ void engine_effects(const EngineBlock *b, int16_t *out)
             lev_g += (lev_t - lev_g) * (lev_t < lev_g ? lev_att : lev_slow);
             la_buf[0][la_w] = L;
             la_buf[1][la_w] = R;
+            if (lanes)
+                for (int s = 0; s < NS; s++)
+                    la_lane[la_w][s] = vo->lane[s] * agc_g;
             int la_r = la_w - la_n;
             if (la_r < 0)
                 la_r += LA_MAX;
@@ -3567,6 +3577,14 @@ void engine_effects(const EngineBlock *b, int16_t *out)
             master_g += (master_t - master_g) * g_ramp;
             L = softclip(L * master_g);
             R = softclip(R * master_g);
+            if (lanes) {
+                /* each string alone: held back with the mix, turned as the mix is (leveller,
+                 * master), and clipped as it is. Never heard by anything else here */
+                const float *ln = la_lane[la_r];
+                float *dst = lanes + (size_t)n * NS, lg = lev_g * master_g;
+                for (int s = 0; s < NS; s++) /* at the mix's level: its 16 bits are 32000 at full */
+                    dst[s] = softclip(ln[s] * lg) * (32000.f / 32768.f);
+            }
             float a = fmaxf(fabsf(L), fabsf(R));
             if (a > mm)
                 mm = a;
@@ -3611,7 +3629,9 @@ void engine_effects(const EngineBlock *b, int16_t *out)
 
 /* both stages, one after the other: the block grows to fit the longest
  * request (the tests ask for seconds at a time) */
-void engine_render(int16_t *out, int frames)
+void engine_render(int16_t *out, int frames) { engine_render_lanes(out, NULL, frames); }
+
+void engine_render_lanes(int16_t *out, float *lanes, int frames)
 {
     static EngineBlock *blk;
     if (frames <= 0)
@@ -3621,11 +3641,13 @@ void engine_render(int16_t *out, int frames)
         blk = engine_block_new(frames < 4096 ? 4096 : frames);
         if (!blk) {
             memset(out, 0, (size_t)frames * 4);
+            if (lanes)
+                memset(lanes, 0, sizeof(float) * NS * (size_t)frames);
             return;
         }
     }
     engine_voices(blk, frames);
-    engine_effects(blk, out);
+    engine_effects_lanes(blk, out, lanes);
 }
 
 void engine_init(int sample_rate)
@@ -3656,6 +3678,7 @@ void engine_init(int sample_rate)
     agc_ms = 0.f;
     agc_g = 4.f;
     memset(la_buf, 0, sizeof la_buf);
+    memset(la_lane, 0, sizeof la_lane);
     memset(body_ic, 0, sizeof body_ic);
     memset(sy, 0, sizeof sy);
     memset(fdn_buf, 0, sizeof fdn_buf);

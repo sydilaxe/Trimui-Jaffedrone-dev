@@ -739,6 +739,11 @@ def build(out):
                     "Everything that keeps time (the MIDI clock out, the link, Wi-Fi sync) is timed to the "
                     "sound as heard through that interface, so Bricks on different interfaces meet at their "
                     "outputs.", P),
+          Paragraph("<b>MULTICHANNEL</b> (hold MENU for the audio pop-up, under JAFFEDRONE; off by default): on "
+                    "an interface with more outputs (the MCHStreamer, a MixPre), channels 1-2 carry the mix and "
+                    "3-7 the five strings, each alone in mono, dry (the sympathetic strings, body, TONE, delay and "
+                    "reverb stay in the mix) but levelled and turned by MASTER with it. Strings past the "
+                    "interface's channels are only in the mix. Off, the mix goes to the OUT CH pair as before.", P),
           Paragraph("Settings", H2),
           Paragraph("In <b>launch.sh</b> in the app folder: <b>JD_MIDI_NOTES=CHANNELS</b> gives voices 1-5 "
                     "channels 1-5 until the MIDI page sets them; <b>JD_MIDI_CLOCK=0</b> never sends clock; <b>JD_MIDI_FOLLOW=0</b> never "

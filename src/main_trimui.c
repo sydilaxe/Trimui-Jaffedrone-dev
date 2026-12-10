@@ -38,6 +38,7 @@
 #include "uapanel.h"
 #include "blinkauto.h"
 #include "midi.h"
+#include "route.h"
 #include "sticks.h"
 #include "sync.h"
 #include "ui.h"
@@ -111,6 +112,12 @@ static int use_ahead;
 static void render_marked(int16_t *out, int frames)
 {
     engine_render(out, frames);
+    aclock_made(frames, engine_position(), engine_steps_per_frame());
+}
+/* the same, with each string alone as well (MULTICHANNEL's outputs) */
+static void render_marked_lanes(int16_t *out, float *lanes, int frames)
+{
+    engine_render_lanes(out, lanes, frames);
     aclock_made(frames, engine_position(), engine_steps_per_frame());
 }
 
@@ -204,37 +211,41 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
         timing.us_max = spent;
 }
 
-/* brickio's audio thread: stereo float out. The engine's 16-bit blocks (from
- * the render ahead, or made here under bio_mx) turned to float at the very end */
+/* brickio's audio thread: every channel of the output (process_mc). The engine's 16-bit blocks (from
+ * the render ahead, or made here under bio_mx) turned to float at the very end, the mix on its pair and,
+ * with MULTICHANNEL on, each string on its own channel (route.c: a table from the main thread) */
 #define BIO_MAX 2048
-static void bio_process(const float *in, float *out, int frames, int have_input, void *ud)
+static void bio_process(const float *in, int in_ch, float *out, int out_ch, int frames, int have_input, void *ud)
 {
-    (void)in, (void)have_input, (void)ud;
+    (void)in, (void)in_ch, (void)have_input, (void)ud;
     static int16_t s[2 * BIO_MAX];
+    static float mix[2 * BIO_MAX], lanes[NS * BIO_MAX];
     uint64_t t0 = now_us(), perf_t0 = perf_audio_begin(frames);
-    if (!bio_ready) {
-        memset(out, 0, sizeof(float) * 2 * (size_t)frames);
+    if (!bio_ready || out_ch <= 0) { /* (out is zeroed) */
         perf_audio_end(perf_t0);
         return;
     }
+    RouteTable rt;
+    route_take(&rt);
     timing.calls++;
     aclock_request(t0, frames);
     for (int done = 0; done < frames;) {
         int n = frames - done < BIO_MAX ? frames - done : BIO_MAX;
         if (use_ahead) {
-            int got = ahead_read(s, n);
+            int got = ahead_read_lanes(s, lanes, n);
             if (got < n)
                 aclock_silence(n - got);
         }
         else {
             pthread_mutex_lock(&bio_mx);
-            render_marked(s, n);
+            render_marked_lanes(s, lanes, n);
             pthread_mutex_unlock(&bio_mx);
         }
         for (int i = 0; i < 2 * n; i++)
-            out[2 * done + i] = s[i] * (1.f / 32768.f);
+            mix[i] = s[i] * (1.f / 32768.f);
+        route_apply(&rt, mix, lanes, out + (size_t)done * (size_t)out_ch, out_ch, n);
         if (link_audio)
-            link_send(out + 2 * done, n, t0, done);
+            link_send(mix, n, t0, done);
         perf_audio_output(s, n); /* JUMP: a click made here */
         track_peak(s, n);
         done += n;
@@ -245,6 +256,68 @@ static void bio_process(const float *in, float *out, int frames, int have_input,
     if (spent > timing.us_max)
         timing.us_max = spent;
 }
+
+/* MULTICHANNEL (the audio pop-up's row, kept in jaffedrone_audio.cfg): off, the mix on the OUT CH pair as
+ * before; on, 1-2 the mix and 3-7 the strings. The table follows the setting and the pair (main thread) */
+#define AUDIO_CFG "jaffedrone_audio.cfg"
+static int multich, route_mc = -1, route_pair = -1;
+static void route_follow(void)
+{
+    UaStatus st;
+    ua_status(&st);
+    if (multich != route_mc || st.out_pair != route_pair) {
+        route_mc = multich, route_pair = st.out_pair;
+        route_set(multich, st.out_pair);
+    }
+}
+static void multich_load(void)
+{
+    FILE *f = fopen(AUDIO_CFG, "r");
+    int v;
+    if (f) {
+        if (fscanf(f, "multichannel=%d", &v) == 1)
+            multich = v != 0;
+        fclose(f);
+    }
+}
+static void multich_save(void)
+{
+    FILE *f = fopen(AUDIO_CFG, "w");
+    if (f) {
+        fprintf(f, "multichannel=%d\n", multich);
+        fclose(f);
+    }
+}
+static void row_multich_value(char *buf, int n, void *ud)
+{
+    (void)ud;
+    if (!multich) {
+        snprintf(buf, (size_t)n, "OFF");
+        return;
+    }
+    UaStatus st;
+    ua_status(&st);
+    RouteTable t;
+    route_build(&t, 1, st.out_pair);
+    int heard = route_lanes_heard(&t, st.out_ch);
+    if (heard == NS)
+        snprintf(buf, (size_t)n, "ON: STRINGS ON 3-7");
+    else if (heard > 0)
+        snprintf(buf, (size_t)n, "ON: STRINGS 1-%d ON 3-%d", heard, 2 + heard);
+    else
+        snprintf(buf, (size_t)n, "ON: %d CH, THE MIX ONLY", st.out_ch);
+}
+static void row_multich_adjust(int dir, void *ud)
+{
+    (void)dir, (void)ud;
+    multich = !multich;
+    multich_save();
+    route_follow();
+    perf_log("AUDIO", "multichannel %s", multich ? "on: 1-2 the mix, 3-7 the strings" : "off: the mix on the pair");
+}
+static const UapRow jd_rows[] = {
+    {"MULTICHANNEL", row_multich_value, row_multich_adjust, NULL, NULL},
+};
 
 static void bio_opened(int frames, const char *device)
 {
@@ -1223,9 +1296,13 @@ int main(int argc, char **argv)
     ahead_frames = ahead;
     int have_audio;
     if (use_bio) {
-        UaConfig ac = {.app = "JD", .process = bio_process, .log = perf_log, .settings = "audio.txt",
+        multich_load();
+        uap_set_rows("JAFFEDRONE", jd_rows, (int)(sizeof jd_rows / sizeof jd_rows[0]));
+        UaConfig ac = {.app = "JD", .process_mc = bio_process, .log = perf_log, .settings = "audio.txt",
                        .opened = bio_opened, .rate = rate, .no_input = 1};
         ua_start(&ac); /* silent until the render is chosen (bio_ready) */
+        route_follow();
+        perf_log("AUDIO", "multichannel %s (the pop-up's MULTICHANNEL)", multich ? "on: 1-2 the mix, 3-7 the strings" : "off");
         have_audio = 1;
         perf_log("AUDIO", "path: brickio (lib/brickio %s); JD_AUDIO_PATH=sdl for the old one", JD_BRICKIO);
     }
@@ -1237,7 +1314,7 @@ int main(int argc, char **argv)
         if (split)
             use_ahead = ahead_start_split(rate, chunk, ahead, 1, pin ? 2 : -1, pin ? 3 : -1);
         if (!use_ahead)
-            use_ahead = ahead_start(render_marked, rate, chunk, ahead, 1);
+            use_ahead = ahead_start_lanes(render_marked_lanes, rate, chunk, ahead, 1);
         /* the first buffer made before the device asks for it */
         for (int i = 0; use_ahead && i < 100 && ahead_ready() < ahead; i++)
             SDL_Delay(2);
@@ -1327,10 +1404,11 @@ int main(int argc, char **argv)
         if (use_bio) {
             int notes = ua_tick(); /* the watchdog, hot-plug, the buffer */
             char nb[96];
-            for (int bit = 1; bit <= UA_NOTE_REOPEN; bit <<= 1)
+            for (int bit = 1; bit <= UA_NOTE_LAST; bit <<= 1)
                 if ((notes & bit) && ua_note_text(bit, nb, sizeof nb))
                     ui_notice(nb);
             bio_latency();
+            route_follow(); /* the OUT CH pair, chosen or changed by a hot-plug */
         }
         if (link_audio) { /* a Brick taking the sound, or no longer */
             static int peers_was;

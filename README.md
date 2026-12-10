@@ -499,9 +499,25 @@ the drone plays on and START still starts and stops it. Up / down choose a row, 
 it, A runs it, B or MENU closes it. OUTPUT (AUTO, a USB interface first, or one by name), OUT CH (the pair of a
 multichannel interface), BUFFER (AUTO or 32-2048 frames; A keeps the buffer running now, AUTO's after it grew,
 as that interface's own), AUDIO MODE (full speed, interrupts off the audio cores: OFF at once, ON from the next
-start) and DRIVER (brickio's newer USB audio driver or the kernel's own, from the next start); below them what
-runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`, `JD_DRIVER` and `JD_BUFFER` in
-`launch.sh` still win.
+start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the next start) and, on an interface
+with more than one clock (the MCHStreamer), CLOCK (its own or its ADAT input's; NOT LOCKED when that source has
+no signal); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`, `JD_DRIVER`
+and `JD_BUFFER` in `launch.sh` still win.
+
+Under JAFFEDRONE, **MULTICHANNEL** (off by default, kept in `jaffedrone_audio.cfg`) gives each string an output of
+its own on a multichannel interface (the MCHStreamer, a MixPre):
+
+| Channels | MULTICHANNEL off | MULTICHANNEL on |
+|---|---|---|
+| 1-2 | the mix (on the OUT CH pair) | the mix |
+| 3-7 | | strings 1-5, each alone, in mono |
+
+A string's own channel is the string dry, at the centre: before the sympathetic strings, body, binaural, TONE,
+delay and reverb, which stay in the mix, but levelled and turned by MASTER with it, so the outputs sit
+together on a mixer. On an interface with fewer channels the strings that don't fit are only in the mix (the row
+says how many have their own: ON: STRINGS 1-2 ON 3-4 on a four-channel one, ON: 2 CH, THE MIX ONLY on a stereo
+one). The speaker, headphones and any stereo interface sound exactly as before either way. Jaffedrone has no
+input.
 
 **Combos:** holding R2 (or L2) and pressing another button is an edit, as listed above. On PLAY, R2 held alone
 bows; once R2 is used for an edit the bow lifts (in LATCH, the string goes back as it was).

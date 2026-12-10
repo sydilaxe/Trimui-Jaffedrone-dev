@@ -13,6 +13,7 @@
 #include "aclock.h"
 #include "link.h"
 #include "ahead.h"
+#include "route.h"
 #include "midi.h"
 #include "sticks.h"
 #include "engine.h"
@@ -2256,6 +2257,118 @@ int main(int argc, char **argv)
         printf("render split: two threads %d, voices %.1f%% and effects %.1f%% of the work; same sound %d\n", split_ok,
                100.0 * as.us_voices / fmax(1, as.us_voices + as.us_effects),
                100.0 * as.us_effects / fmax(1, as.us_voices + as.us_effects), split_same);
+    }
+
+    /* MULTICHANNEL's lanes (each string alone): asking for them leaves the mix as it was, sample for
+     * sample; the split threads and the single render make the same lanes; and each string is on its own */
+    {
+        const int frames = RATE * 2;
+        /* (room for the last whole 1024-frame read past the two seconds) */
+        static int16_t direct[(RATE * 2 + 1024) * 2], via[(RATE * 2 + 1024) * 2];
+        static float lane_d[(RATE * 2 + 1024) * NS], lane_v[(RATE * 2 + 1024) * NS];
+        song_default();
+        song.gp[GP_CHANGES] = 1;
+        engine_init(RATE);
+        engine_set_playing(1);
+        for (int i = 0; i < frames; i += 256)
+            engine_render(direct + 2 * i, 256);
+        song_default();
+        song.gp[GP_CHANGES] = 1;
+        engine_init(RATE);
+        engine_set_playing(1);
+        for (int i = 0; i < frames; i += 256)
+            engine_render_lanes(via + 2 * i, lane_d + (size_t)i * NS, 256);
+        int mix_same = memcmp(direct, via, (size_t)frames * 4) == 0;
+        song_default();
+        song.gp[GP_CHANGES] = 1;
+        engine_init(RATE);
+        engine_set_playing(1);
+        int split_ok = ahead_start_split(RATE, 256, 1024, 0, -1, -1);
+        for (int i = 0; i < frames; i += 1024) {
+            while (ahead_ready() < 1024)
+                sleep_until(mono_s() + 0.001);
+            ahead_read_lanes(via + 2 * i, lane_v + (size_t)i * NS, 1024);
+        }
+        AheadStats as;
+        ahead_take_stats(&as);
+        ahead_stop();
+        int split_same = split_ok && as.short_frames == 0 && memcmp(direct, via, (size_t)frames * 4) == 0 &&
+                         memcmp(lane_d, lane_v, sizeof(float) * NS * (size_t)frames) == 0;
+        /* one string sounding (the third): its lane alone carries it, and never past full scale */
+        song_default();
+        for (int k = 0; k < NS; k++)
+            song.on[k] = k == 2;
+        engine_init(RATE);
+        engine_set_playing(1);
+        engine_render_lanes(via, lane_d, frames);
+        float pk[NS] = {0};
+        for (int i = RATE / 2; i < frames; i++)
+            for (int k = 0; k < NS; k++)
+                pk[k] = fmaxf(pk[k], fabsf(lane_d[(size_t)i * NS + k]));
+        int alone = pk[2] > 0.01f && pk[2] <= 1.f && pk[0] == 0.f && pk[1] == 0.f && pk[3] == 0.f && pk[4] == 0.f;
+        printf("lanes: the mix the same with them %d; the split's the same as one thread's %d; one string on its own "
+               "lane %d (peak %.3f): %d\n", mix_same, split_same, alone, pk[2], mix_same && split_same && alone);
+    }
+
+    /* MULTICHANNEL's routing (route.c) on 1, 2, 4 and 8 channel outputs. Jaffedrone has no input
+     * (no_input), so there is no input routing to check */
+    {
+        enum { F = 4, GUARD = 8 };
+        float mix[2 * F], lanes[NS * F], out[(8 + GUARD) * F];
+        for (int i = 0; i < F; i++) {
+            mix[2 * i] = 0.1f, mix[2 * i + 1] = 0.2f;
+            for (int k = 0; k < NS; k++)
+                lanes[i * NS + k] = 0.3f + 0.1f * k;
+        }
+        RouteTable t;
+        int ok_off2, ok_pair, ok_gone, ok_on8, ok_on4, ok_on2, ok_mono, ok_past, ok_take;
+#define RUN(mc, pair, ch)                                                                                              \
+    do {                                                                                                               \
+        route_build(&t, mc, pair);                                                                                     \
+        for (int i = 0; i < (8 + GUARD) * F; i++)                                                                      \
+            out[i] = i < (ch) * F ? 0.f : 99.f;                                                                        \
+        route_apply(&t, mix, lanes, out, ch, F);                                                                       \
+    } while (0)
+#define AT(ch, i, c) out[(i) * (ch) + (c)]
+        RUN(0, 0, 2); /* off, a stereo interface: as before */
+        ok_off2 = AT(2, 0, 0) == 0.1f && AT(2, F - 1, 1) == 0.2f;
+        RUN(0, 1, 4); /* off, OUT CH 3-4 */
+        ok_pair = AT(4, 1, 0) == 0.f && AT(4, 1, 1) == 0.f && AT(4, 1, 2) == 0.1f && AT(4, 1, 3) == 0.2f;
+        RUN(0, 3, 2); /* off, OUT CH 7-8 kept from an 8-channel interface, now on a stereo one: 1-2 */
+        ok_gone = AT(2, 2, 0) == 0.1f && AT(2, 2, 1) == 0.2f;
+        RUN(1, 3, 8); /* on, 8 channels: 1-2 the mix, 3-7 the strings, 8 silent (the pair doesn't move it) */
+        ok_on8 = AT(8, 3, 0) == 0.1f && AT(8, 3, 1) == 0.2f && AT(8, 3, 7) == 0.f && route_lanes_heard(&t, 8) == NS;
+        for (int k = 0; k < NS; k++)
+            ok_on8 &= AT(8, 3, 2 + k) == 0.3f + 0.1f * k;
+        RUN(1, 0, 4); /* on, 4 channels: strings 1-2 on 3-4, 3-5 dropped (they're in the mix) */
+        ok_on4 = AT(4, 0, 0) == 0.1f && AT(4, 0, 2) == 0.3f && AT(4, 0, 3) == 0.4f && route_lanes_heard(&t, 4) == 2;
+        RUN(1, 0, 2); /* on, a stereo interface: the mix only */
+        ok_on2 = AT(2, 1, 0) == 0.1f && AT(2, 1, 1) == 0.2f && route_lanes_heard(&t, 2) == 0;
+        RUN(1, 0, 1); /* one channel: the mix in mono */
+        ok_mono = fabsf(out[2] - 0.15f) < 1e-6f;
+        ok_past = 1; /* nothing written past the interface's channels, in any of them */
+        int chs[] = {1, 2, 4, 8};
+        for (int mc = 0; mc < 2; mc++)
+            for (int c = 0; c < 4; c++)
+                for (int pair = 0; pair < 4; pair++) {
+                    RUN(mc, pair, chs[c]);
+                    for (int i = chs[c] * F; i < (8 + GUARD) * F; i++)
+                        ok_past &= out[i] == 99.f;
+                }
+#undef RUN
+#undef AT
+        /* the main thread's change reaches the audio thread whole */
+        RouteTable a, b;
+        route_set(1, 0);
+        route_take(&a);
+        route_set(0, 2);
+        route_take(&b);
+        ok_take = a.mix_at == 0 && a.lane_at[4] == 6 && b.mix_at == 4 && b.lane_at[0] == ROUTE_NONE;
+        route_set(0, 0);
+        printf("routing: off 2 ch %d, OUT CH 3-4 on 4 ch %d, a pair gone to 1-2 %d, on 8 ch 3-7 the strings %d, "
+               "on 4 ch two strings %d, on 2 ch the mix %d, mono %d, nothing past the channels %d, handed over %d: %d\n",
+               ok_off2, ok_pair, ok_gone, ok_on8, ok_on4, ok_on2, ok_mono, ok_past, ok_take,
+               ok_off2 && ok_pair && ok_gone && ok_on8 && ok_on4 && ok_on2 && ok_mono && ok_past && ok_take);
     }
 
     /* USB MIDI (midi.c), bytes in as from a port: a key plays the selected

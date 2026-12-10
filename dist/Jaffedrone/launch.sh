@@ -33,6 +33,10 @@ export LD_LIBRARY_PATH="/usr/lib:$LD_LIBRARY_PATH"
 #   JD_RATE=44100      a lower sample rate
 #   JD_SPLIT=0         make all the sound on one core, as on the Miyoo
 #   JD_AUDIO_PATH=sdl  the old audio path (SDL, through PipeWire) instead of brickio's direct one
+# In audio.txt (kept by the audio pop-up, hold MENU), an interface with more than one clock (the MCHStreamer)
+# keeps its source by its USB identity: clock@2752:0019=internal or clock@2752:0019=adat (the pop-up's CLOCK row).
+# MULTICHANNEL (the pop-up's JAFFEDRONE row, kept in jaffedrone_audio.cfg): off, the mix on the OUT CH pair as
+# before; on, channels 1-2 the mix and 3-7 the five strings, each alone in mono.
 #   JD_MIDI_RELAY=0    following a clock, don't pass it on to the other MIDI ports
 #   JD_LINK_AUDIO=0    don't send the sound to the Bricks on the hub (Columbia Street samples it)
 #   JD_AUDIO=internal  always the speaker and headphones (default: a USB audio device when one is plugged in)
