@@ -265,9 +265,17 @@ void engine_key_vibrato(int v, float semitones); /* MIDI vibrato on key voice v,
 void engine_hammer_amp(int s, float amp);
 /* SP_RATE values from shortest to longest: the one dir steps on from r */
 int engine_rate_step(int r, int dir);
+int engine_rate_t24(int r); /* a step of rate r, in 24ths of a beat */
 int engine_rate_rank(int r);  /* r's place, 0 shortest .. NRATE - 1 */
 int engine_rate_at(int rank); /* the rate at that place */
-#define NRATE 14 /* engine_hammer this hard (0 .. 1), strings and key voices */
+/* the rates as a grid of note values (1/32, 1/16, 1/8, 1/4, 1/2, 1 BAR, 2 BARS) by feels (straight,
+ * triplet, dotted, quintuple), for editing a value and a feel apart. engine_rate_of: -1 where there's none */
+#define NRATEVAL 7
+#define NRATEFEEL 4
+void engine_rate_cell(int r, int *value, int *feel);
+int engine_rate_of(int value, int feel);
+const char *engine_rate_feel_name(int f);
+#define NRATE 19 /* engine_hammer this hard (0 .. 1), strings and key voices */
 float engine_scale_snap(float note);      /* the nearest note of the song's scale (root and tuning) */
 int engine_latch_state(int v); /* LATCH: how voice v (a string or a key voice) drones now */
 void engine_next_chord(void);  /* the next chord of the progression */

@@ -914,6 +914,55 @@ int main(int argc, char **argv)
                rl, rate_ok, rise[1], rise[0], acc_ok, bmin, bmax, bow_ok, old_ok, rate_ok && acc_ok && bow_ok && old_ok);
     }
 
+    /* the rate as a note value by a feel: every rate in the grid once; and a rate changed while playing
+     * goes on from the step after the last one played, instead of jumping */
+    {
+        int seen[NRATE] = {0}, grid_ok = 1;
+        for (int v = 0; v < NRATEVAL; v++)
+            for (int f = 0; f < NRATEFEEL; f++) {
+                int r = engine_rate_of(v, f);
+                if (r >= 0) {
+                    int cv, cf;
+                    engine_rate_cell(r, &cv, &cf);
+                    grid_ok &= r < NRATE && cv == v && cf == f;
+                    seen[r < NRATE ? r : 0]++;
+                }
+            }
+        for (int r = 0; r < NRATE; r++)
+            grid_ok &= seen[r] == 1;
+        int order_ok = 1; /* the ladder (MIDI's RATE CC) reaches every rate once */
+        int on_ladder[NRATE] = {0};
+        for (int k = 0; k < NRATE; k++)
+            on_ladder[engine_rate_at(k)]++;
+        for (int r = 0; r < NRATE; r++)
+            order_ok &= on_ladder[r] == 1;
+        song_default();
+        song.gp[GP_CHANGES] = 0, song.gp[GP_BPM] = 120;
+        int *P = song.sp[0];
+        P[SP_PON] = 1, P[SP_PSTEPS] = 16, P[SP_PPULSES] = 16, P[SP_PCHANCE] = 100, P[SP_RATE] = 1; /* 1/8 */
+        engine_init(RATE);
+        engine_set_playing(1);
+        int last = -1, jumps = 0, steps_seen = 0;
+        for (int i = 0; i < 6000; i++) { /* 6 s, the rate changed every 1.3 s or so */
+            if (i % 1300 == 650)
+                P[SP_RATE] = (i / 1300) % 2 ? 1 : 8; /* 1/8 <-> 1/8T */
+            if (i == 3900)
+                P[SP_RATE] = 11; /* 5/16 */
+            engine_render(pcm, RATE / 1000);
+            int st = live.step[0][RING_PLUCK];
+            if (st != last) {
+                if (last >= 0) {
+                    steps_seen++;
+                    jumps += st != (last + 1) % 16;
+                }
+                last = st;
+            }
+        }
+        printf("rate grid: every rate once by value and feel %d, %d rates in order %d; rate changes while playing, "
+               "%d steps, jumps %d (want 0): %d\n", grid_ok, NRATE, order_ok, steps_seen, jumps,
+               grid_ok && order_ok && steps_seen > 20 && jumps == 0);
+    }
+
     /* sympathetic strings: each tuning, and how much they add */
     for (int t = -1; t < NSTUNE; t++) {
         static const char *const tn[NSTUNE] = {"SCALE", "CHORD", "CHORD+", "DRONE", "FIFTHS"};

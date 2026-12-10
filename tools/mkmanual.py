@@ -396,23 +396,25 @@ def build(out):
                table([(num(1), B("◀") + " " + B("▶"), "choose a string"),
                       (num(2), B("▲") + " " + B("▼"), "choose its pluck ring or bow ring"),
                       (num(3), B("A"), "switch the ring on or off"),
-                      (num(4), B("B"), "fewer pulses, wrapping back to all"),
-                      (num(5), B("X"), "rotate the pattern"),
+                      (num(4), B("B"), "fewer pulses"),
+                      (num(5), B("X"), "more pulses"),
                       (num(6), B("Y"), "a new simple pattern")], widths=(9 * mm, 22 * mm, None)),
                Spacer(1, 6),
                Paragraph("A label like <b>PLUCK 70%</b> means each pulse of that ring plays seven times in "
                          "ten (set with " + B("R2") + " + " + B("X") + " / " + B("Y") + ").", SMALL))]
     s += [Spacer(1, 8), Paragraph("Shaping a ring: hold L2", H2),
-          side(Brick("play", {"L2": 1, "UP": 2, "DOWN": 2, "LEFT": 3, "RIGHT": 3, "X": 4, "Y": 5, "A": 6}),
+          side(Brick("play", {"L2": 1, "UP": 2, "DOWN": 2, "LEFT": 3, "RIGHT": 3, "B": 4, "X": 5, "Y": 5, "A": 6}),
                table([(num(1), "hold " + B("L2"), "then:"),
                       (num(2), B("▲") + " " + B("▼"), "more / fewer steps"),
-                      (num(3), B("◀") + " " + B("▶"), "step length (right is faster): 1/32 to 2 bars, with triplets "
-                                                             "(1/16T, 1/8T, 1/4T), dotted (1/8., 1/4.) and quintuple "
-                                                             "(5/16, 5/8)"),
-                      (num(4), B("X"), "more pulses"),
-                      (num(5), B("Y"), "rotate back"),
+                      (num(3), B("◀") + " " + B("▶"), "the step's note value (right is shorter): 1/32, 1/16, 1/8, "
+                                                             "1/4, 1/2, 1 bar, 2 bars, keeping its feel where it has one"),
+                      (num(4), B("B"), "the feel: straight, triplet, dotted, quintuple (each value has those "
+                                       "that fit: 1/8 has all four, 1 bar only straight)"),
+                      (num(5), B("X") + " " + B("Y"), "rotate the pattern on / back"),
                       (num(6), B("A"), "mute or unmute the string (a red bar marks it)")],
-                     widths=(9 * mm, 22 * mm, None))), PageBreak()]
+                     widths=(9 * mm, 22 * mm, None))),
+          Paragraph("A new step length takes over on its own next step, the ring going on from where it was, "
+                    "so it never jumps mid-pattern.", SMALL), PageBreak()]
 
     # -------------------------------------------------- PLAY: by hand
     s += [Paragraph("Playing by hand", H1),

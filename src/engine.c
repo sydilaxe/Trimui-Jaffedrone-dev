@@ -314,11 +314,40 @@ static const ParamDef fparams[NFX] = {{"TIME", 0, 7},   {"FEEDBK", 0, 95}, {"MIX
 /* ring step lengths, in 24ths of a beat: the first six are the old ones
  * (their numbers are in saved songs), then the triplets, dotted and
  * quintuple ones; rate_order walks them shortest to longest */
-static const int rate_t24[NRATE] = {6, 12, 24, 48, 96, 192, 3, 4, 8, 16, 18, 30, 36, 60};
+static const int rate_t24[NRATE] = {6, 12, 24, 48, 96, 192, 3, 4, 8, 16, 18, 30, 36, 60,
+                                    2, 32, 9, 72, 15}; /* (and these fill the grid below: 0.10) */
 static const char *const rate_names[NRATE] = {"1/16", "1/8", "1/4",  "1/2",  "1 BAR", "2 BARS", "1/32",
-                                              "1/16T", "1/8T", "1/4T", "1/8.", "5/16", "1/4.", "5/8"};
-static const int rate_order[NRATE] = {6, 7, 0, 8, 1, 9, 10, 2, 11, 12, 3, 13, 4, 5};
+                                              "1/16T", "1/8T", "1/4T", "1/8.", "5/16", "1/4.", "5/8",
+                                              "1/32T", "1/2T", "1/16.", "1/2.", "5/32"};
+static const int rate_order[NRATE] = {14, 6, 7, 0, 8, 16, 1, 18, 9, 10, 2, 11, 15, 12, 3, 13, 17, 4, 5};
+/* the rates as a grid: a note value (1/32 .. 2 BARS) by a feel (straight, triplet, dotted, quintuple);
+ * -1 where there is none */
+static const int rate_grid[NRATEFEEL][NRATEVAL] = {
+    {6, 0, 1, 2, 3, 4, 5},       /* straight */
+    {14, 7, 8, 9, 15, -1, -1},   /* triplet: two thirds */
+    {-1, 16, 10, 12, 17, -1, -1}, /* dotted: half again */
+    {-1, -1, 18, 11, 13, -1, -1}, /* quintuple: five quarters */
+};
+static const char *const feel_names[NRATEFEEL] = {"STRAIGHT", "TRIPLET", "DOTTED", "QUINTUPLE"};
+const char *engine_rate_feel_name(int f) { return feel_names[f < 0 || f >= NRATEFEEL ? 0 : f]; }
+void engine_rate_cell(int r, int *value, int *feel)
+{
+    for (int f = 0; f < NRATEFEEL; f++)
+        for (int v = 0; v < NRATEVAL; v++)
+            if (rate_grid[f][v] == r) {
+                *value = v, *feel = f;
+                return;
+            }
+    *value = 1, *feel = 0;
+}
+int engine_rate_of(int value, int feel)
+{
+    if (value < 0 || value >= NRATEVAL || feel < 0 || feel >= NRATEFEEL)
+        return -1;
+    return rate_grid[feel][value];
+}
 static float rate16(int r) { return rate_t24[r < 0 || r >= NRATE ? 0 : r] / 6.f; } /* in 16ths */
+int engine_rate_t24(int r) { return rate_t24[r < 0 || r >= NRATE ? 0 : r]; }
 int engine_rate_rank(int r)
 {
     for (int i = 0; i < NRATE; i++)
@@ -1215,6 +1244,10 @@ double engine_steps_per_frame(void) { return live.playing && sr > 0.f ? bpm_f / 
 /* a new 24th of a beat: the rings whose step it starts advance (each at its
  * own rate: straight, triplet, dotted, quintuple), pluck and open bows;
  * on a 16th, maybe a chord change */
+/* a rate changed while playing: the rings go on from the step after the last one played, on the
+ * new rate's grid, instead of jumping to where k / div would put them (ring_off) */
+static int64_t ring_off[NS], ring_last[NS];
+static int ring_div[NS];
 static void on_step(int64_t k)
 {
     for (int s = 0; s < NS; s++) {
@@ -1223,7 +1256,11 @@ static void on_step(int64_t k)
         int div = rate_t24[P[SP_RATE] < 0 || P[SP_RATE] >= NRATE ? 0 : P[SP_RATE]];
         if (k % div || song.gp[GP_PLAYMODE] == PLAY_LATCH) /* in LATCH the rings rest */
             continue;
-        int64_t idx = k / div;
+        if (ring_div[s] && div != ring_div[s])
+            ring_off[s] = ring_last[s] + 1 - k / div;
+        ring_div[s] = div;
+        int64_t idx = k / div + ring_off[s];
+        ring_last[s] = idx;
         for (int r = 0; r < NRING; r++) {
             int steps = P[RING_P(r, 1)], pulses = P[RING_P(r, 2)], rot = P[RING_P(r, 3)];
             int i = (int)(idx % steps), hit = euclid_hit(steps, pulses, rot, i);
@@ -3671,6 +3708,9 @@ void engine_init(int sample_rate)
     beat = 0;
     beat_phase = 0.0;
     last24 = -1;
+    memset(ring_off, 0, sizeof ring_off);
+    memset(ring_last, 0, sizeof ring_last);
+    memset(ring_div, 0, sizeof ring_div);
     dly_time_cur = 0.f;
     bridge = bridge_x1 = bridge_hp = 0.f;
     lev_env = 0.f;

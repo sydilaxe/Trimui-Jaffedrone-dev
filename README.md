@@ -266,8 +266,9 @@ LATCH and the RELEASE times are saved with songs and presets.
 ## Rhythm: two rings per string
 
 Each string has two Euclidean rings (steps, pulses, rotation) that share one step length (RATE), straight,
-triplet, dotted or quintuple, as on RadioScan: 1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4T, 1/8., 1/4, 5/16, 1/4., 1/2,
-5/8, 1 bar and 2 bars. Each string keeps its own time, so five strings play real polyrhythms: eighths against
+triplet, dotted or quintuple, as on RadioScan: a note value (1/32, 1/16, 1/8, 1/4, 1/2, 1 bar, 2 bars) in a feel
+(straight; triplet 1/32T to 1/2T; dotted 1/16. to 1/2.; quintuple 5/32, 5/16, 5/8). A new step length takes over
+on its own next step and the ring goes on from where it was, so a change never jumps mid-pattern. Each string keeps its own time, so five strings play real polyrhythms: eighths against
 eighth triplets, sixteenths against quintuple 5/16ths. The default song keeps it gentle: string 1 plucks every half note, string 2 3 in 8
 on eighths, string 3 2 in 3 on quarter triplets (three against two, slowly), string 4 only drones and string 5
 plucks 2 in 5 on 5/16ths, now and then.
@@ -464,17 +465,16 @@ on the shoulder buttons.
 | Left / right | choose a string |
 | Up / down | choose the pluck ring / the bow ring |
 | A | switch the ring on / off |
-| B | fewer pulses, wrapping back to all |
-| X | rotate the pattern |
+| B / X | fewer / more pulses |
 | Y | a new simple pattern |
 | L2 | pluck the selected string by hand, the moment it is pressed (WIND: tongue a note). Held, L2 still shapes the ring |
 | START + L2 | drop a dulcimer mallet on it: a bright hit, then rebounds, each lower and sooner, until it rests (WIND: a flutter tongue; STRUCK: a hard mallet, bouncing) |
 | R2 (hold) | bow the selected string by hand: the bow is drawn slowly, swelling over about two seconds and brightening as it bites, then sings steadily while R2 is held (WIND: blow). Held, R2 still makes the quick sound changes, bowing as it does |
 | L2 + R2, either first | bow with a harmonic touch: the next harmonic up sings (WIND: overblow, an octave up, a twelfth for REED); bowing with R2, add L2 for overblows as you bow |
 | L2 + up / down | more / fewer steps |
-| L2 + left / right | step length, straight, triplet, dotted or quintuple (right = faster) |
-| L2 + X | more pulses |
-| L2 + Y | rotate back |
+| L2 + left / right | the step's note value, 1/32 to 2 bars (right = shorter), keeping its feel where it has one |
+| L2 + B | the feel: straight, triplet, dotted, quintuple (those the value has) |
+| L2 + X / Y | rotate the pattern on / back |
 | L2 + A | mute / unmute the string (it fades out and in; a red bar marks it) |
 | START + R2 | the quiet view |
 | R2 + left / right | previous / next scale |
