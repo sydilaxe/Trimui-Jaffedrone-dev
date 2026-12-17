@@ -1,6 +1,9 @@
 /* The song: its defaults, its file, and every older file brought up to it. */
 #include "engine_int.h"
 
+#include <fcntl.h>
+#include <unistd.h>
+
 
 #define SONG_MAGIC 0x4a445214u    /* JDR20: the rings' motion: PHASE, SWING, FEEL, LOOSE, COMP, B RATE, B LENGTH (TrimUI) */
 #define SONG_MAGIC_V19 0x4a445213u /* JDR19: triplet, dotted and quintuple ring rates, ACCENT (TrimUI) */
@@ -391,11 +394,154 @@ static int load_v3(SongV5 *s, const unsigned char *buf, size_t got)
 }
 
 /* read a song file of any version into s, checked and clamped */
-static int song_read(const char *path, Song *out)
+/* ------------------------------------------------------------ the song file (JDS2)
+ *
+ * "JDS2", then chunks, each a four-letter id, its length in bytes (uint32) and that many bytes, little
+ * endian. A reader starts from the defaults, takes the chunks it knows and skips the rest, and keeps the
+ * default for any value a chunk doesn't carry: a newer song opens in an older build (without what it
+ * doesn't know), and a new setting needs no new magic or frozen copy of the song, only its place at the
+ * end of its list (the enums in engine.h only ever grow at the end). Where a new setting's default would
+ * change how an older song sounds, set it in song_from_mem from the count the chunk carries (as the
+ * fix-ups for the raw songs below do by their magic).
+ *   ON  : NS int32, each string on
+ *   SP  : int32 w (settings a string), then NS x w int32
+ *   GP  : int32 each global setting       LFO : int32 w, then NLFO x w int32       FX  : int32 each effect
+ *   PROG: int32 n, pos, then n x (NS notes, NS fines) int32    PNAM: n x 24 bytes, the chords' names
+ * The raw songs before it (JDR3 .. JDR20, the Song struct as it was) are still read. */
+#define TAG(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
+#define JDS2 TAG('J', 'D', 'S', '2')
+
+static unsigned char *put_u32(unsigned char *p, uint32_t v)
 {
-    FILE *f = fopen(path, "rb");
-    if (!f)
+    p[0] = (unsigned char)v, p[1] = (unsigned char)(v >> 8), p[2] = (unsigned char)(v >> 16), p[3] = (unsigned char)(v >> 24);
+    return p + 4;
+}
+static uint32_t get_u32(const unsigned char *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+typedef struct {
+    unsigned char *p, *end;
+    int over;
+} Out;
+static void out_bytes(Out *o, const void *b, size_t n)
+{
+    if (o->over || (size_t)(o->end - o->p) < n) {
+        o->over = 1;
+        return;
+    }
+    memcpy(o->p, b, n);
+    o->p += n;
+}
+static void out_u32(Out *o, uint32_t v)
+{
+    unsigned char b[4];
+    put_u32(b, v);
+    out_bytes(o, b, 4);
+}
+/* a chunk of int32s: the id, then the values (head values first, then n from v) */
+static void out_ints(Out *o, uint32_t id, const int *head, int nh, const int *v, int n)
+{
+    out_u32(o, id);
+    out_u32(o, (uint32_t)(nh + n) * 4);
+    for (int i = 0; i < nh; i++)
+        out_u32(o, (uint32_t)head[i]);
+    for (int i = 0; i < n; i++)
+        out_u32(o, (uint32_t)v[i]);
+}
+
+size_t song_to_mem(const Song *g, void *buf, size_t cap)
+{
+    Out o = {buf, (unsigned char *)buf + cap, 0};
+    out_u32(&o, JDS2);
+    out_ints(&o, TAG('O', 'N', ' ', ' '), NULL, 0, g->on, NS);
+    int w = NSP;
+    out_ints(&o, TAG('S', 'P', ' ', ' '), &w, 1, &g->sp[0][0], NS * NSP);
+    out_ints(&o, TAG('G', 'P', ' ', ' '), NULL, 0, g->gp, NGP);
+    w = NLP;
+    out_ints(&o, TAG('L', 'F', 'O', ' '), &w, 1, &g->lfo[0][0], NLFO * NLP);
+    out_ints(&o, TAG('F', 'X', ' ', ' '), NULL, 0, g->fx, NFX);
+    int n = g->prog_n < 0 ? 0 : g->prog_n > NPROG ? NPROG : g->prog_n, hd[2] = {n, g->prog_pos};
+    int pv[NPROG * NS * 2];
+    for (int k = 0; k < n; k++)
+        for (int i = 0; i < NS; i++)
+            pv[k * NS * 2 + i] = g->prog_note[k][i], pv[k * NS * 2 + NS + i] = g->prog_fine[k][i];
+    out_ints(&o, TAG('P', 'R', 'O', 'G'), hd, 2, pv, n * NS * 2);
+    out_u32(&o, TAG('P', 'N', 'A', 'M'));
+    out_u32(&o, (uint32_t)n * 24);
+    for (int k = 0; k < n; k++) {
+        char nm[24] = {0};
+        memcpy(nm, g->prog_name[k], sizeof nm - 1);
+        out_bytes(&o, nm, sizeof nm);
+    }
+    return o.over ? 0 : (size_t)(o.p - (unsigned char *)buf);
+}
+
+/* JDS2 into s (from the defaults); 0 if it isn't one, or is cut short */
+static int from_jds2(Song *s, const unsigned char *b, size_t got)
+{
+    if (got < 4 || get_u32(b) != JDS2)
         return 0;
+    fill_default(s);
+    s->prog_n = s->prog_pos = 0;
+    size_t at = 4;
+    int seen = 0;
+    while (at < got) {
+        if (got - at < 8)
+            return 0;
+        uint32_t id = get_u32(b + at), len = get_u32(b + at + 4);
+        at += 8;
+        if (len > got - at)
+            return 0;
+        const unsigned char *c = b + at;
+        int n = (int)(len / 4);
+#define V(i) ((int)get_u32(c + 4 * (size_t)(i)))
+        if (id == TAG('O', 'N', ' ', ' '))
+            for (int i = 0; i < NS && i < n; i++)
+                s->on[i] = V(i);
+        else if (id == TAG('S', 'P', ' ', ' ') && n >= 1) {
+            int w = V(0);
+            for (int i = 0; i < NS && w > 0 && 1 + (i + 1) * w <= n; i++)
+                for (int p = 0; p < NSP && p < w; p++)
+                    s->sp[i][p] = V(1 + i * w + p);
+            seen |= 1;
+        }
+        else if (id == TAG('G', 'P', ' ', ' ')) {
+            for (int p = 0; p < NGP && p < n; p++)
+                s->gp[p] = V(p);
+            seen |= 2;
+        }
+        else if (id == TAG('L', 'F', 'O', ' ') && n >= 1) {
+            int w = V(0);
+            for (int l = 0; l < NLFO && w > 0 && 1 + (l + 1) * w <= n; l++)
+                for (int p = 0; p < NLP && p < w; p++)
+                    s->lfo[l][p] = V(1 + l * w + p);
+        }
+        else if (id == TAG('F', 'X', ' ', ' '))
+            for (int p = 0; p < NFX && p < n; p++)
+                s->fx[p] = V(p);
+        else if (id == TAG('P', 'R', 'O', 'G') && n >= 2) {
+            int k = V(0);
+            k = k < 0 ? 0 : k > NPROG ? NPROG : k;
+            if (2 + k * NS * 2 > n)
+                k = (n - 2) / (NS * 2);
+            s->prog_n = k, s->prog_pos = V(1);
+            for (int j = 0; j < k; j++)
+                for (int i = 0; i < NS; i++)
+                    s->prog_note[j][i] = V(2 + j * NS * 2 + i), s->prog_fine[j][i] = V(2 + j * NS * 2 + NS + i);
+        }
+        else if (id == TAG('P', 'N', 'A', 'M'))
+            for (int k = 0; k < NPROG && (size_t)(k + 1) * 24 <= len; k++)
+                memcpy(s->prog_name[k], c + (size_t)k * 24, 24);
+#undef V
+        at += len;
+    }
+    s->magic = SONG_MAGIC;
+    return seen == 3; /* a song has at least its strings and its globals */
+}
+
+/* a song from a file's bytes, either kind, brought up to now and every value in range */
+int song_from_mem(const void *data, size_t got, Song *out)
+{
+    const unsigned char *buf = data;
     Song s;
     SongV5 o;
     SongV10 o10;
@@ -410,13 +556,12 @@ static int song_read(const char *path, Song *out)
     SongV6 o6;
     SongV7 o7;
     SongV8 o8;
-    unsigned char buf[sizeof s + 1];
-    size_t got = fread(buf, 1, sizeof buf, f);
-    fclose(f);
     uint32_t magic = 0;
     if (got >= sizeof magic)
         memcpy(&magic, buf, sizeof magic);
-    if (magic == SONG_MAGIC && got == sizeof s)
+    if (from_jds2(&s, buf, got))
+        magic = SONG_MAGIC;
+    else if (magic == SONG_MAGIC && got == sizeof s)
         memcpy(&s, buf, sizeof s);
     else if (magic == SONG_MAGIC_V19 && got == sizeof o19) {
         memcpy(&o19, buf, sizeof o19);
@@ -517,6 +662,20 @@ static int song_read(const char *path, Song *out)
     return 1;
 }
 
+#define SONG_FILE_MAX (1 << 20)
+static int song_read(const char *path, Song *out)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    unsigned char *buf = malloc(SONG_FILE_MAX);
+    size_t got = buf ? fread(buf, 1, SONG_FILE_MAX, f) : 0;
+    fclose(f);
+    int ok = buf && got < SONG_FILE_MAX && song_from_mem(buf, got, out);
+    free(buf);
+    return ok;
+}
+
 int song_peek(const char *path, Song *out) { return song_read(path, out); }
 
 int song_load(const char *path)
@@ -530,6 +689,23 @@ int song_load(const char *path)
     return 1;
 }
 
+/* the folder too, so the rename itself is kept */
+static void sync_dir(const char *path)
+{
+    char d[512];
+    snprintf(d, sizeof d, "%s", path);
+    char *sl = strrchr(d, '/');
+    if (sl)
+        *sl = 0;
+    else
+        snprintf(d, sizeof d, ".");
+    int fd = open(d, O_RDONLY);
+    if (fd >= 0) {
+        fsync(fd);
+        close(fd);
+    }
+}
+
 int song_save(const char *path)
 {
     char tmp[512];
@@ -537,7 +713,16 @@ int song_save(const char *path)
     FILE *f = fopen(tmp, "wb");
     if (!f)
         return 0;
-    int ok = fwrite(&song, sizeof song, 1, f) == 1;
+    static unsigned char buf[sizeof song * 2];
+    size_t n = song_to_mem(&song, buf, sizeof buf);
+    int ok = n && fwrite(buf, 1, n, f) == n;
+    /* on the card before it takes the old one's place, so a power cut leaves one or the other whole */
+    ok &= fflush(f) == 0 && fsync(fileno(f)) == 0;
     ok &= fclose(f) == 0;
-    return ok && rename(tmp, path) == 0;
+    ok = ok && rename(tmp, path) == 0;
+    if (ok)
+        sync_dir(path);
+    else
+        remove(tmp);
+    return ok;
 }

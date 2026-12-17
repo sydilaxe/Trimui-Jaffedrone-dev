@@ -2346,6 +2346,71 @@ int main(int argc, char **argv)
         printf("save compat v0.12: load=%d bpm=%d playmode=%d air=%d output=%d\n", ok, song.gp[GP_BPM],
                song.gp[GP_PLAYMODE], song.fx[FX_AIR], song.gp[GP_OUTPUT]);
     }
+    /* the song file (JDS2): saved and loaded the same; a newer one (more settings a string, a chunk this
+     * build doesn't know) and an older one (fewer) load, the rest at their defaults; one cut short doesn't;
+     * a raw JDR20 song still loads */
+    {
+        char pj[600];
+        snprintf(pj, sizeof pj, "%s/jds2.jds", test_dir);
+        song_default();
+        song.on[3] = 0, song.sp[1][SP_NOTE] = -7, song.sp[4][SP_BLEN] = 5, song.gp[GP_BPM] = 133;
+        song.lfo[1][LP_DEPTH] = 61, song.fx[FX_AIR] = 44;
+        song.prog_n = 2, song.prog_pos = 1, song.prog_note[1][2] = 9, song.prog_fine[0][4] = -13;
+        snprintf(song.prog_name[1], sizeof song.prog_name[1], "Pa'");
+        Song want = song;
+        int saved = song_save(pj);
+        FILE *f = fopen(pj, "rb");
+        char head[4] = {0};
+        if (f) {
+            if (fread(head, 1, 4, f) != 4)
+                head[0] = 0;
+            fclose(f);
+        }
+        song_default();
+        int same = song_load(pj) && !memcmp(&song, &want, sizeof song);
+        /* newer: SP carries NSP + 3 a string, and a chunk "ZZZZ" */
+        static unsigned char b[sizeof(Song) * 3];
+        size_t n = 4;
+        memcpy(b, "JDS2", 4);
+        #define PUT(v) do { uint32_t u_ = (uint32_t)(v); memcpy(b + n, &u_, 4); n += 4; } while (0)
+        memcpy(b + n, "ZZZZ", 4), n += 4; PUT(8); PUT(1); PUT(2);
+        memcpy(b + n, "SP  ", 4), n += 4; PUT((1 + NS * (NSP + 3)) * 4); PUT(NSP + 3);
+        for (int i = 0; i < NS; i++)
+            for (int k = 0; k < NSP + 3; k++)
+                PUT(k < NSP ? want.sp[i][k] : 99);
+        memcpy(b + n, "GP  ", 4), n += 4; PUT(NGP * 4);
+        for (int k = 0; k < NGP; k++)
+            PUT(want.gp[k]);
+        Song t;
+        int newer = song_from_mem(b, n, &t) && !memcmp(t.sp, want.sp, sizeof t.sp) && t.gp[GP_BPM] == 133;
+        /* older: SP carries 29 a string (JDR19's), so the motion settings take their defaults */
+        song_default();
+        Song def = song;
+        n = 4;
+        memcpy(b + n, "SP  ", 4), n += 4; PUT((1 + NS * 29) * 4); PUT(29);
+        for (int i = 0; i < NS; i++)
+            for (int k = 0; k < 29; k++)
+                PUT(want.sp[i][k]);
+        memcpy(b + n, "GP  ", 4), n += 4; PUT(NGP * 4);
+        for (int k = 0; k < NGP; k++)
+            PUT(want.gp[k]);
+        int older = song_from_mem(b, n, &t) && t.sp[1][SP_NOTE] == -7 && t.sp[4][SP_BLEN] == def.sp[4][SP_BLEN] &&
+                    t.sp[4][SP_SWING] == def.sp[4][SP_SWING];
+        int cut = !song_from_mem(b, n - 6, &t);
+        #undef PUT
+        /* a raw JDR20 song, as saved before */
+        f = fopen(pj, "wb");
+        if (f) {
+            fwrite(&want, sizeof want, 1, f);
+            fclose(f);
+        }
+        song_default();
+        int raw = song_load(pj) && song.gp[GP_BPM] == 133 && song.sp[4][SP_BLEN] == 5;
+        song_default();
+        printf("song file: saved %d as JDS2 %d, the same back %d; newer %d, older %d, cut short refused %d, raw "
+               "JDR20 %d: %d\n", saved, !memcmp(head, "JDS2", 4), same, newer, older, cut, raw,
+               saved && !memcmp(head, "JDS2", 4) && same && newer && older && cut && raw);
+    }
     /* mono + clock out: the pulses' count, spacing and width on the clock
      * side, nothing but pulses there, and the sound on the other side */
     {
@@ -3166,11 +3231,11 @@ int main(int argc, char **argv)
         song_default();
         int page = song_load(sp) && song.gp[GP_MIDI] == MIDI_FOLLOW && song.gp[GP_MIDISTART] == 1;
         {
-            FILE *f = fopen(sp, "rb");
+            /* the song as the raw JDR20 file it was saved as before JDS2 */
             static unsigned char buf[sizeof(Song)];
-            size_t got = f ? fread(buf, 1, sizeof buf, f) : 0;
-            if (f)
-                fclose(f);
+            memcpy(buf, &song, sizeof buf);
+            size_t got = sizeof buf;
+            FILE *f;
             /* JDR17: 28 string params (no ACCENT) and 32 global params */
             static unsigned char old[sizeof(Song)];
             size_t n = offsetof(Song, sp), gp = offsetof(Song, gp);
