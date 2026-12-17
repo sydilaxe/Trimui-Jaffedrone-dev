@@ -560,7 +560,8 @@ def build(out):
                             "EVOLVE, GLIDE, tempo, Wi-Fi sync and two LFOs.", SMALL),
                   Paragraph("<b>MIX</b>: each voice's LEVEL, PAN, GATE (RELEASE in LATCH), ACCENT (how its pluck ring's "
                             "hits stand out: the bow lifts, the hit is louder) and AURA, the master, "
-                            "undertones (SUB), then AURA, delay, reverb and binaural.", SMALL)]],
+                            "undertones (SUB), then AURA, delay, reverb and binaural, and MORPH and FADE "
+                            "for the sound snapshots.", SMALL)]],
                 colWidths=(250, 250))]
     s += [PageBreak()]
 
@@ -577,6 +578,28 @@ def build(out):
                     "listeners (and from one listener to the next), so it can never feed back. With every "
                     "voice on SEND, AURA does nothing: at least one must listen. Delay, reverb and binaural "
                     "come after, on everything.", P),
+          PageBreak()]
+
+    # -------------------------------------------------- sound snapshots
+    s += [Paragraph("Sound snapshots: A, B and MORPH", H1),
+          Paragraph("A song keeps two snapshots of its sound, A and B: each voice's sound and mix (its voice, "
+                    "tone, level, pan, gate, accent, AURA) and every effect, but not its notes or rings, so "
+                    "the chords and rhythms go on as they are.", P),
+          side(Brick("mix", {"START": 1, "L2": 1, "R2": 2, "A": 3}),
+               table([(num(1), B("START") + " + " + B("L2"), "store the sound now as A (on any page but PLAY)"),
+                      (num(2), B("START") + " + " + B("R2"), "store it as B"),
+                      (num(3), B("A") + " on MORPH", "crossfade to the other snapshot over FADE"),
+                      ("", B("Y") + " / " + B("X") + " on MORPH", "move between them by hand")],
+                     widths=(9 * mm, 30 * mm, None))),
+          table([("MORPH", "where the sound sits: A, B or between (\u2013 until both are stored). A setting "
+                           "with a wide range (a level, a send, the tone) moves smoothly; a choice (a voice, a "
+                           "body type, the delay time) changes halfway. A MIDI CC can be learnt on it"),
+                 ("FADE", "how long " + B("A") + " on MORPH takes: NOW, 1 BEAT, 1 BAR (the default), 2, 4, 8 or "
+                          "16 BARS, at the tempo playing")], widths=(24 * mm, None)),
+          Paragraph("Store A, change the sound, store B, then press " + B("A") + " on MORPH: the drone "
+                    "travels from one to the other. While MORPH stands still, an edit by hand stays as it is; "
+                    "once MORPH moves, the snapshots set the sound again. They are saved with the song and its "
+                    "presets.", P),
           PageBreak()]
 
     # -------------------------------------------------- struck voices
@@ -884,6 +907,7 @@ def build(out):
                       (B("START") + " + " + B("X"), "help on the selected control"),
                       (B("START") + " + " + B("◀") + " / " + B("▶"), "undo / redo"),
                       (B("START") + " + " + B("▲") + " / " + B("▼"), "copy / paste a string"),
+                      (B("START") + " + " + B("L2") + " / " + B("R2"), "off PLAY: store snapshot A / B"),
                       (B("SELECT"), "next chord"),
                       (B("L2"), "pluck (wind: tongue); LATCH: on / let go"),
                       (B("START") + " + " + B("L2"), "drop the dulcimer mallet (wind: flutter tongue)"),

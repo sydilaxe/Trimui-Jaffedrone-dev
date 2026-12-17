@@ -244,6 +244,9 @@ static void draw_footer(void)
         h = "A:ON/OFF B/X:PULSES Y:NEW L2:TONGUE R2:BLOW L2+R2:OVER L1/R1:PAGE";
     else if (page == PAGE_PLAY)
         h = "A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM L1/R1:PAGE";
+    if (page == PAGE_MIX && sel_cell[page] < ncell && cells[sel_cell[page]].kind == CK_G &&
+        (cells[sel_cell[page]].b == GP_MORPH || cells[sel_cell[page]].b == GP_FADE))
+        h = "A:CROSSFADE Y:- X:+ START+L2:STORE A START+R2:STORE B";
     if (learn_on)
         h = "LEARNING: MOVE A KNOB OR SLIDER   START+B: CANCEL";
     else if (page == PAGE_PLAY && held[BTN_L2])

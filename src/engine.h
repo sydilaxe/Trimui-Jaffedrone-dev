@@ -22,7 +22,7 @@
 #define NKEY 8
 #define NV (NS + NKEY)
 #define NSP 37 /* params per string */
-#define NGP 34 /* global params */
+#define NGP 36 /* global params */
 #define NPROG 16 /* chords in the progression memory */
 #define NPRESET 10
 #define NLFO 2
@@ -76,7 +76,10 @@ enum { RING_PLUCK, RING_BOW, NRING };
 enum { GP_MODE, GP_SCALE, GP_ROOT, GP_CHANGES, GP_BPM, GP_DRIFT, GP_GLIDE, GP_CUTOFF, GP_MASTER, GP_SYNC,
        GP_MOTION, GP_HOME, GP_COLOR, GP_EVOLVE, GP_CHANCE, GP_RELATE, GP_ENGINE, GP_EXCITE, GP_MATERIAL,
        GP_SUB, GP_SUBDIV, GP_SUBRES, GP_ATTACK, GP_RELEASE, GP_KEYLOCK, GP_MODALITY, GP_PROG, GP_PLAYMODE,
-       GP_OUTPUT, GP_CLKSIDE, GP_PPQN, GP_PULSE, GP_MIDI, GP_MIDISTART };
+       GP_OUTPUT, GP_CLKSIDE, GP_PPQN, GP_PULSE, GP_MIDI, GP_MIDISTART, GP_MORPH, GP_FADE };
+/* GP_MORPH: where the sound sits between the song's snapshots A (0) and B (100); GP_FADE: how long
+ * a crossfade from one to the other takes (NOW, 1 BEAT, 1 .. 16 BARS). The UI moves the settings. */
+#define NFADE 7
 /* GP_ATTACK / GP_RELEASE: how the drone fades in and out with START.
  * GP_KEYLOCK: for playing with others: the root, scale and mode stay put and
  * chords are tuned exactly. GP_MODALITY: the mode chords are drawn from in
@@ -165,7 +168,13 @@ typedef struct {
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
     char prog_name[NPROG][24];
+    /* the sound snapshots A and B (MIX: START + L2 / R2): each string's sound and mix (not its
+     * note or rings) and the effects; GP_MORPH moves between them */
+    int snap_has[2];
+    int snap_sp[2][NS][NSP];
+    int snap_fx[2][NFX];
 } Song;
+int snap_param(int p); /* 1 if string setting p is in a snapshot */
 
 /* shared with the UI; the audio thread publishes meters and the beat */
 typedef struct {

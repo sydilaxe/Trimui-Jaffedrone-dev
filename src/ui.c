@@ -431,6 +431,84 @@ static int cp_page_what(void)
     return page == PAGE_SOUND ? CP_SOUND : page == PAGE_RHYTHM ? CP_RINGS : page == PAGE_MIX ? CP_MIX : CP_ALL;
 }
 
+/* ------------------------------------------------------------ sound snapshots
+ * A and B hold each string's sound and mix (snap_param) and the effects. MORPH (MIX) sits between them:
+ * a setting of 50 or more points apart moves smoothly, a choice (a voice, a type) changes halfway. A on
+ * MORPH crossfades to the other end over FADE. All on the main thread, and only while MORPH moves: the
+ * sound engine sees ordinary edits, and a still MORPH costs nothing (a hand edit stays until it moves). */
+static float morph_now = -1; /* the position applied; -1: take the song's as it is (a song loaded) */
+static int morph_goal = -1, morph_wrote; /* a crossfade's end, and the MORPH it last wrote */
+
+static int snap_mix(int a, int b, int lo, int hi, float m)
+{
+    if (a == b)
+        return a;
+    if (hi - lo < 50) /* a choice: changes halfway */
+        return m < 50.f ? a : b;
+    return (int)lrintf(a + (b - a) * m / 100.f);
+}
+static void snap_apply(float m)
+{
+    for (int s = 0; s < NS; s++)
+        for (int p = 0; p < NSP; p++)
+            if (snap_param(p)) {
+                const ParamDef *d = sparam_def(p);
+                song.sp[s][p] = snap_mix(song.snap_sp[0][s][p], song.snap_sp[1][s][p], d->min, d->max, m);
+            }
+    for (int p = 0; p < NFX; p++) {
+        const ParamDef *d = fparam_def(p);
+        song.fx[p] = snap_mix(song.snap_fx[0][p], song.snap_fx[1][p], d->min, d->max, m);
+    }
+}
+static void snap_store(int k)
+{
+    for (int s = 0; s < NS; s++)
+        memcpy(song.snap_sp[k][s], song.sp[s], sizeof song.sp[s]);
+    memcpy(song.snap_fx[k], song.fx, sizeof song.fx);
+    song.snap_has[k] = 1;
+    song.gp[GP_MORPH] = k ? 100 : 0; /* the sound is that end now */
+    morph_now = (float)song.gp[GP_MORPH], morph_goal = -1;
+    changed = 1;
+    say("SNAPSHOT %c: THE SOUND NOW%s", 'A' + k, song.snap_has[!k] ? "" : k ? "  (START+L2: A)" : "  (START+R2: B)");
+}
+static void snap_go(void)
+{
+    if (!song.snap_has[0] || !song.snap_has[1]) {
+        say("STORE A AND B FIRST: START+L2 / START+R2");
+        return;
+    }
+    morph_goal = song.gp[GP_MORPH] < 50 ? 100 : 0;
+    morph_wrote = song.gp[GP_MORPH];
+    say("TO %c", morph_goal ? 'B' : 'A');
+}
+static void snap_tick(int ms)
+{
+    int *g = &song.gp[GP_MORPH];
+    if (morph_now < 0 || !song.snap_has[0] || !song.snap_has[1]) {
+        morph_now = (float)*g, morph_goal = -1;
+        return;
+    }
+    if (morph_goal >= 0 && *g != morph_wrote) /* moved by hand or CC meanwhile: that wins */
+        morph_goal = -1;
+    if (morph_goal >= 0) {
+        static const int beats[NFADE] = {0, 1, 4, 8, 16, 32, 64};
+        float bpm = engine_bpm(), secs = beats[clampi(song.gp[GP_FADE], 0, NFADE - 1)] * 60.f / (bpm > 1 ? bpm : 72);
+        float step = secs > 0 ? 100.f * ms / (1000.f * secs) : 100.f;
+        morph_now = morph_goal > morph_now ? fminf(morph_now + step, (float)morph_goal) : fmaxf(morph_now - step, (float)morph_goal);
+        *g = morph_wrote = (int)lrintf(morph_now);
+        snap_apply(morph_now);
+        if (morph_now == (float)morph_goal) {
+            morph_goal = -1;
+            changed = 1;
+            say("SNAPSHOT %c", *g ? 'B' : 'A');
+        }
+    }
+    else if (*g != (int)lrintf(morph_now)) { /* moved by hand, MIDI or undo: there at once */
+        morph_now = (float)*g;
+        snap_apply(morph_now);
+    }
+}
+
 static void copy_paste(int paste)
 {
     int cs = page == PAGE_PLAY ? cur_s : cell_string();
@@ -503,6 +581,7 @@ static void preset_load(int i)
                    song.gp[GP_MIDI], song.gp[GP_MIDISTART]};
     if (song_load(p)) {
         song.gp[GP_SYNC] = keep[0];
+        morph_now = -1; /* its snapshots as they are, no glide from the last song's */
         for (int k = 0; k < 6; k++)
             song.gp[GP_OUTPUT + k] = keep[1 + k];
         engine_set_bpm((float)song.gp[GP_BPM]);
@@ -606,6 +685,8 @@ void layout(int pg)
         /* in the order the sound passes through them: AIR (at the instruments),
          * then delay, reverb and binaural */
         cell(4, MIX_FXC_Y, MIX_FXW - 8, 33, CK_F, 0, FX_AIR);
+        cell(4, MIX_FXC_Y + 36, MIX_FXW - 8, 33, CK_G, 0, GP_MORPH); /* the snapshots, under AURA */
+        cell(4, MIX_FXC_Y + 72, MIX_FXW - 8, 33, CK_G, 0, GP_FADE);
         for (int c = 0; c < 3; c++)
             for (int p = 0; p < 3; p++)
                 cell((c + 1) * MIX_FXW + 4, MIX_FXC_Y + p * 36, MIX_FXW - 8, 33, CK_F, 0, c * 3 + p);
@@ -1085,6 +1166,12 @@ static void action(int b, int repeats)
     case BTN_R2:
         /* on PLAY the shoulders below play the selected string: L2 plucks,
          * R2 bows while held; held, they still edit with the other buttons */
+        if (held[BTN_START] && page != PAGE_PLAY) { /* START + L2 / R2 off PLAY: store snapshot A / B */
+            start_used = 1;
+            if (!repeats)
+                snap_store(b == BTN_R2);
+            return;
+        }
         if (page != PAGE_PLAY || repeats)
             return;
         if (held[BTN_START]) { /* START + L2: the mallet; START + R2: the quiet view */
@@ -1218,6 +1305,15 @@ static void action(int b, int repeats)
             r2_used = 1;
             if (!repeats)
                 map_delete(c->a);
+            return;
+        }
+    }
+    if (page == PAGE_MIX && b == BTN_A) { /* A on MORPH: crossfade to the other snapshot */
+        layout(page);
+        const Cell *c = sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
+        if (c && c->kind == CK_G && (c->b == GP_MORPH || c->b == GP_FADE)) {
+            if (!repeats)
+                snap_go();
             return;
         }
     }
@@ -1384,6 +1480,7 @@ void ui_tick(int ms)
     if (splash_ms > 0)
         splash_ms -= ms;
     page_ms[page] += ms;
+    snap_tick(ms);
     if (pend_ms >= 0 && (pend_ms += ms) > 700)
         flush_param();
     if (live.chords != last_chords) {

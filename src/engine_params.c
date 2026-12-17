@@ -65,7 +65,8 @@ const ParamDef gparams[NGP] = {{"VOICING", 0, 1},   {"SCALE", 0, NSCALE - 1}, {"
                                       {"MODE", 0, NMODAL - 1}, {"PROG", 0, NPROGMODE - 1},
                                       {"PLAY MODE", 0, NPLAYMODE - 1}, {"OUTPUT", 0, 1},
                                       {"CLOCK ON", 0, 1},  {"PPQN", 0, NPPQN - 1},    {"PULSE", 1, 20},
-                                      {"MIDI", 0, NMIDIMODE - 1}, {"START", 0, 1}};
+                                      {"MIDI", 0, NMIDIMODE - 1}, {"START", 0, 1},
+                                      {"MORPH", 0, 100},   {"FADE", 0, NFADE - 1}};
 const ParamDef lparams[NLP] = {{"RATE", 0, 6}, {"SHAPE", 0, NSH - 1}, {"TARGET", 0, NLT - 1}, {"DEPTH", 0, 100}};
 const ParamDef fparams[NFX] = {{"TIME", 0, 7},   {"FEEDBK", 0, 95}, {"MIX", 0, 100},
                                       {"SEND", 0, 100}, {"TIME", 0, 100},  {"TONE", 0, 100},
@@ -168,7 +169,7 @@ const int def_sp[NS][NSP] = {{0, 0, 80, 30, 85, 45, 0, 0, 0, 0, 1, 2, 1, 0, 0, 4
                                     {14, 2, 30, 50, 93, 70, 0, 0, 0, 0, 1, 5, 2, 0, 0, 5, 3, 0, 11, 12, 75, 100, 0, 0, 0, 55, 68, 0, 25, 0, 0, 35, 1, 20, 0, 0, 0}};
 const int def_gp[NGP] = {MODE_CHORD, 1, 45, 4, 72, 30, 3, 70, 80, SYNC_OFF, 50, 50, 45, 30, 75, 1,
                                 ENG_STRINGS, EX_FLUTE, MAT_WOOD, 0, SUB_OCT, 60, 20, 45, 0, MODAL_AUTO, PROG_FREE, PLAY_RINGS,
-                                OUT_STEREO, 0, 1, 5, MIDI_AUTO, 0};
+                                OUT_STEREO, 0, 1, 5, MIDI_AUTO, 0, 0, 2};
 static const char *const engine_names[NENGINE] = {"STRINGS", "WIND"};
 static const char *const excite_names[NEXCITE] = {"LIP", "REED", "DOUBLE", "FLUTE", "FREE", "RECORDER", "BANSURI"};
 static const char *const material_names[NMATERIAL] = {"WOOD", "METAL", "CERAMIC", "GLASS"};
@@ -376,6 +377,17 @@ void gparam_format(int p, char *b, int n)
         return;
     }
     case GP_MIDISTART: snprintf(b, n, "%s", x ? "IGNORE" : "FOLLOW"); return;
+    case GP_MORPH:
+        if (!song.snap_has[0] || !song.snap_has[1])
+            snprintf(b, n, "%s", song.snap_has[0] ? "A ONLY" : song.snap_has[1] ? "B ONLY" : "-");
+        else
+            snprintf(b, n, x == 0 ? "A" : x == 100 ? "B" : "%d", x);
+        return;
+    case GP_FADE: {
+        static const char *const fn[NFADE] = {"NOW", "1 BEAT", "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS"};
+        snprintf(b, n, "%s", fn[x]);
+        return;
+    }
     case GP_MODALITY: {
         static const char *const mn[NMODAL] = {"AUTO", "IONIAN", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYD", "AEOLIAN", "LOCRIAN"};
         snprintf(b, n, "%s", song.gp[GP_SCALE] == 0 ? mn[x] : "SCALE");

@@ -79,6 +79,8 @@ static const char *const help_gp[NGP] = {
     [GP_PULSE] = "How long each clock pulse is, in ms.",
     [GP_MIDI] = "The MIDI clock: send it, follow one coming in, both (AUTO) or neither.",
     [GP_MIDISTART] = "START IN: follow a MIDI START / STOP, or keep only its tempo.",
+    [GP_MORPH] = "MORPH: the sound between snapshot A and B (START+L2 stores A, START+R2 B). A: crossfade to the other.",
+    [GP_FADE] = "FADE: how long A on MORPH takes to cross from one snapshot to the other.",
 };
 static const char *const help_fx[NFX] = {
     [FX_DTIME] = "The delay's time, a note value of the tempo.",
@@ -138,12 +140,15 @@ static const char *const help_latch[] = {"LEFT RIGHT|string", "L2|pluck it on / 
                                          "A|let them all go", "START+L2|mallet", "START+A|back to RINGS", NULL};
 static const char *const help_edit[] = {"D-PAD|move", "X Y|more / less", "A|mute the string", "B|pluck it", NULL};
 static const char *const help_rhythm[] = {"D-PAD|move", "X Y|more / less", "A|the ring on / off", "B|pluck", NULL};
+static const char *const help_mix[] = {"D-PAD|move", "X Y|more / less", "A|mute the string", "B|pluck it",
+                                       "START+L2|store snapshot A", "START+R2|store snapshot B",
+                                       "A on MORPH|crossfade", NULL};
 static const char *const help_compose[] = {"D-PAD|move", "X Y|more / less", "B|pluck", NULL};
 static const char *const help_song[] = {"D-PAD|move", "X Y|more / less", "A|load the preset", "X|save to it",
                                         "R2+Y|clear it", "R2+Y on PROG|clear the chords", NULL};
 static const char *const help_midi[] = {"D-PAD|move", "X Y|more / less", "A on the map|learn again", "R2+Y|forget it",
                                         NULL};
-static const char *const *const help_page[PAGE_COUNT] = {help_play, help_rhythm, help_edit, help_compose, help_edit,
+static const char *const *const help_page[PAGE_COUNT] = {help_play, help_rhythm, help_edit, help_compose, help_mix,
                                                          help_song, help_midi};
 static const char *const help_any[] = {"START|start / stop", "L1 R1|page", "SELECT|next chord", "START+A|RINGS/LATCH",
                                        "START+LEFT|undo", "START+RIGHT|redo", "START+UP|copy", "START+DOWN|paste",
