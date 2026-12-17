@@ -54,6 +54,8 @@ typedef struct {
 #define NSP_V6 19
 #define NSP_V12 24
 #define NGP_V6 10
+#define NGP_V20 34 /* the globals JDR18 .. JDR20 have (MORPH and FADE came with JDS2) */
+#define NSP_V20 37
 #define NFX_V6 12
 #define NFX_V15 17 /* effect params up to JDR15 (before AIR) */
 #define NSP_V18 28 /* string params up to JDR18 (before ACCENT) */
@@ -165,7 +167,7 @@ typedef struct { /* JDR19: the song before the rings' motion */
     uint32_t magic;
     int on[NS];
     int sp[NS][NSP_V19];
-    int gp[NGP];
+    int gp[NGP_V20];
     int lfo[NLFO][NLP];
     int fx[NFX];
     int prog_n, prog_pos;
@@ -177,13 +179,25 @@ typedef struct { /* JDR18: the song before the new rates and ACCENT */
     uint32_t magic;
     int on[NS];
     int sp[NS][NSP_V18];
-    int gp[NGP];
+    int gp[NGP_V20];
     int lfo[NLFO][NLP];
     int fx[NFX];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
     char prog_name[NPROG][24];
 } SongV18;
+
+typedef struct { /* JDR20: the last raw song, before JDS2 */
+    uint32_t magic;
+    int on[NS];
+    int sp[NS][NSP_V20];
+    int gp[NGP_V20];
+    int lfo[NLFO][NLP];
+    int fx[NFX];
+    int prog_n, prog_pos;
+    int prog_note[NPROG][NS], prog_fine[NPROG][NS];
+    char prog_name[NPROG][24];
+} SongV20;
 
 /* ------------------------------------------------------------ song state */
 
@@ -263,6 +277,14 @@ FROM_V1X(from_v16, SongV16)
 FROM_V1X(from_v17, SongV17)
 FROM_V1X(from_v18, SongV18)
 FROM_V1X(from_v19, SongV19)
+FROM_V1X(from_v20, SongV20)
+
+/* what a snapshot holds of a string: its sound and mix, not its note or its rings */
+int snap_param(int p)
+{
+    return p != SP_NOTE && p != SP_FINE && !(p >= SP_PON && p <= SP_RATE) && p != SP_PCHANCE && p != SP_BCHANCE &&
+           !(p >= SP_PPHASE && p <= SP_BLEN);
+}
 
 static void from_v12(Song *s, const SongV12 *o)
 {
@@ -407,6 +429,8 @@ static int load_v3(SongV5 *s, const unsigned char *buf, size_t got)
  *   SP  : int32 w (settings a string), then NS x w int32
  *   GP  : int32 each global setting       LFO : int32 w, then NLFO x w int32       FX  : int32 each effect
  *   PROG: int32 n, pos, then n x (NS notes, NS fines) int32    PNAM: n x 24 bytes, the chords' names
+ *   SNAP: int32 has A, has B, w, nf, then for A and B: NS x w string settings and nf effects (only
+ *         written once a snapshot is stored)
  * The raw songs before it (JDR3 .. JDR20, the Song struct as it was) are still read. */
 #define TAG(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
 #define JDS2 TAG('J', 'D', 'S', '2')
@@ -472,6 +496,20 @@ size_t song_to_mem(const Song *g, void *buf, size_t cap)
         memcpy(nm, g->prog_name[k], sizeof nm - 1);
         out_bytes(&o, nm, sizeof nm);
     }
+    if (g->snap_has[0] || g->snap_has[1]) {
+        int sh[4] = {g->snap_has[0], g->snap_has[1], NSP, NFX};
+        out_u32(&o, TAG('S', 'N', 'A', 'P'));
+        out_u32(&o, (uint32_t)(4 + 2 * (NS * NSP + NFX)) * 4);
+        for (int i = 0; i < 4; i++)
+            out_u32(&o, (uint32_t)sh[i]);
+        for (int k = 0; k < 2; k++) {
+            for (int i = 0; i < NS; i++)
+                for (int p = 0; p < NSP; p++)
+                    out_u32(&o, (uint32_t)g->snap_sp[k][i][p]);
+            for (int p = 0; p < NFX; p++)
+                out_u32(&o, (uint32_t)g->snap_fx[k][p]);
+        }
+    }
     return o.over ? 0 : (size_t)(o.p - (unsigned char *)buf);
 }
 
@@ -528,6 +566,21 @@ static int from_jds2(Song *s, const unsigned char *b, size_t got)
                 for (int i = 0; i < NS; i++)
                     s->prog_note[j][i] = V(2 + j * NS * 2 + i), s->prog_fine[j][i] = V(2 + j * NS * 2 + NS + i);
         }
+        else if (id == TAG('S', 'N', 'A', 'P') && n >= 4) {
+            int w = V(2), nf = V(3), at2 = 4; /* each snapshot: NS x w string settings, then nf effects */
+            if (w > 0 && nf >= 0 && 4 + 2 * (NS * w + nf) <= n)
+                for (int k = 0; k < 2; k++) {
+                    s->snap_has[k] = V(k) != 0;
+                    memcpy(s->snap_sp[k], s->sp, sizeof s->sp); /* what it doesn't carry: as the song */
+                    memcpy(s->snap_fx[k], s->fx, sizeof s->fx);
+                    for (int i = 0; i < NS; i++, at2 += w)
+                        for (int p = 0; p < NSP && p < w; p++)
+                            s->snap_sp[k][i][p] = V(at2 + p);
+                    for (int p = 0; p < NFX && p < nf; p++)
+                        s->snap_fx[k][p] = V(at2 + p);
+                    at2 += nf;
+                }
+        }
         else if (id == TAG('P', 'N', 'A', 'M'))
             for (int k = 0; k < NPROG && (size_t)(k + 1) * 24 <= len; k++)
                 memcpy(s->prog_name[k], c + (size_t)k * 24, 24);
@@ -561,8 +614,11 @@ int song_from_mem(const void *data, size_t got, Song *out)
         memcpy(&magic, buf, sizeof magic);
     if (from_jds2(&s, buf, got))
         magic = SONG_MAGIC;
-    else if (magic == SONG_MAGIC && got == sizeof s)
-        memcpy(&s, buf, sizeof s);
+    else if (magic == SONG_MAGIC && got == sizeof(SongV20)) {
+        SongV20 o20;
+        memcpy(&o20, buf, sizeof o20);
+        from_v20(&s, &o20);
+    }
     else if (magic == SONG_MAGIC_V19 && got == sizeof o19) {
         memcpy(&o19, buf, sizeof o19);
         from_v19(&s, &o19);
@@ -630,6 +686,19 @@ int song_from_mem(const void *data, size_t got, Song *out)
             s.lfo[l][p] = clampi(s.lfo[l][p], lparams[p].min, lparams[p].max);
     for (int p = 0; p < NFX; p++)
         s.fx[p] = clampi(s.fx[p], fparams[p].min, fparams[p].max);
+    for (int k = 0; k < 2; k++) {
+        s.snap_has[k] = s.snap_has[k] != 0;
+        if (!s.snap_has[k]) { /* unset: nothing in it */
+            memset(s.snap_sp[k], 0, sizeof s.snap_sp[k]);
+            memset(s.snap_fx[k], 0, sizeof s.snap_fx[k]);
+            continue;
+        }
+        for (int i = 0; i < NS; i++)
+            for (int p = 0; p < NSP; p++)
+                s.snap_sp[k][i][p] = clampi(s.snap_sp[k][i][p], sparams[p].min, sparams[p].max);
+        for (int p = 0; p < NFX; p++)
+            s.snap_fx[k][p] = clampi(s.snap_fx[k][p], fparams[p].min, fparams[p].max);
+    }
     /* (the magic numbers count up, JDR3 .. JDR20) */
     if (magic < SONG_MAGIC_V12) /* the beat was in half hertz before JDR12 */
         s.fx[FX_BINBEAT] = beat_index(s.fx[FX_BINBEAT] * 0.5f);

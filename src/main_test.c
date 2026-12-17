@@ -23,6 +23,7 @@
 #include "power.h"
 #include "sync.h"
 #include "ui.h"
+#include "ui_int.h" /* the cells, for the tests that pick one */
 #include "update.h"
 
 #define RATE 48000
@@ -69,6 +70,16 @@ static void shot(const char *out, const char *name, uint32_t *fb)
     ui_draw(fb);
     snprintf(path, sizeof path, "%s/%s.ppm", out, name);
     write_ppm(path, fb);
+}
+
+/* a song as the raw JDR20 file it was saved as before JDS2: the Song as it was then (34 globals, no
+ * snapshots) */
+static size_t jdr20(const Song *g, unsigned char *out)
+{
+    size_t gp = offsetof(Song, gp), rest = gp + NGP * sizeof(int), end = offsetof(Song, snap_has);
+    memcpy(out, g, gp + 34 * sizeof(int));
+    memcpy(out + gp + 34 * sizeof(int), (const unsigned char *)g + rest, end - rest);
+    return gp + 34 * sizeof(int) + end - rest;
 }
 
 static void press(int b)
@@ -905,7 +916,7 @@ int main(int argc, char **argv)
         {
             struct {
                 uint32_t magic;
-                int on[NS], sp[NS][28], gp[NGP], lfo[NLFO][NLP], fx[NFX];
+                int on[NS], sp[NS][28], gp[34], lfo[NLFO][NLP], fx[NFX];
                 int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
                 char prog_name[NPROG][24];
             } o18;
@@ -1046,7 +1057,7 @@ int main(int argc, char **argv)
         snprintf(p19, sizeof p19, "%s/v19.jds", out);
         struct {
             uint32_t magic;
-            int on[NS], sp[NS][29], gp[NGP], lfo[NLFO][NLP], fx[NFX];
+            int on[NS], sp[NS][29], gp[34], lfo[NLFO][NLP], fx[NFX];
             int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
             char prog_name[NPROG][24];
         } o19;
@@ -2434,7 +2445,8 @@ int main(int argc, char **argv)
         /* a raw JDR20 song, as saved before */
         f = fopen(pj, "wb");
         if (f) {
-            fwrite(&want, sizeof want, 1, f);
+            static unsigned char r20[sizeof(Song)];
+            fwrite(r20, jdr20(&want, r20), 1, f);
             fclose(f);
         }
         song_default();
@@ -3266,8 +3278,7 @@ int main(int argc, char **argv)
         {
             /* the song as the raw JDR20 file it was saved as before JDS2 */
             static unsigned char buf[sizeof(Song)];
-            memcpy(buf, &song, sizeof buf);
-            size_t got = sizeof buf;
+            size_t got = jdr20(&song, buf);
             FILE *f;
             /* JDR17: 28 string params (no ACCENT) and 32 global params */
             static unsigned char old[sizeof(Song)];
@@ -3277,8 +3288,8 @@ int main(int argc, char **argv)
                 memcpy(old + n, buf + offsetof(Song, sp) + (size_t)v * NSP * sizeof(int), 28 * sizeof(int));
             memcpy(old + n, buf + gp, 32 * sizeof(int));
             n += 32 * sizeof(int);
-            memcpy(old + n, buf + gp + NGP * sizeof(int), got - gp - NGP * sizeof(int));
-            n += got - gp - NGP * sizeof(int);
+            memcpy(old + n, buf + gp + 34 * sizeof(int), got - gp - 34 * sizeof(int));
+            n += got - gp - 34 * sizeof(int);
             uint32_t magic = 0x4a445211u;
             memcpy(old, &magic, 4);
             f = fopen(sp, "wb");
@@ -4136,6 +4147,66 @@ int main(int argc, char **argv)
             next_page();
         printf("help: START + X opens it %d over the page %d, a press closes it and does nothing else %d: %d\n", open,
                page_kept, closed, open && page_kept && closed);
+    }
+    /* sound snapshots (MIX): START + L2 stores A, START + R2 B; MORPH between them moves a level
+     * smoothly and a voice at halfway; A on MORPH crossfades over FADE (1 bar); a hand edit stays while
+     * MORPH stands still; they go into the song file and come back; the notes and rings are not in them */
+    {
+        song_default();
+        engine_set_bpm((float)song.gp[GP_BPM]);
+        while (ui_page() != PAGE_MIX)
+            next_page();
+        ui_tick(1000);
+        ui_button(BTN_START, 1), press(BTN_L2), ui_button(BTN_START, 0);
+        int a_ok = song.snap_has[0] && song.gp[GP_MORPH] == 0;
+        int lv_a = song.sp[0][SP_LEVEL], vo_a = song.sp[1][SP_VOICE], send_a = song.fx[FX_VSEND],
+            note_a = song.sp[2][SP_NOTE];
+        song.sp[0][SP_LEVEL] = 10, song.sp[1][SP_VOICE] = VOICE_PERC(PC_BOWL), song.fx[FX_VSEND] = 90;
+        ui_tick(1000);
+        ui_button(BTN_START, 1), press(BTN_R2), ui_button(BTN_START, 0);
+        int b_ok = song.snap_has[1] && song.gp[GP_MORPH] == 100 && song.sp[0][SP_LEVEL] == 10;
+        song.sp[2][SP_NOTE] = note_a + 2; /* a chord change: not the snapshots' */
+        song.gp[GP_MORPH] = 50; /* by hand (or a CC) */
+        ui_tick(10);
+        int mid = song.sp[0][SP_LEVEL] == (lv_a + 10 + 1) / 2 && song.sp[1][SP_VOICE] == VOICE_PERC(PC_BOWL) &&
+                  song.fx[FX_VSEND] == (send_a + 90 + 1) / 2 && song.sp[2][SP_NOTE] == note_a + 2;
+        song.gp[GP_MORPH] = 49;
+        ui_tick(10);
+        mid &= song.sp[1][SP_VOICE] == vo_a;
+        /* A on MORPH: to A (it sits nearer A) over a bar */
+        song.gp[GP_MORPH] = 100, song.gp[GP_FADE] = 2;
+        ui_tick(10);
+        for (int i = 0; i < 20 && !(cells[sel_cell[PAGE_MIX]].kind == CK_G && cells[sel_cell[PAGE_MIX]].b == GP_MORPH); i++)
+            press(BTN_DOWN);
+        int on_morph = cells[sel_cell[PAGE_MIX]].kind == CK_G && cells[sel_cell[PAGE_MIX]].b == GP_MORPH;
+        press(BTN_A);
+        int bar_ms = (int)(4 * 60000.0 / song.gp[GP_BPM]), half = 0, halfway_lv = 0;
+        for (int t = 0; t < bar_ms + 100; t += 10) {
+            ui_tick(10);
+            if (!half && t >= bar_ms / 2)
+                half = song.gp[GP_MORPH], halfway_lv = song.sp[0][SP_LEVEL];
+        }
+        int fade = on_morph && half > 40 && half < 60 && halfway_lv > 10 && halfway_lv < lv_a && song.gp[GP_MORPH] == 0 &&
+                   song.sp[0][SP_LEVEL] == lv_a && song.fx[FX_VSEND] == send_a && song.sp[1][SP_VOICE] == vo_a;
+        song.sp[0][SP_LEVEL] = 70; /* by hand: it stays while MORPH stands */
+        for (int i = 0; i < 50; i++)
+            ui_tick(10);
+        int kept = song.sp[0][SP_LEVEL] == 70;
+        static unsigned char buf[sizeof(Song) * 2];
+        Song t;
+        size_t n = song_to_mem(&song, buf, sizeof buf);
+        int file = n && song_from_mem(buf, n, &t) && t.snap_has[0] && t.snap_has[1] &&
+                   !memcmp(t.snap_sp, song.snap_sp, sizeof t.snap_sp) && !memcmp(t.snap_fx, song.snap_fx, sizeof t.snap_fx) &&
+                   t.gp[GP_MORPH] == 0 && t.gp[GP_FADE] == 2;
+        song_default();
+        n = song_to_mem(&song, buf, sizeof buf);
+        int none = n && song_from_mem(buf, n, &t) && !t.snap_has[0] && !t.snap_has[1];
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        int ok = a_ok && b_ok && mid && fade && kept && file && none;
+        printf("snapshots: A %d, B %d; MORPH 50 a level halfway, a voice at half, the note not theirs %d; A on MORPH "
+               "(%d) to A in a bar, %d at half %d; a hand edit kept %d; in the song file %d, none when unset %d: %d\n",
+               a_ok, b_ok, mid, on_morph, half, fade, kept, file, none, ok);
     }
     /* NOTE OUT (midi.c): string 1's ring hits as notes on channel 3, each sent
      * when it is heard, each let go before it comes again; the rest stay
