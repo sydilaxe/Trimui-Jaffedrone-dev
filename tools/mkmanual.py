@@ -851,6 +851,26 @@ def build(out):
                          "stick to reach 80% of the way before it shows how far it goes (60 at first).", SMALL)),
           PageBreak()]
 
+    # -------------------------------------------------- help, undo, copy and paste
+    s += [Paragraph("Help, undo, copy and paste", H1),
+          Paragraph("Four more " + B("START") + " combinations work on every page. The sound goes on through "
+                    "all of them.", P),
+          side(Brick("help", {"START": 1, "X": 1, "DPAD": 2}),
+               table([(num(1), B("START") + " + " + B("X"), "help: what the selected control does, and what "
+                                                          "the buttons do on this page. Any press closes it "
+                                                          "(and does nothing else)"),
+                      (num(2), B("START") + " + " + B("◀"), "undo the last change (64 are kept)"),
+                      ("", B("START") + " + " + B("▶"), "redo what was undone, until something new is changed"),
+                      ("", B("START") + " + " + B("▲"), "copy the selected string's settings"),
+                      ("", B("START") + " + " + B("▼"), "paste them onto the selected string")],
+                     widths=(9 * mm, 26 * mm, None))),
+          Paragraph("Undo takes back a change made by hand, from MIDI or by learning: quick presses on one "
+                    "setting are one step, so a run of " + B("X") + " comes back at once. A chord change by "
+                    "the song is not a step and stays.", P),
+          Paragraph("What is copied follows the page: on RHYTHM the string's rings (their steps, pulses, "
+                    "rotation, rate, chance, phase and length), on SOUND its voice and tone, on MIX its level, "
+                    "pan, gate, release, accent and LISTEN, and elsewhere everything but its note and fine tuning. Paste is one step to undo.", P),
+          PageBreak()]
     # -------------------------------------------------- log + quick reference
     s += [Paragraph("Quick reference", H1),
           side(Brick("play", {"START": "S", "SELECT": "s", "MENU": "M", "L1": "1", "R1": "2", "L2": "3",
@@ -861,6 +881,9 @@ def build(out):
                       ("LATCH " + B("B") + " / " + B("Y") + B("X"), "harmonic (held) / bow attack"),
                       (B("START") + " + " + B("SELECT"), "the log: OFF / BASIC / DETAIL"),
                       (B("START") + " + " + B("B"), "MIDI learn the selected control"),
+                      (B("START") + " + " + B("X"), "help on the selected control"),
+                      (B("START") + " + " + B("◀") + " / " + B("▶"), "undo / redo"),
+                      (B("START") + " + " + B("▲") + " / " + B("▼"), "copy / paste a string"),
                       (B("SELECT"), "next chord"),
                       (B("L2"), "pluck (wind: tongue); LATCH: on / let go"),
                       (B("START") + " + " + B("L2"), "drop the dulcimer mallet (wind: flutter tongue)"),
