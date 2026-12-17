@@ -1175,6 +1175,14 @@ static void action(int b, int repeats)
             return;
         }
         break;
+    case BTN_X:
+        if (held[BTN_START]) { /* START + X: help for the control under the cursor and the buttons */
+            start_used = 1;
+            if (!repeats)
+                help_on = 1;
+            return;
+        }
+        break;
     case BTN_A:
         if (held[BTN_START]) { /* START + A: PLAY MODE RINGS or LATCH */
             start_used = 1;
@@ -1275,6 +1283,15 @@ void ui_button(int b, int down)
     }
     held[b] = down;
     hold_ms[b] = rep_ms[b] = rep_n[b] = 0;
+    static int help_ate[BTN_COUNT];
+    if (down && help_on && b != BTN_START) { /* help is up: any press closes it and does nothing else */
+        help_on = 0, help_ate[b] = 1;
+        return;
+    }
+    if (!down && help_ate[b]) {
+        help_ate[b] = 0;
+        return;
+    }
     if (down && upd_open) { /* the prompt takes the press; letting go of what was held still counts */
         upd_ate[b] = 1;
         update_action(b);
