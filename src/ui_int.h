@@ -1,0 +1,134 @@
+/* The UI's own declarations, shared by its files (ui.c: the buttons, the cells and the presets; ui_midi.c:
+ * the MIDI page and the CC map; ui_draw.c: the pages drawn). The platform uses ui.h. */
+#pragma once
+#include <ctype.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "engine.h"
+#include "gfx.h"
+#include "log.h"
+#include "midi.h"
+#include "sync.h"
+#include "update.h"
+#include "ui.h"
+
+#define C_BG 0x14161b
+#define C_PANEL 0x1c1f27
+#define C_PANEL2 0x282c37
+#define C_LINE 0x3a3f4c
+#define C_TEXT 0xf2ebdd
+#define C_DIM 0x7d7f8a
+#define C_COPPER 0xb3875c
+#define C_CEDAR 0x7f6553
+#define C_SAND 0xd9c3a0
+#define C_SEA 0x7fd1a8
+#define C_RED 0xff5a50
+#define C_OFF 0x3a3f4c
+#define C_CEDARWOOD 0xb26a3e /* the ceiling boards */
+#define C_SLATE 0x4a525e      /* the wordmark */
+#define C_SLATE_D 0x2c323c
+#define HEADER_H 30
+#define BODY_Y 40
+#define FOOTER_Y 456
+static inline int latch_on(void) { return song.gp[GP_PLAYMODE] == PLAY_LATCH; }
+#define REPEAT_GAP_MS 70
+static inline int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
+#define NADJ 48
+typedef struct {
+    char name[32];
+    int n;
+} Adj;
+enum { CK_S, CK_G, CK_L, CK_F, CK_SLOT, CK_M, CK_MAP }; /* string, global, LFO, effect, preset slot,
+                                                           MIDI page setting, MIDI map entry */
+typedef struct {
+    short x, y, w, h;
+    char kind, a, b;
+} Cell;
+#define MAXC 96
+#define NRHY 15
+#define RHY_Y (BODY_Y + 24)
+#define RHY_RH 25
+#define SOUND_Y (BODY_Y + 60)
+#define SOUND_RH 31
+#define ENGINE_Y (BODY_Y + 26)
+#define BAND_Y (SOUND_Y + 9 * SOUND_RH + 4)
+#define COMP_X 268
+#define COMP_CW 184
+#define LFO_Y (BODY_Y + 260)
+#define MIX_FX_Y (BODY_Y + 236)
+#define MIX_FXC_Y (BODY_Y + 304)
+#define MIX_FXW 160
+typedef struct {
+    int used, scale, winds, percs, bpm, prog_n;
+} SlotInfo;
+#define SLOT_Y (BODY_Y + 24)
+#define PROGT_Y (BODY_Y + 172)
+#define SONGC_Y (BODY_Y + 246)
+enum { M_VCH, M_KEYS = M_VCH + NS, M_VEL, M_AT, M_MOD, M_BEND, M_PLAY, M_HOLD, M_SHIFT, M_SNAP, M_POLY,
+       M_CLKIN, M_STARTIN, M_INDIV, M_CLKOUT, M_STARTOUT, M_OUTDIV, NM };
+#define MIDI_Y (BODY_Y + 20)
+#define CLK_Y (MIDI_Y + 138) /* the MIDI CLOCK rows */
+#define MAP_Y (BODY_Y + 252)
+#define MAP_COLS 3
+#define MAP_ROWS ((FOOTER_Y - MAP_Y) / MAP_RH)
+#define MAP_CW 213
+#define MAP_RH 24
+enum { CCK_STRING = 100, CCK_ON }; /* kinds beyond the cells' */
+typedef struct {
+    int cc, kind, a, b;
+} CcMap;
+#define NCC_DEFAULT ((int)(sizeof cc_default / sizeof cc_default[0]))
+#define NCCM 64
+#define MIDI_CFG_MAGIC "jdmidi 1"
+
+extern const uint32_t scol[NS];
+extern const char *const page_names[PAGE_COUNT];
+extern int page, cur_s;
+extern int ring;
+extern int quiet;
+extern int lanes;
+extern int harm_s;
+extern int held[BTN_COUNT], hold_ms[BTN_COUNT], rep_ms[BTN_COUNT], rep_n[BTN_COUNT];
+extern int quit, changed, now_ms, toast_ms;
+extern char toast[48];
+void say(const char *fmt, ...);
+extern int splash_ms;
+extern const UpdateStatus *upd;
+extern int upd_open, upd_asked, upd_ate[BTN_COUNT];
+extern int sticks_on, stick_p;
+extern Cell cells[MAXC];
+extern int ncell, sel_cell[PAGE_COUNT];
+int row_ring(int p);
+int rhy_y(int r);
+extern char preset_dir[400];
+extern SlotInfo slot_info[NPRESET];
+extern int slots_read;
+void read_slots(void);
+void layout(int pg);
+int *cell_ref(const Cell *c, const ParamDef **d);
+void cell_format(const Cell *c, char *v, int n);
+void set_cell(const Cell *c, const ParamDef *d, int *v, int nv);
+int cell_string(void);
+extern const char *const kp_names[NKP];
+extern const char *const kh_names[NKH];
+extern const ParamDef m_defs[NM];
+int clk_in(void);
+int clk_out(void);
+void set_clk(int in, int out);
+int *m_ref(int b);
+extern int map_top;
+extern CcMap ccm[NCCM];
+extern int nccm;
+extern int midi_dirty_ms;
+extern int learn_on, learn_idx;
+extern const ParamDef map_def;
+void ccm_ready(void);
+int cc_fixed(int cc);
+void target_name(int kind, int a, int b, char *n, int sz);
+void learn_toggle(const Cell *c);
+void map_delete(int k);
+void midi_save(void);

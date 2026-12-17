@@ -20,7 +20,7 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 # what the manual shows: change any of these and the manual must be rebuilt
-INPUTS = ["src/ui.c", "src/engine.h", "src/midi.h", "src/update.h", "src/logo_data.h", "tools/mkmanual.py", "dist/Jaffedrone/splash.jdi"]
+INPUTS = ["src/ui.c", "src/ui_midi.c", "src/ui_draw.c", "src/ui_int.h", "src/engine.h", "src/midi.h", "src/update.h", "src/logo_data.h", "tools/mkmanual.py", "dist/Jaffedrone/splash.jdi"]
 
 
 def fingerprint():
