@@ -358,6 +358,11 @@ def build(out):
                          "map and settings are kept, and a failed update changes nothing. While it is open, "
                          "Jaffedrone also keeps MustardOS from dimming, muting or sleeping when the buttons go "
                          "quiet, so a drone plays on untouched.", P),
+               Paragraph("The screen and the battery", H2),
+               Paragraph("The battery's level shows in the top right (red at 15%, green while it charges), with a "
+                         "word on screen at 15% and 5%. After five minutes without a press the screen dims and "
+                         "the sound plays on; the first press only brings the screen back. <b>JD_DIM=10</b> in "
+                         "launch.sh waits ten minutes, <b>JD_DIM=0</b> never dims.", P),
                Paragraph("The first buttons", H2),
                table([(num(1), B("START"), "start or stop the drone (it fades in and out): its rings, chord "
                                          "changes and clock. Only START (or a MIDI or Wi-Fi START) starts it; "
