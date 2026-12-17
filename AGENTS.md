@@ -41,7 +41,9 @@ as are the triplet, dotted and quintuple ring rates, `SP_ACCENT` and the rings' 
 version has none of them and no JDS2 reader yet, so its loader rejects a song saved here. Like WIFI SYNC and the output, they belong to the Brick: loading a preset keeps them. The sound snapshots (`snap_*` in
 `Song`, the JDS2 chunk SNAP, GP_MORPH and GP_FADE) are the song's: MORPH is applied in `ui.c` on the main thread,
 only while it moves, as ordinary edits; the engine knows nothing of it. The raw JDR20 song is `SongV20`, frozen:
-`Song` may grow.
+`Song` may grow. The preset chain (`ui.c`, its bars in `chain.cfg` beside the presets) loads the next
+preset in the bar's last step from `ui_tick`; `ui_keeps_time()` keeps the main loop ticking every 33 ms while it
+(or a crossfade) runs.
 
 The manual (`docs/Jaffedrone-Manual.pdf`, made by `tools/mkmanual.py` from the test's screenshots, on a
 drawn Brick) ships in both packages. When a function, control or screen is added or changed, add or update its

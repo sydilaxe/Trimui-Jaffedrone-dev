@@ -670,6 +670,24 @@ def build(out):
                          "Wi-Fi sync. Every PAN and stereo spread plays from the centre; the settings are kept "
                          "for STEREO, and binaural becomes OMBAK.", P)), PageBreak()]
 
+    # -------------------------------------------------- the preset chain
+    s += [Paragraph("The preset chain", H1),
+          Paragraph("The presets can play one after another, as a set list: each for its own number of bars, "
+                    "then the next, and round again.", P),
+          side(Brick("song_chain", {"DPAD": 1, "L2": 2, "X": 2, "Y": 2, "A": 3}),
+               table([(num(1), "d-pad", "choose a preset slot"),
+                      (num(2), B("L2") + " + " + B("X") + " / " + B("Y"), "its bars in the chain: OUT, 1, 2, 4, 8, "
+                                                                        "16 or 32 (shown at its top right)"),
+                      (num(3), B("L2") + " + " + B("A"), "start the chain from this preset; again to stop it")],
+                     widths=(9 * mm, 24 * mm, None))),
+          Paragraph("While the drone plays, the next preset in the chain comes in the last step of the bar, once "
+                    "that step has played, so its rings start on the downbeat. The preset playing is underlined "
+                    "and the top of SONG counts its bars. Loading a preset this way is the same as " + B("A") +
+                    ": your Wi-Fi, output and MIDI clock settings stay. The bars belong to the Brick (kept in "
+                    "<b>chain.cfg</b>, which an update leaves alone); the chain itself starts only when you start "
+                    "it.", P),
+          PageBreak()]
+
     # -------------------------------------------------- quiet view
     s += [Paragraph("The quiet view", H1),
           side(Brick("quiet", {"START": 1, "R2": 1}),
@@ -908,6 +926,7 @@ def build(out):
                       (B("START") + " + " + B("◀") + " / " + B("▶"), "undo / redo"),
                       (B("START") + " + " + B("▲") + " / " + B("▼"), "copy / paste a string"),
                       (B("START") + " + " + B("L2") + " / " + B("R2"), "off PLAY: store snapshot A / B"),
+                      ("SONG " + B("L2") + " + " + B("A"), "the preset chain from a slot / stop"),
                       (B("SELECT"), "next chord"),
                       (B("L2"), "pluck (wind: tongue); LATCH: on / let go"),
                       (B("START") + " + " + B("L2"), "drop the dulcimer mallet (wind: flutter tongue)"),

@@ -107,6 +107,9 @@ int rhy_y(int r);
 extern char preset_dir[400];
 extern SlotInfo slot_info[NPRESET];
 extern int slots_read;
+extern int chain_bars[NPRESET], chain_on, chain_cur; /* the preset chain (ui.c) */
+int chain_bar_count(int k);
+int chain_bar_now(void);
 void read_slots(void);
 void layout(int pg);
 int *cell_ref(const Cell *c, const ParamDef **d);

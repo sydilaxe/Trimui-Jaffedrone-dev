@@ -610,6 +610,18 @@ static void draw_song(void)
         read_slots();
     layout(page);
     gfx_text(8, BODY_Y, "PRESETS", C_DIM, FONT_SMALL);
+    {
+        int any = 0;
+        for (int k = 0; k < NPRESET; k++)
+            any |= chain_bars[k] != 0;
+        char ch[64];
+        if (chain_on)
+            snprintf(ch, sizeof ch, "CHAIN: PRESET %d, BAR %d/%d   L2+A: STOP", chain_cur + 1, chain_bar_now(),
+                     chain_bar_count(chain_cur));
+        else
+            snprintf(ch, sizeof ch, "%s", any ? "CHAIN: L2+A ON A PRESET STARTS IT" : "L2+X: A PRESET'S BARS IN A CHAIN");
+        gfx_text(SCREEN_W - 8 - gfx_text_w(ch, FONT_SMALL), BODY_Y, ch, chain_on ? C_SEA : C_DIM, FONT_SMALL);
+    }
     for (int i = 0; i < ncell; i++) {
         const Cell *c = &cells[i];
         if (c->kind != CK_SLOT)
@@ -622,8 +634,15 @@ static void draw_song(void)
         char t[32];
         snprintf(t, sizeof t, "%d", k + 1);
         gfx_text(c->x + 8, c->y + 2, t, used ? C_SAND : C_DIM, FONT_SMALL);
+        int inch = chain_bars[k] != 0, playing = chain_on && chain_cur == k;
+        if (inch) { /* in the chain: its bars at the top right, the one playing in sea */
+            snprintf(t, sizeof t, "x%d", chain_bar_count(k));
+            gfx_text(c->x + c->w - 8 - gfx_text_w(t, FONT_SMALL), c->y + 2, t, playing ? C_SEA : C_SAND, FONT_SMALL);
+            if (playing)
+                gfx_fill(c->x + 3, c->y + c->h - 4, c->w - 14, 3, C_SEA);
+        }
         if (used) {
-            snprintf(t, sizeof t, "%.10s", engine_scale_name(slot_info[k].scale));
+            snprintf(t, sizeof t, inch ? "%.6s" : "%.10s", engine_scale_name(slot_info[k].scale));
             gfx_text(c->x + 30, c->y + 2, t, C_TEXT, FONT_SMALL);
             int w = slot_info[k].winds, pc = slot_info[k].percs, st_ = NS - w - pc; /* how the five voices are split */
             if (w == NS || pc == NS || st_ == NS)
