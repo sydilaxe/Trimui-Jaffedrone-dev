@@ -336,5 +336,9 @@ void engine_set_bpm(float bpm);
 void song_default(void);
 int song_peek(const char *path, Song *out); /* read a song without playing it */
 void engine_prog_mode(int mode);           /* RECORD starts afresh from the chord now */
-int song_save(const char *path);
+int song_save(const char *path); /* JDS2 (engine_song.c), on the card before it replaces the old */
+/* a song to and from bytes: song_to_mem returns the length (0: cap too small); song_from_mem reads JDS2
+ * or any older raw song, brought up to now with every value in range (0: neither) */
+size_t song_to_mem(const Song *g, void *buf, size_t cap);
+int song_from_mem(const void *data, size_t n, Song *out);
 int song_load(const char *path);
