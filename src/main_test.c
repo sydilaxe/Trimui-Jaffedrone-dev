@@ -427,6 +427,45 @@ int main(int argc, char **argv)
         ui_set_stick_param(SP_BRIGHT);
         ui_set_sticks(0);
     }
+    /* undo: three quick X on string 2's FOLD are one step, STIFF another; a chord change meanwhile stays;
+     * START + LEFT undoes, START + RIGHT redoes, a new change ends the redo */
+    {
+        song_default();
+        while (ui_page() != PAGE_SOUND)
+            next_page();
+        press(BTN_RIGHT);
+        for (int i = 0; i < 6; i++)
+            press(BTN_DOWN); /* string 2's FOLD */
+        ui_tick(1000);
+        int f0 = song.sp[1][SP_FOLD], b0 = song.sp[1][SP_STIFF];
+        for (int i = 0; i < 3; i++)
+            press(BTN_X), ui_tick(100);
+        ui_tick(1000);
+        press(BTN_DOWN), press(BTN_X), ui_tick(1000); /* the next row, STIFF */
+        int f3 = song.sp[1][SP_FOLD], b1 = song.sp[1][SP_STIFF];
+        song.sp[0][SP_NOTE] = 3; /* a chord change, not a press */
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int buzz_back = song.sp[1][SP_STIFF] == b0 && song.sp[1][SP_FOLD] == f3;
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int fold_back = song.sp[1][SP_FOLD] == f0 && song.sp[0][SP_NOTE] == 3;
+        ui_button(BTN_START, 1), press(BTN_RIGHT), ui_button(BTN_START, 0);
+        int redo = song.sp[1][SP_FOLD] == f3 && song.sp[1][SP_STIFF] == b0;
+        ui_tick(1000);
+        press(BTN_X); /* string 2's STIFF again: what was undone can't come back */
+        int b2 = song.sp[1][SP_STIFF];
+        ui_button(BTN_START, 1), press(BTN_RIGHT), ui_button(BTN_START, 0);
+        int redo_gone = song.sp[1][SP_STIFF] == b2 && song.sp[1][SP_FOLD] == f3;
+        int playing = live.playing;
+        for (int i = 0; i < 7; i++)
+            press(BTN_UP);
+        press(BTN_LEFT);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        song_default();
+        printf("undo: FOLD %d -> %d in one step, STIFF %d -> %d; undo STIFF %d, undo FOLD (the chord kept) %d, redo %d, a new "
+               "change ends the redo %d, START still %s: %d\n", f0, f3, b0, b1, buzz_back, fold_back, redo, redo_gone,
+               playing ? "playing" : "stopped", f3 == f0 + 3 && b1 == b0 + 1 && buzz_back && fold_back && redo && redo_gone);
+    }
     /* controls on PLAY, as on HI5 and RadioScan: A on/off, B / X fewer / more
      * pulses, L2 + X rotate, Y new pattern; R1 pages without stopping the
      * drone; a plain START tap stops it; L2 plucks */

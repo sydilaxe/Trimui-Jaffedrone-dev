@@ -288,7 +288,17 @@ void ui_midi_load(void)
 
 /* ------------------------------------------------------------- MIDI CC */
 
+static int midi_cc_apply(int ch, int cc, int v);
+/* a knob turned is a step to undo, as a press is (one step while it keeps turning) */
 int ui_midi_cc(int ch, int cc, int v)
+{
+    undo_before();
+    int r = midi_cc_apply(ch, cc, v);
+    undo_after(1000 + cc);
+    return r;
+}
+
+static int midi_cc_apply(int ch, int cc, int v)
 {
     ccm_ready();
     if (learn_on) {

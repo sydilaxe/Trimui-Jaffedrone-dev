@@ -2,6 +2,8 @@
  * rooflines, chamfered angular masses, cedar and sandstone against slate,
  * one copper edge catching the light. */
 #include "ui_int.h"
+
+#include <stddef.h>
 #include "logo_data.h"
 
 
@@ -270,6 +272,135 @@ int ui_stick_map(void)
         say("RIGHT STICK <>: %s", sparam_name(c->a, c->b));
     }
     return 1;
+}
+
+/* ------------------------------------------------------------- undo
+ * Each press that changes the song is kept as what it changed: the song's words before and after (the
+ * song is ints, the chord names aside, and a diff of them is exact). Undo puts back only those, so a chord
+ * change or EVOLVE that came meanwhile stays; quick repeats on the same control are one step. Main thread,
+ * under ui_lock (as the press is); a copy and a compare of the song, a few microseconds a press. */
+#define NUNDO 64
+#define SONG_WORDS ((int)(sizeof(Song) / sizeof(int32_t)))
+typedef struct {
+    int key, ms, n;
+    uint16_t *idx;
+    int32_t *was, *now;
+} Edit;
+static Edit undo_st[NUNDO], redo_st[NUNDO];
+static int nundo, nredo;
+static Song undo_pre;
+static int undo_quiet; /* an undo or redo itself: not recorded */
+
+static void edit_free(Edit *e)
+{
+    free(e->idx), free(e->was), free(e->now);
+    memset(e, 0, sizeof *e);
+}
+
+void undo_before(void) { undo_pre = song; }
+
+/* what the press (key) changed since undo_before, as a step, or merged into the last one */
+void undo_after(int key)
+{
+    if (undo_quiet) {
+        undo_quiet = 0;
+        return;
+    }
+    const int32_t *a = (const int32_t *)&undo_pre, *b = (const int32_t *)&song;
+    int n = 0;
+    for (int i = 0; i < SONG_WORDS; i++)
+        n += a[i] != b[i];
+    if (!n)
+        return;
+    Edit *top = nundo ? &undo_st[nundo - 1] : NULL;
+    if (top && top->key == key && now_ms - top->ms < 800) { /* the same control again, at once: one step */
+        int m = top->n;
+        for (int i = 0; i < SONG_WORDS; i++) {
+            if (a[i] == b[i])
+                continue;
+            int k = 0;
+            while (k < m && top->idx[k] != i)
+                k++;
+            if (k < m)
+                top->now[k] = b[i];
+            else {
+                top->idx = realloc(top->idx, sizeof *top->idx * (m + 1));
+                top->was = realloc(top->was, sizeof *top->was * (m + 1));
+                top->now = realloc(top->now, sizeof *top->now * (m + 1));
+                top->idx[m] = (uint16_t)i, top->was[m] = a[i], top->now[m] = b[i];
+                m++;
+            }
+        }
+        top->n = m, top->ms = now_ms;
+    }
+    else {
+        if (nundo == NUNDO) { /* the oldest goes */
+            edit_free(&undo_st[0]);
+            memmove(undo_st, undo_st + 1, sizeof undo_st[0] * (NUNDO - 1));
+            memset(&undo_st[NUNDO - 1], 0, sizeof undo_st[0]);
+            nundo--;
+        }
+        Edit *e = &undo_st[nundo++];
+        e->key = key, e->ms = now_ms, e->n = n;
+        e->idx = malloc(sizeof *e->idx * n), e->was = malloc(sizeof *e->was * n), e->now = malloc(sizeof *e->now * n);
+        for (int i = 0, k = 0; i < SONG_WORDS; i++)
+            if (a[i] != b[i])
+                e->idx[k] = (uint16_t)i, e->was[k] = a[i], e->now[k] = b[i], k++;
+    }
+    while (nredo) /* a new change: what was undone can't come back */
+        edit_free(&redo_st[--nredo]);
+}
+
+/* what a step changed, in words for the screen: a setting's name, or how many */
+static void edit_name(const Edit *e, char *b, int n)
+{
+    const int on0 = (int)(offsetof(Song, on) / 4), sp0 = (int)(offsetof(Song, sp) / 4), gp0 = (int)(offsetof(Song, gp) / 4),
+              lf0 = (int)(offsetof(Song, lfo) / 4), fx0 = (int)(offsetof(Song, fx) / 4), pr0 = (int)(offsetof(Song, prog_n) / 4);
+    int i = e->idx[0];
+    if (e->n > 3)
+        snprintf(b, n, "%d SETTINGS", e->n);
+    else if (i >= on0 && i < sp0)
+        snprintf(b, n, "STRING %d ON", i - on0 + 1);
+    else if (i >= sp0 && i < gp0)
+        snprintf(b, n, "%d %s", (i - sp0) / NSP + 1, sparam_name((i - sp0) / NSP, (i - sp0) % NSP));
+    else if (i >= gp0 && i < lf0)
+        snprintf(b, n, "%s", gparam_def(i - gp0)->name);
+    else if (i >= lf0 && i < fx0)
+        snprintf(b, n, "LFO %d %s", (i - lf0) / NLP + 1, lparam_def((i - lf0) % NLP)->name);
+    else if (i >= fx0 && i < pr0)
+        snprintf(b, n, "%s", fparam_def(i - fx0)->name);
+    else
+        snprintf(b, n, "CHORD MEMORY");
+}
+
+/* undo (dir -1) or redo (+1) a step */
+static void undo_step(int dir)
+{
+    Edit *from = dir < 0 ? undo_st : redo_st, *to = dir < 0 ? redo_st : undo_st;
+    int *nf = dir < 0 ? &nundo : &nredo, *nt = dir < 0 ? &nredo : &nundo;
+    if (!*nf) {
+        say("%s", dir < 0 ? "NOTHING TO UNDO" : "NOTHING TO REDO");
+        return;
+    }
+    Edit e = from[--*nf];
+    memset(&from[*nf], 0, sizeof from[0]);
+    int32_t *w = (int32_t *)&song;
+    int bpm = song.gp[GP_BPM], pm = song.gp[GP_PLAYMODE];
+    for (int k = 0; k < e.n; k++)
+        w[e.idx[k]] = dir < 0 ? e.was[k] : e.now[k];
+    if (song.gp[GP_BPM] != bpm)
+        engine_set_bpm((float)song.gp[GP_BPM]);
+    if (song.gp[GP_PLAYMODE] != pm)
+        engine_unlatch_all();
+    char nm[48];
+    edit_name(&e, nm, sizeof nm);
+    say("%s %s", dir < 0 ? "UNDO" : "REDO", nm);
+    e.ms = -100000; /* never merged into */
+    if (*nt == NUNDO)
+        edit_free(&e);
+    else
+        to[(*nt)++] = e;
+    changed = 1;
 }
 
 /* ------------------------------------------------------------- presets
@@ -975,6 +1106,15 @@ static void action(int b, int repeats)
             return;
         }
         break;
+    case BTN_LEFT:
+    case BTN_RIGHT:
+        if (held[BTN_START]) { /* START + LEFT: undo, START + RIGHT: redo */
+            start_used = 1;
+            undo_quiet = 1; /* (undo_after lets it go) */
+            undo_step(b == BTN_LEFT ? -1 : 1);
+            return;
+        }
+        break;
     case BTN_A:
         if (held[BTN_START]) { /* START + A: PLAY MODE RINGS or LATCH */
             start_used = 1;
@@ -1144,7 +1284,9 @@ void ui_button(int b, int down)
             jdlog("press %s%s%s on %s", held[BTN_L2] && b != BTN_L2 ? "L2+" : "", held[BTN_R2] && b != BTN_R2 ? "R2+" : "",
                   btn_names[b], page_names[page]);
         ui_lock();
+        undo_before();
         action(b, 0);
+        undo_after(b | page << 5 | sel_cell[page] << 8 | cur_s << 16 | ring << 20 | held[BTN_L2] << 28 | held[BTN_R2] << 29);
         ui_unlock();
         if (page != pg)
             jdlog("page %s", page_names[page]);
@@ -1195,7 +1337,9 @@ void ui_tick(int ms)
         while (rep_ms[b] >= interval) {
             rep_ms[b] -= interval;
             ui_lock();
+            undo_before();
             action(b, ++rep_n[b]);
+            undo_after(b | page << 5 | sel_cell[page] << 8 | cur_s << 16 | ring << 20 | held[BTN_L2] << 28 | held[BTN_R2] << 29);
             ui_unlock();
         }
     }
