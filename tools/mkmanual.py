@@ -20,7 +20,7 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 # what the manual shows: change any of these and the manual must be rebuilt
-INPUTS = ["src/ui.c", "src/engine.h", "src/midi.h", "src/update.h", "src/logo_data.h", "tools/mkmanual.py", "dist/Jaffedrone/splash.jdi"]
+INPUTS = ["src/ui.c", "src/ui_midi.c", "src/ui_draw.c", "src/ui_help.c", "src/ui_int.h", "src/engine.h", "src/midi.h", "src/update.h", "src/logo_data.h", "tools/mkmanual.py", "dist/Jaffedrone/splash.jdi"]
 
 
 def fingerprint():
@@ -358,6 +358,11 @@ def build(out):
                          "map and settings are kept, and a failed update changes nothing. While it is open, "
                          "Jaffedrone also keeps MustardOS from dimming, muting or sleeping when the buttons go "
                          "quiet, so a drone plays on untouched.", P),
+               Paragraph("The screen and the battery", H2),
+               Paragraph("The battery's level shows in the top right (red at 15%, green while it charges), with a "
+                         "word on screen at 15% and 5%. After five minutes without a press the screen dims and "
+                         "the sound plays on; the first press only brings the screen back. <b>JD_DIM=10</b> in "
+                         "launch.sh waits ten minutes, <b>JD_DIM=0</b> never dims.", P),
                Paragraph("The first buttons", H2),
                table([(num(1), B("START"), "start or stop the drone (it fades in and out): its rings, chord "
                                          "changes and clock. Only START (or a MIDI or Wi-Fi START) starts it; "
@@ -555,7 +560,8 @@ def build(out):
                             "EVOLVE, GLIDE, tempo, Wi-Fi sync and two LFOs.", SMALL),
                   Paragraph("<b>MIX</b>: each voice's LEVEL, PAN, GATE (RELEASE in LATCH), ACCENT (how its pluck ring's "
                             "hits stand out: the bow lifts, the hit is louder) and AURA, the master, "
-                            "undertones (SUB), then AURA, delay, reverb and binaural.", SMALL)]],
+                            "undertones (SUB), then AURA, delay, reverb and binaural, and MORPH and FADE "
+                            "for the sound snapshots.", SMALL)]],
                 colWidths=(250, 250))]
     s += [PageBreak()]
 
@@ -572,6 +578,28 @@ def build(out):
                     "listeners (and from one listener to the next), so it can never feed back. With every "
                     "voice on SEND, AURA does nothing: at least one must listen. Delay, reverb and binaural "
                     "come after, on everything.", P),
+          PageBreak()]
+
+    # -------------------------------------------------- sound snapshots
+    s += [Paragraph("Sound snapshots: A, B and MORPH", H1),
+          Paragraph("A song keeps two snapshots of its sound, A and B: each voice's sound and mix (its voice, "
+                    "tone, level, pan, gate, accent, AURA) and every effect, but not its notes or rings, so "
+                    "the chords and rhythms go on as they are.", P),
+          side(Brick("mix", {"START": 1, "L2": 1, "R2": 2, "A": 3}),
+               table([(num(1), B("START") + " + " + B("L2"), "store the sound now as A (on any page but PLAY)"),
+                      (num(2), B("START") + " + " + B("R2"), "store it as B"),
+                      (num(3), B("A") + " on MORPH", "crossfade to the other snapshot over FADE"),
+                      ("", B("Y") + " / " + B("X") + " on MORPH", "move between them by hand")],
+                     widths=(9 * mm, 30 * mm, None))),
+          table([("MORPH", "where the sound sits: A, B or between (\u2013 until both are stored). A setting "
+                           "with a wide range (a level, a send, the tone) moves smoothly; a choice (a voice, a "
+                           "body type, the delay time) changes halfway. A MIDI CC can be learnt on it"),
+                 ("FADE", "how long " + B("A") + " on MORPH takes: NOW, 1 BEAT, 1 BAR (the default), 2, 4, 8 or "
+                          "16 BARS, at the tempo playing")], widths=(24 * mm, None)),
+          Paragraph("Store A, change the sound, store B, then press " + B("A") + " on MORPH: the drone "
+                    "travels from one to the other. While MORPH stands still, an edit by hand stays as it is; "
+                    "once MORPH moves, the snapshots set the sound again. They are saved with the song and its "
+                    "presets.", P),
           PageBreak()]
 
     # -------------------------------------------------- struck voices
@@ -642,6 +670,24 @@ def build(out):
                          "Wi-Fi sync. Every PAN and stereo spread plays from the centre; the settings are kept "
                          "for STEREO, and binaural becomes OMBAK.", P)), PageBreak()]
 
+    # -------------------------------------------------- the preset chain
+    s += [Paragraph("The preset chain", H1),
+          Paragraph("The presets can play one after another, as a set list: each for its own number of bars, "
+                    "then the next, and round again.", P),
+          side(Brick("song_chain", {"DPAD": 1, "L2": 2, "X": 2, "Y": 2, "A": 3}),
+               table([(num(1), "d-pad", "choose a preset slot"),
+                      (num(2), B("L2") + " + " + B("X") + " / " + B("Y"), "its bars in the chain: OUT, 1, 2, 4, 8, "
+                                                                        "16 or 32 (shown at its top right)"),
+                      (num(3), B("L2") + " + " + B("A"), "start the chain from this preset; again to stop it")],
+                     widths=(9 * mm, 24 * mm, None))),
+          Paragraph("While the drone plays, the next preset in the chain comes in the last step of the bar, once "
+                    "that step has played, so its rings start on the downbeat. The preset playing is underlined "
+                    "and the top of SONG counts its bars. Loading a preset this way is the same as " + B("A") +
+                    ": your Wi-Fi, output and MIDI clock settings stay. The bars belong to the Brick (kept in "
+                    "<b>chain.cfg</b>, which an update leaves alone); the chain itself starts only when you start "
+                    "it.", P),
+          PageBreak()]
+
     # -------------------------------------------------- quiet view
     s += [Paragraph("The quiet view", H1),
           side(Brick("quiet", {"START": 1, "R2": 1}),
@@ -691,6 +737,8 @@ def build(out):
                       (num(5), B("START") + " + " + B("B"), "MIDI learn, on any page's selected control; again "
                                                              "to cancel")], widths=(9 * mm, 26 * mm, None))),
           table([("VOICE 1-5", "each voice's own channel (OFF, or 1-16): its keys, and its CCs, come on it"),
+                 ("OUT 1-5", "NOTE OUT, under each voice: OFF (the default), or the channel its ring hits "
+                             "are sent on as notes (below, MIDI out)"),
                  ("KEYS", "the channel of the keys that play the voice selected on PLAY: ANY (every channel "
                           "that is no voice's) or one"),
                  ("VEL", "how much velocity matters: 100 as struck, 0 every key alike"),
@@ -749,6 +797,12 @@ def build(out):
                     "Following a clock with CLOCK IN and CLOCK OUT both on, it passes the clock on to its other "
                     "MIDI ports and the Bricks following it, timed to its own sound as heard and never back to "
                     "the port it comes from, so a chain of gear lines up with what each one plays.", P),
+          Paragraph("NOTE OUT: with a voice's OUT set to a channel (the MIDI page, under its channel), each hit "
+                    "of its rings is sent as a note on that channel, at the string's pitch (to the nearest note) "
+                    "and as hard as the ring hit it (ACCENT and LOOSE included), timed to when it is heard. Each "
+                    "note is let go before the ring's next step, and every note at STOP, so a synth or sampler "
+                    "doubles the rings in time. OUT is off at first; while every OUT is off, nothing is sent and "
+                    "nothing is kept for it.", P),
           Paragraph("MIDI CLOCK (on the MIDI page)", H2),
           table([("CLOCK IN", "ON (the default) follows a clock that comes in; OFF ignores it (notes and CCs "
                               "still come in)"),
@@ -793,6 +847,15 @@ def build(out):
                     "(the sympathetic strings, body, delay and reverb stay in the mix), lined up with the mix. "
                     "The strings stay in the mix too. A string the interface has no output for is left out, "
                     "and the row says so. Off, the mix goes to OUT CH's pair, as before.", P),
+          Paragraph("<b>INPUT</b> (the same pop-up; OFF at first): an instrument or microphone on the interface's "
+                    "input (its pair chosen in the pop-up, the two channels mixed) plays into the effects: it "
+                    "sets the sympathetic strings ringing, and goes into the delay and the reverb (at least a "
+                    "quarter of the way, more with SEND). It is never heard dry, and it never reaches the "
+                    "voices. LEFT / RIGHT set how much, 10% to 100%. The input is opened when Jaffedrone "
+                    "starts with INPUT on, so turned on from OFF it comes in at the next start; while it is "
+                    "OFF no input is opened and the sound goes out by the shortest way. The input reaches the "
+                    "effects about 11 ms behind (a cushion, so the sound made ahead never runs dry), plus the "
+                    "interface's own buffers.", P),
           Paragraph("Settings", H2),
           Paragraph("In <b>launch.sh</b> in the app folder: <b>JD_MIDI_NOTES=CHANNELS</b> gives voices 1-5 "
                     "channels 1-5 until the MIDI page sets them; <b>JD_MIDI_CLOCK=0</b> never sends clock; <b>JD_MIDI_FOLLOW=0</b> never "
@@ -838,6 +901,26 @@ def build(out):
                          "stick to reach 80% of the way before it shows how far it goes (60 at first).", SMALL)),
           PageBreak()]
 
+    # -------------------------------------------------- help, undo, copy and paste
+    s += [Paragraph("Help, undo, copy and paste", H1),
+          Paragraph("Four more " + B("START") + " combinations work on every page. The sound goes on through "
+                    "all of them.", P),
+          side(Brick("help", {"START": 1, "X": 1, "DPAD": 2}),
+               table([(num(1), B("START") + " + " + B("X"), "help: what the selected control does, and what "
+                                                          "the buttons do on this page. Any press closes it "
+                                                          "(and does nothing else)"),
+                      (num(2), B("START") + " + " + B("◀"), "undo the last change (64 are kept)"),
+                      ("", B("START") + " + " + B("▶"), "redo what was undone, until something new is changed"),
+                      ("", B("START") + " + " + B("▲"), "copy the selected string's settings"),
+                      ("", B("START") + " + " + B("▼"), "paste them onto the selected string")],
+                     widths=(9 * mm, 26 * mm, None))),
+          Paragraph("Undo takes back a change made by hand, from MIDI or by learning: quick presses on one "
+                    "setting are one step, so a run of " + B("X") + " comes back at once. A chord change by "
+                    "the song is not a step and stays.", P),
+          Paragraph("What is copied follows the page: on RHYTHM the string's rings (their steps, pulses, "
+                    "rotation, rate, chance, phase and length), on SOUND its voice and tone, on MIX its level, "
+                    "pan, gate, release, accent and LISTEN, and elsewhere everything but its note and fine tuning. Paste is one step to undo.", P),
+          PageBreak()]
     # -------------------------------------------------- log + quick reference
     s += [Paragraph("Quick reference", H1),
           side(Brick("play", {"START": "S", "SELECT": "s", "MENU": "M", "L1": "1", "R1": "2", "L2": "3",
@@ -848,6 +931,11 @@ def build(out):
                       ("LATCH " + B("B") + " / " + B("Y") + B("X"), "harmonic (held) / bow attack"),
                       (B("START") + " + " + B("SELECT"), "the log: OFF / BASIC / DETAIL"),
                       (B("START") + " + " + B("B"), "MIDI learn the selected control"),
+                      (B("START") + " + " + B("X"), "help on the selected control"),
+                      (B("START") + " + " + B("◀") + " / " + B("▶"), "undo / redo"),
+                      (B("START") + " + " + B("▲") + " / " + B("▼"), "copy / paste a string"),
+                      (B("START") + " + " + B("L2") + " / " + B("R2"), "off PLAY: store snapshot A / B"),
+                      ("SONG " + B("L2") + " + " + B("A"), "the preset chain from a slot / stop"),
                       (B("SELECT"), "next chord"),
                       (B("L2"), "pluck (wind: tongue); LATCH: on / let go"),
                       (B("START") + " + " + B("L2"), "drop the dulcimer mallet (wind: flutter tongue)"),

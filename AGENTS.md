@@ -10,9 +10,12 @@ adds the analog sticks). `make package` zips both as MustardOS application archi
 the Brick Pro's screen can stay dark on MustardOS, and the list glyph). `make test` renders screenshots and
 audio on the host into `build/test`. Without zig on the path, `pip install ziglang==0.14.1`.
 
-The platform layer is `src/main_trimui.c` (SDL2: video scaled 1.6x from the 640x480 pages, the buttons of
+The engine is `src/engine.c` (the voices, rings and effects), `src/engine_params.c` (the scales and the
+settings' names, ranges and defaults), `src/engine_harmony.c` (the chords) and `src/engine_song.c` (the song file),
+sharing `src/engine_int.h`; the UI is `src/ui.c` (buttons, cells, presets), `src/ui_midi.c` (the MIDI page and CC
+map) and `src/ui_draw.c` (the pages drawn), sharing `src/ui_int.h`. The platform layer is `src/main_trimui.c` (SDL2: video scaled 1.6x from the 640x480 pages, the buttons of
 MustardOS's "muOS-Keys" controller (the Brick's or the Brick Pro's numbering, found at run time as in Columbia Street and HI5), USB
-audio, the sticks), `src/ahead.c` (render ahead; on the TrimUI the voices and the
+audio, the sticks), `src/power.c` (the screen's dim after `JD_DIM` minutes, the battery's level), `src/ahead.c` (render ahead; on the TrimUI the voices and the
 effects on two pinned threads) and `src/midi.c` (the keys, their expression, the CCs and the MIDI page's clock
 settings). Audio, MIDI I/O, the clock, the Brick link (a follower's bottom port as a USB gadget, driven by the
 leader through usbfs), the audio clock, Wi-Fi sync and the performance log are `lib/brickio`, a copy of
@@ -29,10 +32,20 @@ sample for sample (the harness checks "render split ... same sound 1"), and the 
 (`engine_effects_lanes`) never change the mix ("multichannel lanes: the mix the same with them 1"). Nothing in the effects stage may
 feed back into the voices.
 
-`GP_MIDI` and `GP_MIDISTART` (the MIDI clock's way and START / STOP in, the MIDI page's CLOCK IN, CLOCK OUT and START IN switches) are the TrimUI's: they made the
-song JDR18; the triplet, dotted and quintuple ring rates and `SP_ACCENT` made it JDR19, which loads every
-older song (with ACCENT 0, so it sounds as it did). The Miyoo version has neither yet, so its loader rejects a
-song saved here. Like WIFI SYNC and the output, they belong to the Brick: loading a preset keeps them.
+A song is saved as JDS2 (`src/engine_song.c`): "JDS2" and chunks (an id, a length, the values); a reader
+starts from the defaults, takes what it knows and skips the rest. A new setting goes at the end of its enum
+(never between) and needs no new format; if its default would change how an older song sounds, set it from the
+count its chunk carries in `from_jds2`. The raw songs before (JDR3 .. JDR20) still load: never drop one.
+`GP_MIDI` and `GP_MIDISTART` (the MIDI clock's way and START / STOP in, the MIDI page's CLOCK IN, CLOCK OUT and START IN switches) are the TrimUI's,
+as are the triplet, dotted and quintuple ring rates, `SP_ACCENT` and the rings' motion (JDR20). The Miyoo
+version has none of them and no JDS2 reader yet, so its loader rejects a song saved here. Like WIFI SYNC and the output, they belong to the Brick: loading a preset keeps them. The sound snapshots (`snap_*` in
+`Song`, the JDS2 chunk SNAP, GP_MORPH and GP_FADE) are the song's: MORPH is applied in `ui.c` on the main thread,
+only while it moves, as ordinary edits; the engine knows nothing of it. The raw JDR20 song is `SongV20`, frozen:
+`Song` may grow. The preset chain (`ui.c`, its bars in `chain.cfg` beside the presets) loads the next
+preset in the bar's last step from `ui_tick`; `ui_keeps_time()` keeps the main loop ticking every 33 ms while it
+(or a crossfade) runs. INPUT (`engine_input`, the audio pop-up's row in `main_trimui.c`) feeds the effects stage
+only (the sympathetic strings, delay and reverb, never the voices or the dry mix); the audio thread only copies
+into its ring, and at gain 0 the sound is the same sample for sample (the harness's "input" line).
 
 The manual (`docs/Jaffedrone-Manual.pdf`, made by `tools/mkmanual.py` from the test's screenshots, on a
 drawn Brick) ships in both packages. When a function, control or screen is added or changed, add or update its
@@ -47,6 +60,12 @@ user's files (`*.sav*`, `*.jds`, `*.cfg`, the logs): keep `keep_users` in `updat
 one. `make update-test` (CI runs it) checks it end to end. `mux_launch.sh` holds MustardOS's idle off while
 the app is open (its Idle Mute would stop the sound two minutes after the last press); the block is the
 same in Columbia Street, HI5, RadioScan and Conduit: keep the copies the same.
+
+Screens are drawn in software on the main thread's cores (`src/gfx.c`), 30 frames a second while anything
+moves: keep a frame cheap. `make uibench` (and `build/brick/jd_uibench` on the device) times each page; check it
+when a page or a drawing primitive changes, and keep the harness's screenshots the same byte for byte when only
+the speed should change. Only the rows that changed are sent to the screen and a picture the same as the last
+isn't sent at all, so a page that stands still costs little: don't animate what doesn't need it.
 
 The log (`src/log.c`, `jaffedrone_log.txt`) and `dist/Jaffedrone/sysinfo.sh` (`sysinfo.txt`) are for
 troubleshooting and tuning on the Brick and Brick Pro. `sysinfo.sh` is shared with HI5 and RadioScan; keep the

@@ -22,7 +22,7 @@
 #define NKEY 8
 #define NV (NS + NKEY)
 #define NSP 37 /* params per string */
-#define NGP 34 /* global params */
+#define NGP 36 /* global params */
 #define NPROG 16 /* chords in the progression memory */
 #define NPRESET 10
 #define NLFO 2
@@ -76,7 +76,10 @@ enum { RING_PLUCK, RING_BOW, NRING };
 enum { GP_MODE, GP_SCALE, GP_ROOT, GP_CHANGES, GP_BPM, GP_DRIFT, GP_GLIDE, GP_CUTOFF, GP_MASTER, GP_SYNC,
        GP_MOTION, GP_HOME, GP_COLOR, GP_EVOLVE, GP_CHANCE, GP_RELATE, GP_ENGINE, GP_EXCITE, GP_MATERIAL,
        GP_SUB, GP_SUBDIV, GP_SUBRES, GP_ATTACK, GP_RELEASE, GP_KEYLOCK, GP_MODALITY, GP_PROG, GP_PLAYMODE,
-       GP_OUTPUT, GP_CLKSIDE, GP_PPQN, GP_PULSE, GP_MIDI, GP_MIDISTART };
+       GP_OUTPUT, GP_CLKSIDE, GP_PPQN, GP_PULSE, GP_MIDI, GP_MIDISTART, GP_MORPH, GP_FADE };
+/* GP_MORPH: where the sound sits between the song's snapshots A (0) and B (100); GP_FADE: how long
+ * a crossfade from one to the other takes (NOW, 1 BEAT, 1 .. 16 BARS). The UI moves the settings. */
+#define NFADE 7
 /* GP_ATTACK / GP_RELEASE: how the drone fades in and out with START.
  * GP_KEYLOCK: for playing with others: the root, scale and mode stay put and
  * chords are tuned exactly. GP_MODALITY: the mode chords are drawn from in
@@ -165,7 +168,13 @@ typedef struct {
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
     char prog_name[NPROG][24];
+    /* the sound snapshots A and B (MIX: START + L2 / R2): each string's sound and mix (not its
+     * note or rings) and the effects; GP_MORPH moves between them */
+    int snap_has[2];
+    int snap_sp[2][NS][NSP];
+    int snap_fx[2][NFX];
 } Song;
+int snap_param(int p); /* 1 if string setting p is in a snapshot */
 
 /* shared with the UI; the audio thread publishes meters and the beat */
 typedef struct {
@@ -313,6 +322,24 @@ void engine_scrub(int s, int ring, int steps);
  * pulse COMP leaves out, -1 no step of that ring starts there */
 int engine_lane_hit(int s, int ring, int64_t k);
 int euclid_hit(int steps, int pulses, int rot, int step);
+/* NOTE OUT: each pluck ring hit, for MIDI (midi.c sends it when it is heard). The voices' thread puts it in a
+ * queue of its own, without a lock and only while engine_hits_on is set, and takes nothing else for it (no
+ * random numbers), so the sound is the same with it on. One reader: engine_take_hit, 0 when there's none. */
+typedef struct {
+    int s;          /* the string */
+    float note;     /* its pitch then, as a MIDI note with cents */
+    int vel;        /* 1 .. 127, as hard as the hit (its ACCENT and LOOSE) */
+    double pos;     /* where it falls, in 16th steps of engine_position (its SWING and LOOSE included) */
+    float len;      /* how long the note lasts, in 16ths (most of a step) */
+} EngineHit;
+extern volatile int engine_hits_on;
+/* audio in through the effects (the TrimUI's INPUT): each block, the effects stage asks engine_input for
+ * that many frames of mono input (it returns how many it had; the rest is silence) and feeds them, times
+ * engine_input_gain, to the sympathetic strings, the delay and the reverb: never to the voices, never dry.
+ * With engine_input NULL or the gain 0 nothing is asked and the sound is as without it, sample for sample */
+extern int (*engine_input)(float *mono, int frames);
+extern volatile float engine_input_gain;
+int engine_take_hit(EngineHit *h);
 int engine_nscales(void);
 const char *engine_scale_name(int sc);
 const char *engine_chord_name(void); /* the current chord, in the scale's own names */
@@ -336,5 +363,9 @@ void engine_set_bpm(float bpm);
 void song_default(void);
 int song_peek(const char *path, Song *out); /* read a song without playing it */
 void engine_prog_mode(int mode);           /* RECORD starts afresh from the chord now */
-int song_save(const char *path);
+int song_save(const char *path); /* JDS2 (engine_song.c), on the card before it replaces the old */
+/* a song to and from bytes: song_to_mem returns the length (0: cap too small); song_from_mem reads JDS2
+ * or any older raw song, brought up to now with every value in range (0: neither) */
+size_t song_to_mem(const Song *g, void *buf, size_t cap);
+int song_from_mem(const void *data, size_t n, Song *out);
 int song_load(const char *path);

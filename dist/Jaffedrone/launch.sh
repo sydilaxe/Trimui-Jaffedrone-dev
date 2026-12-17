@@ -50,6 +50,8 @@ export LD_LIBRARY_PATH="/usr/lib:$LD_LIBRARY_PATH"
 #   JD_LEDS=0          Brick Pro: leave the lights around the sticks alone
 #   JD_LED_BRIGHTNESS=20  Brick Pro: the sticks' lights at 20 of 60 (default: as the system has them,
 #                      or 60 when that is 0, as MustardOS leaves them)
+#   JD_DIM=10          dim the screen after 10 minutes without a press (5 by default; 0: never). The sound goes
+#                      on; the first press brings the screen back and does nothing else
 #   JD_ROTATE=180      turn the picture, for a firmware whose screen is turned
 #   JD_SCREEN_REBUILD=0  don't make the renderer again after the MustardOS screen wake
 #   JD_JOYMAP=A=1,B=0  another firmware's button numbers (also L2, R2, L3, R3)

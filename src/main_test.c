@@ -20,8 +20,10 @@
 #include "gfx.h"
 #include "log.h"
 #include "perflog.h"
+#include "power.h"
 #include "sync.h"
 #include "ui.h"
+#include "ui_int.h" /* the cells, for the tests that pick one */
 #include "update.h"
 
 #define RATE 48000
@@ -68,6 +70,30 @@ static void shot(const char *out, const char *name, uint32_t *fb)
     ui_draw(fb);
     snprintf(path, sizeof path, "%s/%s.ppm", out, name);
     write_ppm(path, fb);
+}
+
+/* a song as the raw JDR20 file it was saved as before JDS2: the Song as it was then (34 globals, no
+ * snapshots) */
+static size_t jdr20(const Song *g, unsigned char *out)
+{
+    size_t gp = offsetof(Song, gp), rest = gp + NGP * sizeof(int), end = offsetof(Song, snap_has);
+    memcpy(out, g, gp + 34 * sizeof(int));
+    memcpy(out + gp + 34 * sizeof(int), (const unsigned char *)g + rest, end - rest);
+    return gp + 34 * sizeof(int) + end - rest;
+}
+
+/* INPUT's test source: a 330 Hz tone (or nothing), counting the frames asked for */
+static int in_tone_on = 1;
+static long in_asked;
+static int in_tone(float *mono, int frames)
+{
+    static double ph;
+    in_asked += frames;
+    if (!in_tone_on)
+        return 0;
+    for (int i = 0; i < frames; i++, ph += 330.0 / RATE)
+        mono[i] = 0.5f * (float)sin(6.283185307 * ph);
+    return frames;
 }
 
 static void press(int b)
@@ -904,7 +930,7 @@ int main(int argc, char **argv)
         {
             struct {
                 uint32_t magic;
-                int on[NS], sp[NS][28], gp[NGP], lfo[NLFO][NLP], fx[NFX];
+                int on[NS], sp[NS][28], gp[34], lfo[NLFO][NLP], fx[NFX];
                 int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
                 char prog_name[NPROG][24];
             } o18;
@@ -1045,7 +1071,7 @@ int main(int argc, char **argv)
         snprintf(p19, sizeof p19, "%s/v19.jds", out);
         struct {
             uint32_t magic;
-            int on[NS], sp[NS][29], gp[NGP], lfo[NLFO][NLP], fx[NFX];
+            int on[NS], sp[NS][29], gp[34], lfo[NLFO][NLP], fx[NFX];
             int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
             char prog_name[NPROG][24];
         } o19;
@@ -2346,6 +2372,104 @@ int main(int argc, char **argv)
         printf("save compat v0.12: load=%d bpm=%d playmode=%d air=%d output=%d\n", ok, song.gp[GP_BPM],
                song.gp[GP_PLAYMODE], song.fx[FX_AIR], song.gp[GP_OUTPUT]);
     }
+    /* the battery's saving: the screen dims after the time without a press, the press that wakes it goes
+     * no further, frames slow when the picture stands still; the battery read from a power_supply folder */
+    {
+        power_init(5 * 60 * 1000);
+        int ok = power_press(1000) == 0 && power_tick(2000) == 0 && power_frame_ms(0) == 33 && power_frame_ms(20) == 100;
+        int dims = power_tick(1000 + 5 * 60 * 1000) == 1 && power_dimmed() && power_frame_ms(0) == 500;
+        int woke = power_press(400000) == 1 && power_tick(400001) == -1 && !power_dimmed() && power_press(400100) == 0;
+        power_init(0);
+        int never = power_tick(100000000) == 0;
+        char root[600], d[700], f[800];
+        snprintf(root, sizeof root, "%s/power_supply", test_dir);
+        mkdir(root, 0755);
+        const char *files[][3] = {{"ac", "type", "Mains"}, {"axp2202-battery", "type", "Battery"},
+                                  {"axp2202-battery", "capacity", "14"}, {"axp2202-battery", "status", "Discharging"}};
+        for (int i = 0; i < 4; i++) {
+            snprintf(d, sizeof d, "%s/%s", root, files[i][0]);
+            mkdir(d, 0755);
+            snprintf(f, sizeof f, "%s/%s", d, files[i][1]);
+            FILE *o = fopen(f, "w");
+            if (o) {
+                fprintf(o, "%s\n", files[i][2]);
+                fclose(o);
+            }
+        }
+        int chg = -1, pct = power_battery(root, &chg);
+        int none = power_battery("/nonexistent", &chg) == -1;
+        ui_set_battery(pct, 0);
+        ui_set_battery(-1, 0); /* the screens after this as before: no gauge */
+        printf("power: before the time 1, dims after it %d, a press wakes it and goes no further %d, never with 0 %d; "
+               "battery %d%% charging %d (want 14 0), none -1 %d: %d\n", dims, woke, never, pct, chg, none,
+               ok && dims && woke && never && pct == 14 && chg == 0 && none);
+    }
+    /* the song file (JDS2): saved and loaded the same; a newer one (more settings a string, a chunk this
+     * build doesn't know) and an older one (fewer) load, the rest at their defaults; one cut short doesn't;
+     * a raw JDR20 song still loads */
+    {
+        char pj[600];
+        snprintf(pj, sizeof pj, "%s/jds2.jds", test_dir);
+        song_default();
+        song.on[3] = 0, song.sp[1][SP_NOTE] = -7, song.sp[4][SP_BLEN] = 5, song.gp[GP_BPM] = 133;
+        song.lfo[1][LP_DEPTH] = 61, song.fx[FX_AIR] = 44;
+        song.prog_n = 2, song.prog_pos = 1, song.prog_note[1][2] = 9, song.prog_fine[0][4] = -13;
+        snprintf(song.prog_name[1], sizeof song.prog_name[1], "Pa'");
+        Song want = song;
+        int saved = song_save(pj);
+        FILE *f = fopen(pj, "rb");
+        char head[4] = {0};
+        if (f) {
+            if (fread(head, 1, 4, f) != 4)
+                head[0] = 0;
+            fclose(f);
+        }
+        song_default();
+        int same = song_load(pj) && !memcmp(&song, &want, sizeof song);
+        /* newer: SP carries NSP + 3 a string, and a chunk "ZZZZ" */
+        static unsigned char b[sizeof(Song) * 3];
+        size_t n = 4;
+        memcpy(b, "JDS2", 4);
+        #define PUT(v) do { uint32_t u_ = (uint32_t)(v); memcpy(b + n, &u_, 4); n += 4; } while (0)
+        memcpy(b + n, "ZZZZ", 4), n += 4; PUT(8); PUT(1); PUT(2);
+        memcpy(b + n, "SP  ", 4), n += 4; PUT((1 + NS * (NSP + 3)) * 4); PUT(NSP + 3);
+        for (int i = 0; i < NS; i++)
+            for (int k = 0; k < NSP + 3; k++)
+                PUT(k < NSP ? want.sp[i][k] : 99);
+        memcpy(b + n, "GP  ", 4), n += 4; PUT(NGP * 4);
+        for (int k = 0; k < NGP; k++)
+            PUT(want.gp[k]);
+        Song t;
+        int newer = song_from_mem(b, n, &t) && !memcmp(t.sp, want.sp, sizeof t.sp) && t.gp[GP_BPM] == 133;
+        /* older: SP carries 29 a string (JDR19's), so the motion settings take their defaults */
+        song_default();
+        Song def = song;
+        n = 4;
+        memcpy(b + n, "SP  ", 4), n += 4; PUT((1 + NS * 29) * 4); PUT(29);
+        for (int i = 0; i < NS; i++)
+            for (int k = 0; k < 29; k++)
+                PUT(want.sp[i][k]);
+        memcpy(b + n, "GP  ", 4), n += 4; PUT(NGP * 4);
+        for (int k = 0; k < NGP; k++)
+            PUT(want.gp[k]);
+        int older = song_from_mem(b, n, &t) && t.sp[1][SP_NOTE] == -7 && t.sp[4][SP_BLEN] == def.sp[4][SP_BLEN] &&
+                    t.sp[4][SP_SWING] == def.sp[4][SP_SWING];
+        int cut = !song_from_mem(b, n - 6, &t);
+        #undef PUT
+        /* a raw JDR20 song, as saved before */
+        f = fopen(pj, "wb");
+        if (f) {
+            static unsigned char r20[sizeof(Song)];
+            fwrite(r20, jdr20(&want, r20), 1, f);
+            fclose(f);
+        }
+        song_default();
+        int raw = song_load(pj) && song.gp[GP_BPM] == 133 && song.sp[4][SP_BLEN] == 5;
+        song_default();
+        printf("song file: saved %d as JDS2 %d, the same back %d; newer %d, older %d, cut short refused %d, raw "
+               "JDR20 %d: %d\n", saved, !memcmp(head, "JDS2", 4), same, newer, older, cut, raw,
+               saved && !memcmp(head, "JDS2", 4) && same && newer && older && cut && raw);
+    }
     /* mono + clock out: the pulses' count, spacing and width on the clock
      * side, nothing but pulses there, and the sound on the other side */
     {
@@ -3036,7 +3160,7 @@ int main(int argc, char **argv)
                 press(BTN_UP);
             for (int i = 0; i < 6; i++)
                 press(BTN_LEFT);
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; /* past the voices' channels in and out, KEYS and PLAY */ i++)
                 press(BTN_DOWN);
             int g[7];
             press(BTN_Y); /* CLOCK IN off */
@@ -3063,7 +3187,7 @@ int main(int argc, char **argv)
             press(BTN_LEFT), press(BTN_DOWN), press(BTN_X); /* CLOCK OUT on */
             ok &= song.gp[GP_MIDI] == MIDI_AUTO && song.gp[GP_MIDISTART] == 0 && midi_cfg.start_out == 1 &&
                   midi_cfg.in_div == CLKDIV_X1 && midi_cfg.out_div == CLKDIV_X1;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
                 press(BTN_UP);
             printf("midi clock switches: CLOCK IN off -> SEND, CLOCK OUT off -> OFF, CLOCK IN on -> FOLLOW, START IN "
                    "off -> IGNORE, START OUT off, OUT DIV x2, IN DIV 1/2, and all back (1: %d)\n", ok);
@@ -3166,11 +3290,10 @@ int main(int argc, char **argv)
         song_default();
         int page = song_load(sp) && song.gp[GP_MIDI] == MIDI_FOLLOW && song.gp[GP_MIDISTART] == 1;
         {
-            FILE *f = fopen(sp, "rb");
+            /* the song as the raw JDR20 file it was saved as before JDS2 */
             static unsigned char buf[sizeof(Song)];
-            size_t got = f ? fread(buf, 1, sizeof buf, f) : 0;
-            if (f)
-                fclose(f);
+            size_t got = jdr20(&song, buf);
+            FILE *f;
             /* JDR17: 28 string params (no ACCENT) and 32 global params */
             static unsigned char old[sizeof(Song)];
             size_t n = offsetof(Song, sp), gp = offsetof(Song, gp);
@@ -3179,8 +3302,8 @@ int main(int argc, char **argv)
                 memcpy(old + n, buf + offsetof(Song, sp) + (size_t)v * NSP * sizeof(int), 28 * sizeof(int));
             memcpy(old + n, buf + gp, 32 * sizeof(int));
             n += 32 * sizeof(int);
-            memcpy(old + n, buf + gp + NGP * sizeof(int), got - gp - NGP * sizeof(int));
-            n += got - gp - NGP * sizeof(int);
+            memcpy(old + n, buf + gp + 34 * sizeof(int), got - gp - 34 * sizeof(int));
+            n += got - gp - 34 * sizeof(int);
             uint32_t magic = 0x4a445211u;
             memcpy(old, &magic, 4);
             f = fopen(sp, "wb");
@@ -3942,6 +4065,341 @@ int main(int argc, char **argv)
         printf("update prompt: shown %d, page and drone kept %d, the bow let go %d, A installs %d, B closes it %d, "
                "buttons back %d\n", shown, kept, let_go, started, closed, buttons_back);
         ui_set_update(NULL, NULL);
+    }
+    /* undo: three quick X on string 2's FOLD are one step, STIFF another; a chord change meanwhile stays;
+     * START + LEFT undoes, START + RIGHT redoes, a new change ends the redo */
+    {
+        song_default();
+        engine_set_playing(1);
+        while (ui_page() != PAGE_SOUND)
+            next_page();
+        for (int i = 0; i < 16; i++)
+            press(BTN_UP); /* the first row */
+        for (int i = 0; i < 6; i++)
+            press(BTN_LEFT); /* string 1 */
+        press(BTN_RIGHT);
+        for (int i = 0; i < 6; i++)
+            press(BTN_DOWN); /* string 2's FOLD */
+        ui_tick(1000);
+        int f0 = song.sp[1][SP_FOLD], b0 = song.sp[1][SP_STIFF];
+        for (int i = 0; i < 3; i++)
+            press(BTN_X), ui_tick(100);
+        ui_tick(1000);
+        press(BTN_DOWN), press(BTN_X), ui_tick(1000); /* the next row, STIFF */
+        int f3 = song.sp[1][SP_FOLD], b1 = song.sp[1][SP_STIFF];
+        song.sp[0][SP_NOTE] = 3; /* a chord change, not a press */
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int buzz_back = song.sp[1][SP_STIFF] == b0 && song.sp[1][SP_FOLD] == f3;
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int fold_back = song.sp[1][SP_FOLD] == f0 && song.sp[0][SP_NOTE] == 3;
+        ui_button(BTN_START, 1), press(BTN_RIGHT), ui_button(BTN_START, 0);
+        int redo = song.sp[1][SP_FOLD] == f3 && song.sp[1][SP_STIFF] == b0;
+        ui_tick(1000);
+        press(BTN_X); /* string 2's STIFF again: what was undone can't come back */
+        int b2 = song.sp[1][SP_STIFF];
+        ui_button(BTN_START, 1), press(BTN_RIGHT), ui_button(BTN_START, 0);
+        int redo_gone = song.sp[1][SP_STIFF] == b2 && song.sp[1][SP_FOLD] == f3;
+        int playing = live.playing;
+        for (int i = 0; i < 7; i++)
+            press(BTN_UP);
+        press(BTN_LEFT);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        song_default();
+        printf("undo: FOLD %d -> %d in one step, STIFF %d -> %d; undo STIFF %d, undo FOLD (the chord kept) %d, redo %d, a new "
+               "change ends the redo %d, START still %s: %d\n", f0, f3, b0, b1, buzz_back, fold_back, redo, redo_gone,
+               playing ? "playing" : "stopped", f3 == f0 + 3 && b1 == b0 + 1 && buzz_back && fold_back && redo && redo_gone);
+    }
+    /* copy and paste: on RHYTHM, string 1's rings onto string 3 (its sound and tuning stay), undone in one step */
+    {
+        song_default();
+        while (ui_page() != PAGE_RHYTHM)
+            next_page();
+        ui_tick(1000);
+        Song was = song;
+        ui_button(BTN_START, 1), press(BTN_UP), ui_button(BTN_START, 0); /* string 1 (the cursor's first column) */
+        press(BTN_RIGHT), press(BTN_RIGHT);
+        ui_button(BTN_START, 1), press(BTN_DOWN), ui_button(BTN_START, 0);
+        int rings = 1, kept = 1;
+        for (int p = 0; p < NSP; p++) {
+            int ringp = (p >= SP_PON && p <= SP_RATE) || p == SP_PCHANCE || p == SP_BCHANCE || (p >= SP_PPHASE && p <= SP_BLEN);
+            if (ringp)
+                rings &= song.sp[2][p] == was.sp[0][p];
+            else
+                kept &= song.sp[2][p] == was.sp[2][p];
+        }
+        int others = !memcmp(song.sp[1], was.sp[1], sizeof song.sp[1]) && !memcmp(song.sp[0], was.sp[0], sizeof song.sp[0]);
+        ui_tick(1000);
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int undone = !memcmp(song.sp[2], was.sp[2], sizeof song.sp[2]);
+        press(BTN_LEFT), press(BTN_LEFT);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        song_default();
+        printf("copy and paste: string 1's rings onto 3 %d, its sound and tuning kept %d, the others untouched %d, "
+               "undone in one step %d: %d\n", rings, kept, others, undone, rings && kept && others && undone);
+    }
+    /* help: START + X on SOUND over string 2's DECAY; any press closes it and does nothing else */
+    {
+        song_default();
+        while (ui_page() != PAGE_SOUND)
+            next_page();
+        press(BTN_RIGHT);
+        for (int i = 0; i < 4; i++)
+            press(BTN_DOWN); /* VOICE, NOTE, HARM, BOW, DECAY */
+        ui_button(BTN_START, 1), press(BTN_X), ui_button(BTN_START, 0);
+        int open = ui_help_open(), page_kept = ui_page() == PAGE_SOUND, playing = live.playing;
+        ui_tick(10);
+        shot(out, "help", fb);
+        int decay = song.sp[1][SP_DECAY];
+        press(BTN_X); /* closes it; the value stays */
+        int closed = !ui_help_open() && song.sp[1][SP_DECAY] == decay && live.playing == playing;
+        for (int i = 0; i < 4; i++)
+            press(BTN_UP);
+        press(BTN_LEFT);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        printf("help: START + X opens it %d over the page %d, a press closes it and does nothing else %d: %d\n", open,
+               page_kept, closed, open && page_kept && closed);
+    }
+    /* sound snapshots (MIX): START + L2 stores A, START + R2 B; MORPH between them moves a level
+     * smoothly and a voice at halfway; A on MORPH crossfades over FADE (1 bar); a hand edit stays while
+     * MORPH stands still; they go into the song file and come back; the notes and rings are not in them */
+    {
+        song_default();
+        engine_set_bpm((float)song.gp[GP_BPM]);
+        while (ui_page() != PAGE_MIX)
+            next_page();
+        ui_tick(1000);
+        ui_button(BTN_START, 1), press(BTN_L2), ui_button(BTN_START, 0);
+        int a_ok = song.snap_has[0] && song.gp[GP_MORPH] == 0;
+        int lv_a = song.sp[0][SP_LEVEL], vo_a = song.sp[1][SP_VOICE], send_a = song.fx[FX_VSEND],
+            note_a = song.sp[2][SP_NOTE];
+        song.sp[0][SP_LEVEL] = 10, song.sp[1][SP_VOICE] = VOICE_PERC(PC_BOWL), song.fx[FX_VSEND] = 90;
+        ui_tick(1000);
+        ui_button(BTN_START, 1), press(BTN_R2), ui_button(BTN_START, 0);
+        int b_ok = song.snap_has[1] && song.gp[GP_MORPH] == 100 && song.sp[0][SP_LEVEL] == 10;
+        song.sp[2][SP_NOTE] = note_a + 2; /* a chord change: not the snapshots' */
+        song.gp[GP_MORPH] = 50; /* by hand (or a CC) */
+        ui_tick(10);
+        int mid = song.sp[0][SP_LEVEL] == (lv_a + 10 + 1) / 2 && song.sp[1][SP_VOICE] == VOICE_PERC(PC_BOWL) &&
+                  song.fx[FX_VSEND] == (send_a + 90 + 1) / 2 && song.sp[2][SP_NOTE] == note_a + 2;
+        song.gp[GP_MORPH] = 49;
+        ui_tick(10);
+        mid &= song.sp[1][SP_VOICE] == vo_a;
+        /* A on MORPH: to A (it sits nearer A) over a bar */
+        song.gp[GP_MORPH] = 100, song.gp[GP_FADE] = 2;
+        ui_tick(10);
+        for (int i = 0; i < 20 && !(cells[sel_cell[PAGE_MIX]].kind == CK_G && cells[sel_cell[PAGE_MIX]].b == GP_MORPH); i++)
+            press(BTN_DOWN);
+        int on_morph = cells[sel_cell[PAGE_MIX]].kind == CK_G && cells[sel_cell[PAGE_MIX]].b == GP_MORPH;
+        press(BTN_A);
+        int bar_ms = (int)(4 * 60000.0 / song.gp[GP_BPM]), half = 0, halfway_lv = 0;
+        for (int t = 0; t < bar_ms + 100; t += 10) {
+            ui_tick(10);
+            if (!half && t >= bar_ms / 2)
+                half = song.gp[GP_MORPH], halfway_lv = song.sp[0][SP_LEVEL];
+        }
+        int fade = on_morph && half > 40 && half < 60 && halfway_lv > 10 && halfway_lv < lv_a && song.gp[GP_MORPH] == 0 &&
+                   song.sp[0][SP_LEVEL] == lv_a && song.fx[FX_VSEND] == send_a && song.sp[1][SP_VOICE] == vo_a;
+        song.sp[0][SP_LEVEL] = 70; /* by hand: it stays while MORPH stands */
+        for (int i = 0; i < 50; i++)
+            ui_tick(10);
+        int kept = song.sp[0][SP_LEVEL] == 70;
+        static unsigned char buf[sizeof(Song) * 2];
+        Song t;
+        size_t n = song_to_mem(&song, buf, sizeof buf);
+        int file = n && song_from_mem(buf, n, &t) && t.snap_has[0] && t.snap_has[1] &&
+                   !memcmp(t.snap_sp, song.snap_sp, sizeof t.snap_sp) && !memcmp(t.snap_fx, song.snap_fx, sizeof t.snap_fx) &&
+                   t.gp[GP_MORPH] == 0 && t.gp[GP_FADE] == 2;
+        song_default();
+        n = song_to_mem(&song, buf, sizeof buf);
+        int none = n && song_from_mem(buf, n, &t) && !t.snap_has[0] && !t.snap_has[1];
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        int ok = a_ok && b_ok && mid && fade && kept && file && none;
+        printf("snapshots: A %d, B %d; MORPH 50 a level halfway, a voice at half, the note not theirs %d; A on MORPH "
+               "(%d) to A in a bar, %d at half %d; a hand edit kept %d; in the song file %d, none when unset %d: %d\n",
+               a_ok, b_ok, mid, on_morph, half, fade, kept, file, none, ok);
+    }
+    /* the preset chain (SONG): L2 + X gives preset 5 two bars and preset 7 one (kept in chain.cfg); L2 + A
+     * on 5 starts it; 7 comes in the last step of bar 2, so it starts on the downbeat, then 5 again after
+     * one bar; L2 + A stops it */
+    {
+        char p5[600], p7[600], pc[600];
+        snprintf(p5, sizeof p5, "%s/preset_05.jds", out);
+        snprintf(p7, sizeof p7, "%s/preset_07.jds", out);
+        snprintf(pc, sizeof pc, "%s/chain.cfg", out);
+        song_default();
+        song.gp[GP_BPM] = 120;
+        song_save(p5);
+        song.gp[GP_BPM] = 100;
+        song_save(p7);
+        song_default();
+        ui_set_dir(out);
+        engine_init(RATE);
+        while (ui_page() != PAGE_SONG)
+            next_page();
+        for (int i = 0; i < 12; i++)
+            press(BTN_UP);
+        for (int i = 0; i < 6; i++)
+            press(BTN_LEFT);
+        for (int i = 0; i < 4; i++)
+            press(BTN_RIGHT); /* preset 5 */
+        int at5 = cells[sel_cell[PAGE_SONG]].kind == CK_SLOT && cells[sel_cell[PAGE_SONG]].a == 4;
+        ui_button(BTN_L2, 1), press(BTN_X), press(BTN_X), ui_button(BTN_L2, 0);
+        press(BTN_DOWN), press(BTN_LEFT), press(BTN_LEFT), press(BTN_LEFT); /* preset 7 */
+        int at7 = cells[sel_cell[PAGE_SONG]].kind == CK_SLOT && cells[sel_cell[PAGE_SONG]].a == 6;
+        ui_button(BTN_L2, 1), press(BTN_X), ui_button(BTN_L2, 0);
+        ui_set_dir(out); /* read back from chain.cfg */
+        int kept = chain_bar_count(4) == 2 && chain_bar_count(6) == 1 && chain_bar_count(0) == 0;
+        press(BTN_UP), press(BTN_RIGHT), press(BTN_RIGHT), press(BTN_RIGHT);
+        engine_set_playing(1);
+        ui_button(BTN_L2, 1), press(BTN_A), ui_button(BTN_L2, 0);
+        int started = chain_on && song.gp[GP_BPM] == 120;
+        double sw[2] = {-1, -1};
+        int nsw = 0, last = song.gp[GP_BPM];
+        for (int i = 0; i < 800 && nsw < 2; i++) { /* 8 s: bars of 2 s at 120, 2.4 s at 100 */
+            engine_render(pcm, RATE / 100);
+            ui_tick(10);
+            if (song.gp[GP_BPM] != last)
+                sw[nsw++] = engine_position(), last = song.gp[GP_BPM];
+            if (i == 250) { /* bar 2 of preset 5, for the manual */
+                ui_draw(fb);
+                shot(out, "song_chain", fb);
+            }
+        }
+        int timed = nsw == 2 && sw[0] >= 31 && sw[0] < 32 && sw[1] >= 47 && sw[1] < 48 && last == 120;
+        ui_button(BTN_L2, 1), press(BTN_A), ui_button(BTN_L2, 0);
+        int stopped = !chain_on;
+        engine_set_playing(0);
+        remove(p5), remove(p7), remove(pc);
+        ui_set_dir(out);
+        song_default();
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        int ok = at5 && at7 && kept && started && timed && stopped;
+        printf("preset chain: bars set on 5 and 7 %d, kept in chain.cfg %d, started on 5 %d, 7 at step %.2f and 5 "
+               "again at %.2f (the last step of bars 2 and 3) %d, stopped %d: %d\n",
+               at5 && at7, kept, started, sw[0], sw[1], timed, stopped, ok);
+    }
+    /* INPUT (engine_input): at gain 0 nothing is asked and the sound is the same, sample for sample; on,
+     * the input changes the sound but not the voices (their meters the same, block for block), and with
+     * the drone stopped it is heard through the effects only, with a tail after it stops */
+    {
+        const int blocks = 200, bn = RATE / 100;
+        int16_t *ref = malloc(sizeof(int16_t) * 2 * bn * blocks);
+        float *met = malloc(sizeof(float) * NS * blocks);
+        int same0 = 1, meters_same = 1, differs = 0;
+        for (int pass = 0; pass < 3; pass++) {
+            song_default();
+            engine_init(RATE);
+            engine_set_playing(1);
+            engine_input = pass ? in_tone : NULL;
+            engine_input_gain = pass == 2 ? 0.8f : 0.f;
+            in_asked = 0, in_tone_on = 1;
+            for (int i = 0; i < blocks; i++) {
+                engine_render(pcm, bn);
+                if (pass == 0) {
+                    memcpy(ref + (size_t)i * 2 * bn, pcm, sizeof(int16_t) * 2 * bn);
+                    for (int k = 0; k < NS; k++)
+                        met[i * NS + k] = live.meter[k];
+                }
+                else {
+                    int same_b = !memcmp(ref + (size_t)i * 2 * bn, pcm, sizeof(int16_t) * 2 * bn);
+                    if (pass == 1)
+                        same0 &= same_b;
+                    else
+                        differs |= !same_b;
+                    for (int k = 0; k < NS; k++)
+                        meters_same &= met[i * NS + k] == live.meter[k];
+                }
+            }
+            if (pass == 1)
+                same0 &= in_asked == 0;
+        }
+        /* stopped: the voices silent, the input through the effects; then the input stops: a tail */
+        song_default();
+        engine_init(RATE);
+        engine_input = in_tone, engine_input_gain = 0.8f, in_tone_on = 1;
+        double e_on = 0, e_tail = 0, e_late = 0;
+        for (int i = 0; i < 300; i++) {
+            if (i == 100)
+                in_tone_on = 0;
+            engine_render(pcm, bn);
+            double e = 0;
+            for (int j = 0; j < 2 * bn; j++)
+                e += (double)pcm[j] * pcm[j];
+            e = sqrt(e / (2 * bn)) / 32768.0;
+            if (i >= 50 && i < 100)
+                e_on += e / 50;
+            else if (i >= 100 && i < 120)
+                e_tail += e / 20;
+            else if (i >= 280)
+                e_late += e / 20;
+        }
+        engine_input = NULL, engine_input_gain = 0.f;
+        song_default();
+        engine_init(RATE);
+        free(ref), free(met);
+        int effects = e_on > 0.01 && e_tail > 0.002 && e_tail < e_on && e_late < e_tail;
+        printf("input: gain 0 the same sound and nothing asked %d; on, the sound changed %d, the voices' meters "
+               "the same %d; drone stopped: heard %.4f, a tail %.4f, then %.5f (1: %d): %d\n",
+               same0, differs, meters_same, e_on, e_tail, e_late, effects, same0 && differs && meters_same && effects);
+    }
+    /* NOTE OUT (midi.c): string 1's ring hits as notes on channel 3, each sent
+     * when it is heard, each let go before it comes again; the rest stay
+     * silent, nothing is left sounding at STOP, and with it off nothing is
+     * queued at all */
+    {
+        song_default();
+        engine_init(RATE);
+        engine_set_playing(1);
+        song.gp[GP_CHANGES] = 0;
+        for (int s = 0; s < NS; s++)
+            midi_cfg.out_ch[s] = s == 0 ? 3 : 0;
+        engine_hits_on = 1;
+        int ons = 0, offs = 0, other = 0, late = 0, overlap = 0, rings = 0, up[128] = {0}, vlo = 127, vhi = 0;
+        float last = 0;
+        uint8_t b[192];
+        int blocks = (int)(16 * 60.0 / song.gp[GP_BPM] * 100); /* 4 bars in 10 ms blocks */
+        for (int i = 0; i < blocks; i++) {
+            engine_render(pcm, RATE / 100);
+            int rang = live.flash[0][0] > last + 0.3f, sent = 0;
+            rings += rang;
+            last = live.flash[0][0];
+            double heard = engine_position();
+            int n = midi_noteout_step(heard, 1, b, sizeof b);
+            for (int j = 0; j + 3 <= n; j += 3) {
+                int st = b[j] & 0xf0, ch = b[j] & 15, nt = b[j + 1] & 127;
+                other |= ch != 2;
+                if (st == 0x90) {
+                    sent++, ons++, overlap |= up[nt] > 0, up[nt]++;
+                    vlo = b[j + 2] < vlo ? b[j + 2] : vlo, vhi = b[j + 2] > vhi ? b[j + 2] : vhi;
+                }
+                else if (st == 0x80)
+                    offs++, up[nt]--;
+            }
+            late += sent != rang; /* sent in the block it was heard in */
+        }
+        EngineHit h;
+        int n = midi_noteout_step(engine_position(), 0, b, sizeof b); /* STOP */
+        for (int j = 0; j + 3 <= n; j += 3)
+            offs += (b[j] & 0xf0) == 0x80;
+        engine_hits_on = 0;
+        for (int s = 0; s < NS; s++)
+            midi_cfg.out_ch[s] = 0;
+        int quiet = 1;
+        for (int i = 0; i < 200; i++)
+            engine_render(pcm, RATE / 100);
+        quiet = !engine_take_hit(&h) && midi_noteout_step(engine_position(), 1, b, sizeof b) == 0;
+        int ok = ons > 0 && abs(ons - rings) <= 1 && !other && !overlap && offs == ons && !late && quiet && vlo >= 1 &&
+                 vhi <= 127;
+        printf("note out: string 1's %d ring hits, %d notes on channel 3, %d let go, others silent %d, "
+               "never doubled %d, each in the block it sounds %d, velocity %d..%d, off: nothing queued %d: %d\n",
+               rings, ons, offs, !other, !overlap, !late, vlo, vhi, quiet, ok);
+        song_default();
+        engine_init(RATE);
     }
     free(pcm);
     return 0;

@@ -521,6 +521,106 @@ static int env_on(const char *name)
     return !(v && *v == '0');
 }
 
+/* ------------------------------------------------------------ NOTE OUT
+ * The engine's ring hits (engine_take_hit), each sent as a note when its sound is heard: the heard position
+ * is the engine's less the output's latency, as the clock's is. A note on waits for its place and is let go
+ * most of a step later; a note sounding again on its channel is let go first; the drone stopping (or jumping
+ * back, as a START does) lets everything go and drops what was waiting. One thread at a time. */
+#define NOUT 64
+typedef struct {
+    double at; /* the heard position it's due at, or lets go at (16ths) */
+    float len;
+    uint8_t ch, note, vel;
+} OutNote;
+static OutNote waiting[NOUT], sounding[NOUT];
+static int nwait, nsound;
+static double out_last = -1e9;
+
+static int out_bytes(uint8_t *out, int max, int n, int status, int d1, int d2)
+{
+    if (n + 3 > max)
+        return n;
+    out[n] = (uint8_t)status, out[n + 1] = (uint8_t)d1, out[n + 2] = (uint8_t)d2;
+    return n + 3;
+}
+
+int midi_noteout_step(double heard, int playing, uint8_t *out, int max)
+{
+    int n = 0;
+    EngineHit h;
+    while (engine_take_hit(&h)) {
+        int ch = h.s >= 0 && h.s < NS ? midi_cfg.out_ch[h.s] : 0, note = (int)lrintf(h.note);
+        if (ch && note >= 0 && note <= 127 && nwait < NOUT)
+            waiting[nwait++] = (OutNote){h.pos, h.len, (uint8_t)(ch - 1), (uint8_t)note, (uint8_t)h.vel};
+    }
+    if (!playing || heard < out_last - 0.5) { /* stopped, or moved back */
+        for (int i = 0; i < nsound; i++)
+            n = out_bytes(out, max, n, 0x80 | sounding[i].ch, sounding[i].note, 0);
+        nsound = nwait = 0;
+    }
+    out_last = heard;
+    for (int i = 0; i < nsound;) /* the notes whose time is up */
+        if (sounding[i].at <= heard) {
+            n = out_bytes(out, max, n, 0x80 | sounding[i].ch, sounding[i].note, 0);
+            sounding[i] = sounding[--nsound];
+        }
+        else
+            i++;
+    int kept = 0;
+    for (int i = 0; i < nwait; i++) { /* the notes due, in the order they came */
+        OutNote o = waiting[i];
+        if (o.at > heard) {
+            waiting[kept++] = o;
+            continue;
+        }
+        for (int j = 0; j < nsound; j++) /* the same note still sounding: let it go first */
+            if (sounding[j].ch == o.ch && sounding[j].note == o.note) {
+                n = out_bytes(out, max, n, 0x80 | o.ch, o.note, 0);
+                sounding[j] = sounding[--nsound];
+                break;
+            }
+        n = out_bytes(out, max, n, 0x90 | o.ch, o.note, o.vel);
+        if (nsound < NOUT)
+            sounding[nsound++] = (OutNote){o.at + o.len, 0, o.ch, o.note, 0};
+    }
+    nwait = kept;
+    return n;
+}
+
+static pthread_t out_thread;
+static volatile int out_running;
+static void *noteout_main(void *ud)
+{
+    (void)ud;
+    struct sched_param sp = {.sched_priority = 38}; /* below the readers and the clock, above the screen */
+    pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+    while (out_running) {
+        int any = 0;
+        for (int s = 0; s < NS; s++)
+            any |= midi_cfg.out_ch[s] != 0;
+        engine_hits_on = any;
+        if (!any)
+            nwait = 0; /* switched off: what waited is not sent */
+        if (!any && !nsound) { /* NOTE OUT off everywhere: nothing taken, a look every 50 ms */
+            usleep(50000);
+            continue;
+        }
+        uint8_t b[192];
+        double heard = position() - latency_s * engine_bpm() / 15.0;
+        int n = midi_noteout_step(heard, live.playing, b, sizeof b);
+        for (int i = 0; i + 3 <= n; i += 3)
+            midi_send(b + i, 3);
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        ts.tv_nsec += 1000000;
+        if (ts.tv_nsec >= 1000000000)
+            ts.tv_sec++, ts.tv_nsec -= 1000000000;
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+    }
+    engine_hits_on = 0;
+    return NULL;
+}
+
 void midi_io_start(void)
 {
     const char *v = getenv("JD_MIDI_NOTES");
@@ -544,6 +644,9 @@ void midi_io_start(void)
     link_follow_priority(40);
     link_on = link_follow_start("JD", mcio_link_bytes, NULL, notice_line);
     mcio_start();
+    out_running = 1;
+    if (pthread_create(&out_thread, NULL, noteout_main, NULL))
+        out_running = 0;
     running = 1;
 }
 
@@ -552,6 +655,14 @@ void midi_io_stop(void)
     if (!running)
         return;
     running = 0;
+    if (out_running) { /* the notes sounding let go */
+        out_running = 0;
+        pthread_join(out_thread, NULL);
+        uint8_t b[192];
+        int n = midi_noteout_step(0, 0, b, sizeof b);
+        for (int i = 0; i + 3 <= n; i += 3)
+            midi_send(b + i, 3);
+    }
     mcio_stop(); /* STOP out if the clock was going (and START OUT is on) */
     if (link_on)
         link_follow_stop(); /* the bottom port given back */
