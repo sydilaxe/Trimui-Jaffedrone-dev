@@ -253,6 +253,7 @@ static const int comp_b[7] = {GP_MOTION, GP_HOME, GP_COLOR, GP_EVOLVE, GP_RELATE
 /* MIX: a strip per string (with AURA: playing or listening), master, then
  * AURA, delay, reverb and binaural */
 
+
 void layout(int pg);
 /* R3 on SOUND: the selected row goes on the right stick's left / right */
 int ui_stick_map(void)
@@ -539,7 +540,13 @@ char preset_dir[400] = ".";
 SlotInfo slot_info[NPRESET];
 int slots_read;
 
-void ui_set_dir(const char *dir) { snprintf(preset_dir, sizeof preset_dir, "%s", dir); slots_read = 0; }
+static void chain_read(void);
+void ui_set_dir(const char *dir)
+{
+    snprintf(preset_dir, sizeof preset_dir, "%s", dir);
+    slots_read = 0;
+    chain_read();
+}
 
 static void preset_path(int i, char *b, int n) { snprintf(b, n, "%s/preset_%02d.jds", preset_dir, i + 1); }
 
@@ -599,6 +606,123 @@ static void preset_clear(int i)
     say("CLEARED PRESET %d", i + 1);
     slots_read = 0;
 }
+
+/* ------------------------------------------------------------ the preset chain
+ * A set list: each preset in it plays for its bars (L2 + X / Y on its slot: OUT, 1 .. 32), then the next
+ * in it, round again. L2 + A on a slot starts the chain there (again: stops it). The next preset is
+ * loaded in the last step of the bar, after that step has played, so its rings start on the downbeat
+ * (late, at once, if the screen's tick misses that step). Its bars are the Brick's, in chain.cfg. */
+#define NCHAINB 7
+static const int chain_bars_v[NCHAINB] = {0, 1, 2, 4, 8, 16, 32};
+int chain_bars[NPRESET]; /* an index into chain_bars_v: 0 out of the chain */
+int chain_on, chain_cur;
+static double chain_next, chain_last; /* the step the next preset comes at; the position last seen */
+
+static void chain_path(char *b, int n) { snprintf(b, n, "%s/chain.cfg", preset_dir); }
+static void chain_read(void)
+{
+    char p[512], ln[256];
+    chain_path(p, sizeof p);
+    memset(chain_bars, 0, sizeof chain_bars);
+    FILE *f = fopen(p, "r");
+    if (!f)
+        return;
+    while (fgets(ln, sizeof ln, f)) {
+        int k, v;
+        if (sscanf(ln, "bars %d %d", &k, &v) == 2 && k >= 1 && k <= NPRESET)
+            chain_bars[k - 1] = clampi(v, 0, NCHAINB - 1);
+    }
+    fclose(f);
+}
+static void chain_write(void)
+{
+    char p[512];
+    chain_path(p, sizeof p);
+    FILE *f = fopen(p, "w");
+    if (!f)
+        return;
+    fprintf(f, "jdchain 1\n");
+    for (int k = 0; k < NPRESET; k++)
+        if (chain_bars[k])
+            fprintf(f, "bars %d %d\n", k + 1, chain_bars[k]);
+    fclose(f);
+}
+int chain_bar_count(int k) { return chain_bars_v[clampi(chain_bars[k], 0, NCHAINB - 1)]; }
+/* the bar of the preset playing in the chain, from 1 */
+int chain_bar_now(void)
+{
+    int n = chain_bar_count(chain_cur), left = (int)ceil((chain_next - engine_position()) / 16.0);
+    return clampi(n - left + 1, 1, n);
+}
+
+/* preset k now, and the next after its bars, counted from the bar it starts in */
+static void chain_go(int k)
+{
+    chain_cur = k;
+    preset_load(k);
+    double pos = engine_position();
+    chain_next = (floor(pos / 16.0) + chain_bar_count(k)) * 16.0;
+    chain_last = pos;
+}
+static void chain_toggle(int k)
+{
+    if (chain_on) {
+        chain_on = 0;
+        say("CHAIN STOPPED");
+        return;
+    }
+    if (!chain_bars[k]) {
+        say("PRESET %d IS NOT IN THE CHAIN: L2+X GIVES IT BARS", k + 1);
+        return;
+    }
+    if (!slot_info[k].used) {
+        say("PRESET %d IS EMPTY", k + 1);
+        return;
+    }
+    chain_on = 1;
+    chain_go(k);
+    say("CHAIN FROM PRESET %d (%d BARS)", k + 1, chain_bar_count(k));
+}
+static void chain_bars_step(int k, int dir)
+{
+    chain_bars[k] = clampi(chain_bars[k] + dir, 0, NCHAINB - 1);
+    chain_write();
+    if (chain_bars[k])
+        say("PRESET %d: %d BAR%s IN THE CHAIN", k + 1, chain_bar_count(k), chain_bar_count(k) > 1 ? "S" : "");
+    else
+        say("PRESET %d OUT OF THE CHAIN", k + 1);
+}
+int ui_keeps_time(void) { return chain_on || morph_goal >= 0; }
+
+static void chain_tick(void)
+{
+    if (!chain_on || !live.playing)
+        return;
+    double pos = engine_position();
+    if (pos < chain_last - 1.0) /* started again, or placed: count from here */
+        chain_next = (floor(pos / 16.0) + chain_bar_count(chain_cur)) * 16.0;
+    chain_last = pos;
+    if (pos < chain_next - 1.0 + 1e-6) /* the bar's last step not yet played */
+        return;
+    int k = chain_cur;
+    for (int i = 1; i <= NPRESET; i++) { /* the next in the chain, round */
+        int j = (chain_cur + i) % NPRESET;
+        if (chain_bars[j] && slot_info[j].used) {
+            k = j;
+            break;
+        }
+    }
+    if (!chain_bars[k] || !slot_info[k].used) { /* nothing left in it */
+        chain_on = 0;
+        say("CHAIN STOPPED: NOTHING IN IT");
+        return;
+    }
+    double at = chain_next;
+    chain_cur = k;
+    preset_load(k);
+    chain_next = at + chain_bar_count(k) * 16.0;
+}
+
 
 
 void layout(int pg)
@@ -1320,6 +1444,15 @@ static void action(int b, int repeats)
     if (page == PAGE_SONG) {
         layout(page);
         const Cell *c = sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
+        if (c && c->kind == CK_SLOT && held[BTN_L2] && (b == BTN_A || b == BTN_X || b == BTN_Y)) {
+            if (!slots_read)
+                read_slots();
+            if (b == BTN_A && !repeats)
+                chain_toggle(c->a);
+            else if (b != BTN_A)
+                chain_bars_step(c->a, b == BTN_X ? 1 : -1);
+            return;
+        }
         if (c && c->kind == CK_SLOT && (b == BTN_A || b == BTN_X || b == BTN_Y)) {
             if (b == BTN_A)
                 preset_load(c->a);
@@ -1481,6 +1614,7 @@ void ui_tick(int ms)
         splash_ms -= ms;
     page_ms[page] += ms;
     snap_tick(ms);
+    chain_tick();
     if (pend_ms >= 0 && (pend_ms += ms) > 700)
         flush_param();
     if (live.chords != last_chords) {

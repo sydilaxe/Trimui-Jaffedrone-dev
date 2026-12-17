@@ -32,6 +32,7 @@ void ui_draw(uint32_t *fb);
 int ui_quit_requested(void);
 int ui_splash_showing(void); /* the start-up screen is up */
 int ui_take_changed(void);
+int ui_keeps_time(void); /* a crossfade or the preset chain runs: tick every frame (33 ms), even on a still screen */
 int ui_selected_string(void);      /* the string hand playing plays (the sticks, too) */
 /* START held on PLAY: the selected ring (the right stick turns it while held, springing back), else -1;
  * moved: the stick did, so START let go doesn't start or stop */

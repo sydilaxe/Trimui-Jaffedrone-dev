@@ -4208,6 +4208,67 @@ int main(int argc, char **argv)
                "(%d) to A in a bar, %d at half %d; a hand edit kept %d; in the song file %d, none when unset %d: %d\n",
                a_ok, b_ok, mid, on_morph, half, fade, kept, file, none, ok);
     }
+    /* the preset chain (SONG): L2 + X gives preset 5 two bars and preset 7 one (kept in chain.cfg); L2 + A
+     * on 5 starts it; 7 comes in the last step of bar 2, so it starts on the downbeat, then 5 again after
+     * one bar; L2 + A stops it */
+    {
+        char p5[600], p7[600], pc[600];
+        snprintf(p5, sizeof p5, "%s/preset_05.jds", out);
+        snprintf(p7, sizeof p7, "%s/preset_07.jds", out);
+        snprintf(pc, sizeof pc, "%s/chain.cfg", out);
+        song_default();
+        song.gp[GP_BPM] = 120;
+        song_save(p5);
+        song.gp[GP_BPM] = 100;
+        song_save(p7);
+        song_default();
+        ui_set_dir(out);
+        engine_init(RATE);
+        while (ui_page() != PAGE_SONG)
+            next_page();
+        for (int i = 0; i < 12; i++)
+            press(BTN_UP);
+        for (int i = 0; i < 6; i++)
+            press(BTN_LEFT);
+        for (int i = 0; i < 4; i++)
+            press(BTN_RIGHT); /* preset 5 */
+        int at5 = cells[sel_cell[PAGE_SONG]].kind == CK_SLOT && cells[sel_cell[PAGE_SONG]].a == 4;
+        ui_button(BTN_L2, 1), press(BTN_X), press(BTN_X), ui_button(BTN_L2, 0);
+        press(BTN_DOWN), press(BTN_LEFT), press(BTN_LEFT), press(BTN_LEFT); /* preset 7 */
+        int at7 = cells[sel_cell[PAGE_SONG]].kind == CK_SLOT && cells[sel_cell[PAGE_SONG]].a == 6;
+        ui_button(BTN_L2, 1), press(BTN_X), ui_button(BTN_L2, 0);
+        ui_set_dir(out); /* read back from chain.cfg */
+        int kept = chain_bar_count(4) == 2 && chain_bar_count(6) == 1 && chain_bar_count(0) == 0;
+        press(BTN_UP), press(BTN_RIGHT), press(BTN_RIGHT), press(BTN_RIGHT);
+        engine_set_playing(1);
+        ui_button(BTN_L2, 1), press(BTN_A), ui_button(BTN_L2, 0);
+        int started = chain_on && song.gp[GP_BPM] == 120;
+        double sw[2] = {-1, -1};
+        int nsw = 0, last = song.gp[GP_BPM];
+        for (int i = 0; i < 800 && nsw < 2; i++) { /* 8 s: bars of 2 s at 120, 2.4 s at 100 */
+            engine_render(pcm, RATE / 100);
+            ui_tick(10);
+            if (song.gp[GP_BPM] != last)
+                sw[nsw++] = engine_position(), last = song.gp[GP_BPM];
+            if (i == 250) { /* bar 2 of preset 5, for the manual */
+                ui_draw(fb);
+                shot(out, "song_chain", fb);
+            }
+        }
+        int timed = nsw == 2 && sw[0] >= 31 && sw[0] < 32 && sw[1] >= 47 && sw[1] < 48 && last == 120;
+        ui_button(BTN_L2, 1), press(BTN_A), ui_button(BTN_L2, 0);
+        int stopped = !chain_on;
+        engine_set_playing(0);
+        remove(p5), remove(p7), remove(pc);
+        ui_set_dir(out);
+        song_default();
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        int ok = at5 && at7 && kept && started && timed && stopped;
+        printf("preset chain: bars set on 5 and 7 %d, kept in chain.cfg %d, started on 5 %d, 7 at step %.2f and 5 "
+               "again at %.2f (the last step of bars 2 and 3) %d, stopped %d: %d\n",
+               at5 && at7, kept, started, sw[0], sw[1], timed, stopped, ok);
+    }
     /* NOTE OUT (midi.c): string 1's ring hits as notes on channel 3, each sent
      * when it is heard, each let go before it comes again; the rest stay
      * silent, nothing is left sounding at STOP, and with it off nothing is

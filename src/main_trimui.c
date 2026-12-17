@@ -1656,6 +1656,8 @@ int main(int argc, char **argv)
         /* 30 frames a second while anything moves (the screen has cores of its own here), fewer when the picture
          * stands still or the screen is dimmed; a press draws at once. 30 through the start-up's screen wake. */
         Uint32 frame = frames < SCREEN_WAKE_FRAME + SCREEN_REBUILD_AFTER + 10 ? 33 : (Uint32)power_frame_ms(same_frames);
+        if (ui_keeps_time() && frame > 33)
+            frame = 33; /* the chain's bar line and a crossfade's steps: the screen may stand still, they don't */
         next_draw = now + (spent + 2 < frame ? frame : spent + 2);
         SDL_Delay(2);
     }
