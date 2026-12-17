@@ -23,13 +23,9 @@ uint32_t gfx_mix(uint32_t a, uint32_t b, float t)
     return blend(a, b, k);
 }
 
-void gfx_clear(uint32_t c)
-{
-    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
-        fb[i] = c;
-}
+void gfx_clear(uint32_t c) { gfx_fill(0, 0, SCREEN_W, SCREEN_H, c); }
 
-static int clip(int *x, int *y, int *w, int *h)
+static inline int clip(int *x, int *y, int *w, int *h)
 {
     if (*x < 0) {
         *w += *x;
@@ -46,15 +42,17 @@ static int clip(int *x, int *y, int *w, int *h)
     return *w > 0 && *h > 0;
 }
 
+/* the first row pixel by pixel, the rest copied from it (memcpy is the fastest store there is, NEON on the
+ * A53); a frame is mostly fills */
 void gfx_fill(int x, int y, int w, int h, uint32_t c)
 {
     if (!clip(&x, &y, &w, &h))
         return;
-    for (int j = y; j < y + h; j++) {
-        uint32_t *row = fb + j * SCREEN_W + x;
-        for (int i = 0; i < w; i++)
-            row[i] = c;
-    }
+    uint32_t *first = fb + y * SCREEN_W + x;
+    for (int i = 0; i < w; i++)
+        first[i] = c;
+    for (int j = 1; j < h; j++)
+        memcpy(first + j * SCREEN_W, first, (size_t)w * 4);
 }
 
 void gfx_fill_a(int x, int y, int w, int h, uint32_t c, int alpha)
@@ -76,7 +74,10 @@ void gfx_rect(int x, int y, int w, int h, int t, uint32_t c)
     gfx_fill(x + w - t, y + t, t, h - 2 * t, c);
 }
 
-/* Anti-aliased disc / ring via per-pixel distance coverage. */
+/* Anti-aliased disc / ring via per-pixel distance coverage. Only the edges need the distance itself: a
+ * pixel clearly inside is the colour (as the blend at full coverage gives it, whatever was under it), one
+ * clearly outside is left, by its squared distance with a margin, so the picture is the same as working
+ * every pixel out. */
 static void shape(float cx, float cy, float r_out, float r_in, uint32_t c)
 {
     int x0 = (int)floorf(cx - r_out - 1), x1 = (int)ceilf(cx + r_out + 1);
@@ -85,10 +86,22 @@ static void shape(float cx, float cy, float r_out, float r_in, uint32_t c)
     if (y0 < 0) y0 = 0;
     if (x1 > SCREEN_W) x1 = SCREEN_W;
     if (y1 > SCREEN_H) y1 = SCREEN_H;
+    const float m = 0.01f; /* the margin: inside it, the distance decides as before */
+    float out_far = r_out + .5f + m, out_full = r_out - .5f - m;
+    float in_full = r_in + .5f + m, in_far = r_in - .5f - m;
+    float far2 = out_far * out_far, full2 = out_full > 0.f ? out_full * out_full : -1.f;
+    float infull2 = r_in > 0.f ? in_full * in_full : -1.f, infar2 = r_in > 0.f && in_far > 0.f ? in_far * in_far : -1.f;
+    uint32_t cf = blend(0, c, 255);
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++) {
-            float dx = x + .5f - cx, dy = y + .5f - cy;
-            float d = sqrtf(dx * dx + dy * dy);
+            float dx = x + .5f - cx, dy = y + .5f - cy, d2 = dx * dx + dy * dy;
+            if (d2 >= far2 || d2 <= infar2)
+                continue; /* outside, or in the ring's hole */
+            if (d2 <= full2 && d2 >= infull2) {
+                fb[y * SCREEN_W + x] = cf; /* covered */
+                continue;
+            }
+            float d = sqrtf(d2);
             float a = r_out + .5f - d;
             if (r_in > 0.f) {
                 float b = d - (r_in - .5f);
@@ -113,15 +126,57 @@ int gfx_text_w(const char *s, int font)
     return (int)strlen(s) * (font == FONT_LARGE ? FONT_LARGE_W : FONT_SMALL_W);
 }
 
+/* each glyph row's inked columns [first, end), worked out once: three quarters of a glyph is empty */
+static uint8_t span_s[95][FONT_SMALL_H][2], span_l[95][FONT_LARGE_H][2];
+static int spans_ready;
+static void spans_init(void)
+{
+    for (int f = 0; f < 2; f++) {
+        int gw = f ? FONT_LARGE_W : FONT_SMALL_W, gh = f ? FONT_LARGE_H : FONT_SMALL_H;
+        for (int ch = 0; ch < 95; ch++)
+            for (int j = 0; j < gh; j++) {
+                const uint8_t *g = (f ? font_large_data[ch] : font_small_data[ch]) + j * gw;
+                int a = 0, b = 0;
+                for (int i = 0; i < gw; i++)
+                    if (g[i]) {
+                        if (b == 0)
+                            a = i;
+                        b = i + 1;
+                    }
+                uint8_t *sp = f ? span_l[ch][j] : span_s[ch][j];
+                sp[0] = (uint8_t)a, sp[1] = (uint8_t)b;
+            }
+    }
+    spans_ready = 1;
+}
+
 int gfx_text(int x, int y, const char *s, uint32_t c, int font)
 {
     int gw = font == FONT_LARGE ? FONT_LARGE_W : FONT_SMALL_W;
     int gh = font == FONT_LARGE ? FONT_LARGE_H : FONT_SMALL_H;
+    if (!spans_ready)
+        spans_init();
+    uint32_t cf = blend(0, c, 255); /* a fully inked pixel, whatever was under it */
     for (; *s; s++, x += gw) {
         int ch = (unsigned char)*s;
         if (ch < 32 || ch > 126)
             ch = '?';
         const uint8_t *g = font == FONT_LARGE ? font_large_data[ch - 32] : font_small_data[ch - 32];
+        if (x >= 0 && x + gw <= SCREEN_W && y >= 0 && y + gh <= SCREEN_H) { /* all on screen: no clipping */
+            for (int j = 0; j < gh; j++) {
+                const uint8_t *sp = font == FONT_LARGE ? span_l[ch - 32][j] : span_s[ch - 32][j];
+                const uint8_t *gr = g + j * gw;
+                uint32_t *row = fb + (y + j) * SCREEN_W + x;
+                for (int i = sp[0]; i < sp[1]; i++) {
+                    int a = gr[i];
+                    if (a == 255)
+                        row[i] = cf;
+                    else if (a)
+                        row[i] = blend(row[i], c, a);
+                }
+            }
+            continue;
+        }
         for (int j = 0; j < gh; j++) {
             int py = y + j;
             if (py < 0 || py >= SCREEN_H)

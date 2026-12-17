@@ -34,6 +34,7 @@
 #include "gfx.h"
 #include "log.h"
 #include "perflog.h"
+#include "power.h"
 #include "usbaudio.h"
 #include "uapanel.h"
 #include "blinkauto.h"
@@ -486,6 +487,7 @@ static SDL_Texture *tex;
 static int screen_reset; /* 1: the texture, 2: the renderer and texture */
 static int draw_fails;
 static uint32_t last_rebuild;
+static int tex_whole = 1; /* the texture is new: its next upload is the whole picture */
 
 static void make_renderer(void)
 {
@@ -513,23 +515,31 @@ static void screen_rebuild(int renderer, const char *why)
         make_renderer();
     }
     make_texture();
+    tex_whole = 1;
     last_rebuild = SDL_GetTicks();
     jdlog("screen: %s made again (%s)%s%s", renderer ? "renderer and picture" : "picture", why,
           tex ? "" : ": failed, ", tex ? "" : SDL_GetError());
 }
 
-static void present(uint32_t *fb, const SDL_Rect *dst, int rot)
+/* the picture's rows y0 .. y1 (what changed since the last one) into the texture, then the whole texture
+ * onto the screen, scaled */
+static void present(uint32_t *fb, const SDL_Rect *dst, int rot, int y0, int y1)
 {
-    /* opaque: the page is drawn with the alpha byte left at 0, and SDL copies
-     * it to the screen as it is. MustardOS's display shows the screen's
-     * alpha, so a picture with alpha 0 is black there (other firmwares ignore it). */
-    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
-        fb[i] |= 0xff000000u;
     if (screen_reset) {
         screen_rebuild(screen_reset == 2, "SDL reset it");
         screen_reset = 0;
     }
-    int bad = !tex || SDL_UpdateTexture(tex, NULL, fb, SCREEN_W * 4) < 0;
+    if (tex_whole)
+        y0 = 0, y1 = SCREEN_H - 1;
+    /* opaque: the page is drawn with the alpha byte left at 0, and SDL copies
+     * it to the screen as it is. MustardOS's display shows the screen's
+     * alpha, so a picture with alpha 0 is black there (other firmwares ignore it). */
+    for (int i = y0 * SCREEN_W; i < (y1 + 1) * SCREEN_W; i++)
+        fb[i] |= 0xff000000u;
+    SDL_Rect rows = {0, y0, SCREEN_W, y1 - y0 + 1};
+    int bad = !tex || SDL_UpdateTexture(tex, &rows, fb + y0 * SCREEN_W, SCREEN_W * 4) < 0;
+    if (!bad)
+        tex_whole = 0;
     if (ren) {
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
@@ -701,11 +711,22 @@ static int map_key(SDL_Keycode k)
  * A tap of MENU is still the page's (quit, or closing the update prompt), now on release. While the pop-up is up
  * the buttons are its own, but START still starts and stops, and a button let go always reaches the page */
 static int pop_held_menu;
+static int draw_now;            /* a press: draw the next frame at once */
+static int woke_by[BTN_COUNT];  /* the press that woke the dimmed screen: it and its release go no further */
 static void pop_ui_button(int b, int down)
 {
     if (b < 0 || b >= BTN_COUNT)
         return;
     Uint32 now = SDL_GetTicks();
+    draw_now = 1;
+    if (down && power_press((int)now)) {
+        woke_by[b] = 1;
+        return;
+    }
+    if (!down && woke_by[b]) {
+        woke_by[b] = 0;
+        return;
+    }
     if (b == BTN_MENU) {
         if (down == pop_held_menu)
             return;
@@ -979,6 +1000,8 @@ static void on_event(const SDL_Event *e)
         if (m >= 0 && m < BTN_COUNT)
             pop_ui_button(m, down);
 #ifdef JD_BRICKPRO
+        else if ((m == JB_L3 || m == JB_R3) && down && power_press((int)SDL_GetTicks()))
+            draw_now = 1; /* only woke the screen */
         else if (m == JB_L3) {
             if (down) {
                 ui_lock();
@@ -1006,6 +1029,8 @@ static void on_event(const SDL_Event *e)
         int pad = event_pad(e->jaxis.which);
         int role = pad >= 0 && e->jaxis.axis < PAD_AXES ? pad_axes[pad][e->jaxis.axis] : AX_NONE;
         if (role != AX_NONE) {
+            if (abs(e->jaxis.value) > 8000) /* held over: the screen stays up (the sound comes either way) */
+                power_press((int)SDL_GetTicks());
             sticks_axis(stick_of(role), e->jaxis.value);
             sticks_apply();
         }
@@ -1074,6 +1099,76 @@ static void screen_wake(void)
     }
     if (p > 0)
         waitpid(p, NULL, 0);
+}
+
+/* ------------------------------------------------------------- the dim
+ * After JD_DIM minutes without a press (5; 0: never) the screen dims to an eighth of MustardOS's
+ * brightness, through its own bright.sh (transient: the setting isn't rewritten), or the backlight's
+ * sysfs file where there's no bright.sh; the sound goes on. The first press brings it back and does
+ * nothing else. Quitting brings it back too. */
+#define BRIGHT_SH "/opt/muos/script/device/bright.sh"
+#define BRIGHT_CFG "/opt/muos/config/settings/general/brightness"
+static int bl_saved = -1;          /* the sysfs backlight's brightness before the dim */
+static char bl_path[300];
+
+static int read_int(const char *path, int def)
+{
+    FILE *f = fopen(path, "r");
+    int v = def;
+    if (f) {
+        if (fscanf(f, "%d", &v) != 1)
+            v = def;
+        fclose(f);
+    }
+    return v;
+}
+
+static void run_bg(const char *cmd) /* as screen_wake: a double fork, nothing to reap, never waited on */
+{
+    pid_t p = fork();
+    if (p == 0) {
+        if (fork() == 0) {
+            execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    if (p > 0)
+        waitpid(p, NULL, 0);
+}
+
+static void backlight(int dim)
+{
+    int b = read_int(BRIGHT_CFG, -1);
+    if (access(BRIGHT_SH, X_OK) == 0 && b > 0) {
+        char cmd[160];
+        snprintf(cmd, sizeof cmd, "%s %d transient", BRIGHT_SH, dim ? (b / 8 > 1 ? b / 8 : 1) : b);
+        run_bg(cmd);
+        jdlog("screen: %s (bright.sh %d of %d)", dim ? "dimmed, no press for a while" : "back", dim ? (b / 8 > 1 ? b / 8 : 1) : b, b);
+        return;
+    }
+    if (!bl_path[0]) { /* the first backlight there is */
+        DIR *d = opendir("/sys/class/backlight");
+        struct dirent *e;
+        while (d && (e = readdir(d)))
+            if (e->d_name[0] != '.') {
+                snprintf(bl_path, sizeof bl_path, "/sys/class/backlight/%s/brightness", e->d_name);
+                break;
+            }
+        if (d)
+            closedir(d);
+    }
+    if (!bl_path[0])
+        return;
+    if (dim)
+        bl_saved = read_int(bl_path, -1);
+    int v = dim ? (bl_saved / 8 > 1 ? bl_saved / 8 : 1) : bl_saved;
+    FILE *f = bl_saved > 0 ? fopen(bl_path, "w") : NULL;
+    if (f) {
+        fprintf(f, "%d\n", v);
+        fclose(f);
+    }
+    jdlog("screen: %s (%s %d)", dim ? "dimmed, no press for a while" : "back", bl_path, v);
 }
 
 /* ------------------------------------------------------------- sleep */
@@ -1224,6 +1319,7 @@ int main(int argc, char **argv)
     if (song_load(SAVE_PATH))
         fprintf(stderr, "jaffedrone: restored %s\n", SAVE_PATH);
     ui_midi_load(); /* the MIDI page's channels and CC map (midi.cfg) */
+    power_init(env_int("JD_DIM", 5) * 60 * 1000);
 
     rate = env_int("JD_RATE", 48000);
     bufsz = env_int("JD_BUFFER", 512); /* the SDL path's, and the render ahead's; the A53s have the time */
@@ -1426,6 +1522,13 @@ int main(int argc, char **argv)
         Uint32 now = SDL_GetTicks();
         ui_tick((int)(now - last));
         last = now;
+        if (draw_now) {
+            draw_now = 0;
+            next_draw = now;
+        }
+        int pw = power_tick((int)now);
+        if (pw)
+            backlight(pw > 0);
         if (uap_menu_tick(now) == UAP_MENU_OPEN && !use_bio) {
             uap_open(0);
             ui_notice("THE AUDIO POP-UP NEEDS BRICKIO");
@@ -1469,10 +1572,19 @@ int main(int argc, char **argv)
             timing.late += as.short_calls;
         }
         jdlog_tick(now_us() / 1000, &timing);
-        static Uint32 sys_next;
+        static Uint32 sys_next, bat_next;
         if ((Sint32)(now - sys_next) >= 0) {
             sys_next = now + 1000;
             system_watch();
+        }
+        if ((Sint32)(now - bat_next) >= 0) { /* the battery, every 30 s */
+            static int bat_was = -2;
+            int chg, pct = power_battery("/sys/class/power_supply", &chg);
+            bat_next = now + 30000;
+            ui_set_battery(pct, chg);
+            if (pct / 10 != bat_was / 10 || bat_was == -2)
+                jdlog("battery: %d%%%s", pct, pct < 0 ? " (none found)" : chg ? ", charging" : "");
+            bat_was = pct;
         }
         if (update_auto)
             update_watch(now, &update_next, &update_tries);
@@ -1492,7 +1604,29 @@ int main(int argc, char **argv)
         ui_draw(fb);
         if (uap_is_open())
             pop_draw(fb);
-        present(fb, &dst, rot);
+        /* the same picture as last time isn't sent again (the scale-up and the upload are most of a frame's
+         * work), except through the screen wake and its rebuild, and every 2 s in case the display lost it */
+        static uint32_t shown[SCREEN_W * SCREEN_H];
+        static int same_frames;
+        static Uint32 shown_at;
+        int force = frames < SCREEN_WAKE_FRAME + SCREEN_REBUILD_AFTER + 10 || screen_reset || now - shown_at > 2000;
+        int y0 = SCREEN_H, y1 = -1; /* the rows that changed: only they go up to the texture */
+        for (int y = 0; y < SCREEN_H; y++)
+            if (memcmp(fb + y * SCREEN_W, shown + y * SCREEN_W, SCREEN_W * 4)) {
+                if (y0 == SCREEN_H)
+                    y0 = y;
+                y1 = y;
+            }
+        if (force)
+            y0 = 0, y1 = SCREEN_H - 1;
+        if (y1 < 0)
+            same_frames++;
+        else {
+            memcpy(shown + y0 * SCREEN_W, fb + y0 * SCREEN_W, (size_t)(y1 - y0 + 1) * SCREEN_W * 4);
+            present(fb, &dst, rot, y0, y1);
+            same_frames = 0;
+            shown_at = now;
+        }
         perf_frame(now_us() - f0);
         perf_tick();
         if (++frames == SCREEN_WAKE_FRAME)
@@ -1519,8 +1653,9 @@ int main(int argc, char **argv)
         timing.ui_ms_sum += spent;
         if (spent > timing.ui_ms_max)
             timing.ui_ms_max = spent;
-        /* 30 frames a second: the screen has cores of its own here */
-        Uint32 frame = 33;
+        /* 30 frames a second while anything moves (the screen has cores of its own here), fewer when the picture
+         * stands still or the screen is dimmed; a press draws at once. 30 through the start-up's screen wake. */
+        Uint32 frame = frames < SCREEN_WAKE_FRAME + SCREEN_REBUILD_AFTER + 10 ? 33 : (Uint32)power_frame_ms(same_frames);
         next_draw = now + (spent + 2 < frame ? frame : spent + 2);
         SDL_Delay(2);
     }
@@ -1539,6 +1674,8 @@ int main(int argc, char **argv)
     jdlog("quit: %s", why);
     perf_log("QUIT", "%s", why);
     song_save(SAVE_PATH);
+    if (power_dimmed())
+        backlight(0);
 #ifdef JD_BRICKPRO
     leds_close();
 #endif

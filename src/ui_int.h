@@ -132,3 +132,4 @@ void target_name(int kind, int a, int b, char *n, int sz);
 void learn_toggle(const Cell *c);
 void map_delete(int k);
 void midi_save(void);
+extern int bat_pct, bat_chg; /* the battery (ui_set_battery): -1 none */

@@ -184,6 +184,17 @@ void ui_set_stick_param(int p)
         stick_p = p;
 }
 void ui_notice(const char *msg) { say("%s", msg); }
+
+int bat_pct = -1, bat_chg;
+void ui_set_battery(int pct, int charging)
+{
+    /* a word on screen as it falls past 15% and 5%, not charging */
+    if (!charging && bat_pct > 15 && pct <= 15 && pct > 5)
+        say("BATTERY %d%%", pct);
+    if (!charging && bat_pct > 5 && pct <= 5)
+        say("BATTERY %d%%: CHARGE SOON", pct);
+    bat_pct = pct, bat_chg = charging;
+}
 int ui_quit_requested(void) { return quit; }
 int ui_take_changed(void)
 {
