@@ -403,6 +403,57 @@ static void undo_step(int dir)
     changed = 1;
 }
 
+/* ------------------------------------------------------------- copy and paste
+ * START + UP copies the string the cursor is on (PLAY: the selected one), START + DOWN pastes onto it. What
+ * goes depends on the page: SOUND its sound, RHYTHM its rings, MIX its place in the mix, elsewhere all of it
+ * but its tuning (NOTE and FINE are the chord's). A paste is one step to undo. */
+enum { CP_ALL, CP_SOUND, CP_RINGS, CP_MIX, NCP };
+static const char *const cp_names[NCP] = {"ALL", "SOUND", "RINGS", "MIX"};
+static int cp_has, cp_from, cp_what, cp_sp[NSP];
+
+static int cp_group(int p, int what)
+{
+    switch (what) {
+    case CP_SOUND:
+        return p == SP_VOICE || p == SP_HARM || (p >= SP_BOW && p <= SP_BUZZ && p != SP_LEVEL);
+    case CP_RINGS:
+        return (p >= SP_PON && p <= SP_RATE) || p == SP_PCHANCE || p == SP_BCHANCE || (p >= SP_PPHASE && p <= SP_BLEN);
+    case CP_MIX:
+        return p == SP_LEVEL || p == SP_PAN || p == SP_GATE || p == SP_RELEASE || p == SP_LATK || p == SP_ACCENT ||
+               p == SP_LISTEN;
+    default:
+        return p != SP_NOTE && p != SP_FINE;
+    }
+}
+
+static int cp_page_what(void)
+{
+    return page == PAGE_SOUND ? CP_SOUND : page == PAGE_RHYTHM ? CP_RINGS : page == PAGE_MIX ? CP_MIX : CP_ALL;
+}
+
+static void copy_paste(int paste)
+{
+    int cs = page == PAGE_PLAY ? cur_s : cell_string();
+    if (cs < 0) {
+        say("%s", paste ? "PASTE ONTO A STRING'S CONTROL" : "COPY FROM A STRING'S CONTROL");
+        return;
+    }
+    if (!paste) {
+        cp_has = 1, cp_from = cs, cp_what = cp_page_what();
+        memcpy(cp_sp, song.sp[cs], sizeof cp_sp);
+        say("COPIED %d %s", cs + 1, cp_names[cp_what]);
+        return;
+    }
+    if (!cp_has) {
+        say("NOTHING COPIED: START + UP FIRST");
+        return;
+    }
+    for (int p = 0; p < NSP; p++)
+        if (cp_group(p, cp_what))
+            song.sp[cs][p] = cp_sp[p];
+    say("%d %s PASTED ONTO %d", cp_from + 1, cp_names[cp_what], cs + 1);
+}
+
 /* ------------------------------------------------------------- presets
  * Ten slots, each a whole song (sound, rings, tuning, the progression
  * memory) in its own file. What each holds is read back for the tiles. */
@@ -1103,6 +1154,15 @@ static void action(int b, int repeats)
                 lanes = !lanes;
                 say("%s", lanes ? "LANES: EVERY RING IN TIME" : "RINGS");
             }
+            return;
+        }
+        break;
+    case BTN_UP:
+    case BTN_DOWN:
+        if (held[BTN_START]) { /* START + UP: copy the string, START + DOWN: paste onto it */
+            start_used = 1;
+            if (!repeats)
+                copy_paste(b == BTN_DOWN);
             return;
         }
         break;

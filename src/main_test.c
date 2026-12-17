@@ -466,6 +466,35 @@ int main(int argc, char **argv)
                "change ends the redo %d, START still %s: %d\n", f0, f3, b0, b1, buzz_back, fold_back, redo, redo_gone,
                playing ? "playing" : "stopped", f3 == f0 + 3 && b1 == b0 + 1 && buzz_back && fold_back && redo && redo_gone);
     }
+    /* copy and paste: on RHYTHM, string 1's rings onto string 3 (its sound and tuning stay), undone in one step */
+    {
+        song_default();
+        while (ui_page() != PAGE_RHYTHM)
+            next_page();
+        ui_tick(1000);
+        Song was = song;
+        ui_button(BTN_START, 1), press(BTN_UP), ui_button(BTN_START, 0); /* string 1 (the cursor's first column) */
+        press(BTN_RIGHT), press(BTN_RIGHT);
+        ui_button(BTN_START, 1), press(BTN_DOWN), ui_button(BTN_START, 0);
+        int rings = 1, kept = 1;
+        for (int p = 0; p < NSP; p++) {
+            int ringp = (p >= SP_PON && p <= SP_RATE) || p == SP_PCHANCE || p == SP_BCHANCE || (p >= SP_PPHASE && p <= SP_BLEN);
+            if (ringp)
+                rings &= song.sp[2][p] == was.sp[0][p];
+            else
+                kept &= song.sp[2][p] == was.sp[2][p];
+        }
+        int others = !memcmp(song.sp[1], was.sp[1], sizeof song.sp[1]) && !memcmp(song.sp[0], was.sp[0], sizeof song.sp[0]);
+        ui_tick(1000);
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int undone = !memcmp(song.sp[2], was.sp[2], sizeof song.sp[2]);
+        press(BTN_LEFT), press(BTN_LEFT);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        song_default();
+        printf("copy and paste: string 1's rings onto 3 %d, its sound and tuning kept %d, the others untouched %d, "
+               "undone in one step %d: %d\n", rings, kept, others, undone, rings && kept && others && undone);
+    }
     /* controls on PLAY, as on HI5 and RadioScan: A on/off, B / X fewer / more
      * pulses, L2 + X rotate, Y new pattern; R1 pages without stopping the
      * drone; a plain START tap stops it; L2 plucks */
