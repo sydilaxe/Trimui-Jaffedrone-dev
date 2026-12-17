@@ -4,6 +4,19 @@ A review of the code at `ac107b1` (v0.9.1, brickio `0878bf3`). Each item gives w
 matters and a rough size (S: an evening, M: a few days, L: a week or more). The ★ items are the ones I'd do
 first.
 
+## Done since (on `claude/vibrant-turing-toj01q`)
+
+- The tagged song format (JDS2, `src/engine_song.c`), saved with `fsync`; the raw JDR3 .. JDR20 still load.
+- `engine.c` and `ui.c` split (`engine_params.c`, `engine_harmony.c`, `engine_song.c`; `ui_midi.c`, `ui_draw.c`,
+  `ui_help.c`), AGENTS.md brought up to date.
+- Screens drawn for less (text, fills and shapes about half the work; only the changed rows sent; a still
+  screen paced down), the screen's dim after `JD_DIM` minutes, the battery in the header; `make uibench`.
+- Undo / redo (START + LEFT / RIGHT), copy / paste a string (START + UP / DOWN), help (START + X).
+- Ring hits as MIDI notes (NOTE OUT, OUT 1-5 on the MIDI page, off at first).
+- Sound snapshots A / B with MORPH and a crossfade over FADE (MIX; START + L2 / R2 store).
+- The preset chain (SONG: L2 + X / Y a preset's bars, L2 + A starts it), on the bar line.
+- Audio input through the effects (INPUT in the audio pop-up).
+
 ## 1. Code
 
 ### Robustness and data safety
