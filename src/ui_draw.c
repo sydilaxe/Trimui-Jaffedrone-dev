@@ -317,7 +317,7 @@ static uint32_t cell_col(const Cell *c)
     if (c->kind == CK_S)
         return scol[(int)c->a];
     if (c->kind == CK_M)
-        return c->b < M_KEYS ? scol[c->b - M_VCH] : C_SEA;
+        return c->b < M_KEYS ? scol[c->b - M_VCH] : c->b >= M_OCH ? scol[c->b - M_OCH] : C_SEA;
     if (c->kind == CK_L)
         return c->a ? C_SAND : C_COPPER;
     if (c->kind == CK_F && c->b >= FX_SCOUNT)
@@ -368,9 +368,11 @@ static void draw_cells(void)
         char mn[16];
         if (c->kind == CK_M && c->b < M_KEYS)
             snprintf(mn, sizeof mn, "VOICE %d", c->b - M_VCH + 1);
-        if (c->kind == CK_M && c->b < M_KEYS && !*v)
+        if (c->kind == CK_M && c->b >= M_OCH)
+            snprintf(mn, sizeof mn, "OUT %d", c->b - M_OCH + 1);
+        if (c->kind == CK_M && (c->b < M_KEYS || c->b >= M_OCH) && !*v)
             on = 0;
-        const char *nm = c->kind == CK_S ? sparam_name(c->a, c->b) : c->kind == CK_M && c->b < M_KEYS ? mn : d->name;
+        const char *nm = c->kind == CK_S ? sparam_name(c->a, c->b) : c->kind == CK_M && (c->b < M_KEYS || c->b >= M_OCH) ? mn : d->name;
         if (page == PAGE_RHYTHM && c->kind == CK_S && row_ring(c->b) >= 0 && !song.sp[(int)c->a][RING_P(row_ring(c->b), 0)])
             on = 0; /* the ring is off */
         param_row(c->x, c->y, c->w, c->h, i == sel_cell[page], on, nm, val, t, d->min < 0, cell_col(c));
@@ -655,8 +657,8 @@ static void draw_song(void)
 static void draw_midi(void)
 {
     layout(page);
-    gfx_text(8, BODY_Y, "EACH VOICE'S CHANNEL (KEYS: THE SELECTED VOICE)", C_DIM, FONT_SMALL);
-    gfx_text(8, MIDI_Y + 34, "HOW THE KEYS PLAY", C_DIM, FONT_SMALL);
+    gfx_text(8, BODY_Y, "EACH VOICE'S CHANNEL IN (KEYS: THE SELECTED VOICE), AND NOTE OUT", C_DIM, FONT_SMALL);
+    gfx_text(8, MIDI_Y + 68, "HOW THE KEYS PLAY", C_DIM, FONT_SMALL);
     gfx_text(8, CLK_Y - 18, "MIDI CLOCK  (START: START, STOP, CONTINUE, SONG POSITION)", C_DIM, FONT_SMALL);
     char hd[64];
     snprintf(hd, sizeof hd, "CC MAP  %d  (START+B ON ANY CONTROL: LEARN)", nccm);

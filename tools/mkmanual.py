@@ -696,6 +696,8 @@ def build(out):
                       (num(5), B("START") + " + " + B("B"), "MIDI learn, on any page's selected control; again "
                                                              "to cancel")], widths=(9 * mm, 26 * mm, None))),
           table([("VOICE 1-5", "each voice's own channel (OFF, or 1-16): its keys, and its CCs, come on it"),
+                 ("OUT 1-5", "NOTE OUT, under each voice: OFF (the default), or the channel its ring hits "
+                             "are sent on as notes (below, MIDI out)"),
                  ("KEYS", "the channel of the keys that play the voice selected on PLAY: ANY (every channel "
                           "that is no voice's) or one"),
                  ("VEL", "how much velocity matters: 100 as struck, 0 every key alike"),
@@ -754,6 +756,12 @@ def build(out):
                     "Following a clock with CLOCK IN and CLOCK OUT both on, it passes the clock on to its other "
                     "MIDI ports and the Bricks following it, timed to its own sound as heard and never back to "
                     "the port it comes from, so a chain of gear lines up with what each one plays.", P),
+          Paragraph("NOTE OUT: with a voice's OUT set to a channel (the MIDI page, under its channel), each hit "
+                    "of its rings is sent as a note on that channel, at the string's pitch (to the nearest note) "
+                    "and as hard as the ring hit it (ACCENT and LOOSE included), timed to when it is heard. Each "
+                    "note is let go before the ring's next step, and every note at STOP, so a synth or sampler "
+                    "doubles the rings in time. OUT is off at first; while every OUT is off, nothing is sent and "
+                    "nothing is kept for it.", P),
           Paragraph("MIDI CLOCK (on the MIDI page)", H2),
           table([("CLOCK IN", "ON (the default) follows a clock that comes in; OFF ignores it (notes and CCs "
                               "still come in)"),

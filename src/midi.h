@@ -31,7 +31,10 @@
  *                  the drone (not with START IN off)
  * Out, to every port: clock (24 a quarter note), START and STOP (not with
  * START OUT off), while the drone plays and no clock is coming in. The clock
- * goes out as the sound is heard (the audio clock).
+ * goes out as the sound is heard (the audio clock). NOTE OUT (the MIDI page,
+ * a channel a string, OFF at first): each string's pluck ring hits as notes
+ * on its channel, at its pitch and as hard as the hit, sent as they are heard
+ * by a thread of their own that sleeps while every string's is OFF.
  *
  * The MIDI page's MIDI CLOCK row switches each way: CLOCK IN and CLOCK OUT
  * (GP_MIDI: both on AUTO, out only SEND, in only FOLLOW, neither OFF), START
@@ -75,6 +78,7 @@ typedef struct {
     int start_out;     /* START OUT: 1 sends START and STOP with the clock, 0 the clock alone */
     int in_div;        /* IN DIV: the drone's tempo is the clock's times this ratio (CLKDIV_) */
     int out_div;       /* OUT DIV: the clock sent is the drone's tempo times this ratio */
+    int out_ch[NS];    /* NOTE OUT: each string's pluck ring hits as notes on this channel (0: none, 1-16) */
 } MidiCfg;
 /* the clock divisions, as ratios to the tempo: 1/4 a quarter as fast (four
  * times as slow) .. x4 four times as fast; CLKDIV_X1 the tempo itself */
@@ -116,3 +120,7 @@ int midi_link_step(uint64_t now_us, uint8_t *out, int max);
 int midi_voice_of(int ch, int note); /* the voice a held key plays, or -1 */
 /* the clock out, stepped by hand: returns the bytes it would send now */
 int midi_clock_step(uint64_t now_us, uint8_t *out, int max);
+/* NOTE OUT, stepped by hand (its thread does this every millisecond): the strings' ring hits taken from the
+ * engine, and the bytes due by the heard position (in 16ths; playing: the drone plays). Note ons and offs,
+ * each note let go most of a step later, or when the drone stops or jumps back */
+int midi_noteout_step(double heard, int playing, uint8_t *out, int max);

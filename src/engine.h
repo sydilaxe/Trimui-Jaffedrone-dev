@@ -313,6 +313,18 @@ void engine_scrub(int s, int ring, int steps);
  * pulse COMP leaves out, -1 no step of that ring starts there */
 int engine_lane_hit(int s, int ring, int64_t k);
 int euclid_hit(int steps, int pulses, int rot, int step);
+/* NOTE OUT: each pluck ring hit, for MIDI (midi.c sends it when it is heard). The voices' thread puts it in a
+ * queue of its own, without a lock and only while engine_hits_on is set, and takes nothing else for it (no
+ * random numbers), so the sound is the same with it on. One reader: engine_take_hit, 0 when there's none. */
+typedef struct {
+    int s;          /* the string */
+    float note;     /* its pitch then, as a MIDI note with cents */
+    int vel;        /* 1 .. 127, as hard as the hit (its ACCENT and LOOSE) */
+    double pos;     /* where it falls, in 16th steps of engine_position (its SWING and LOOSE included) */
+    float len;      /* how long the note lasts, in 16ths (most of a step) */
+} EngineHit;
+extern volatile int engine_hits_on;
+int engine_take_hit(EngineHit *h);
 int engine_nscales(void);
 const char *engine_scale_name(int sc);
 const char *engine_chord_name(void); /* the current chord, in the scale's own names */
