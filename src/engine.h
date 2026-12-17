@@ -333,6 +333,12 @@ typedef struct {
     float len;      /* how long the note lasts, in 16ths (most of a step) */
 } EngineHit;
 extern volatile int engine_hits_on;
+/* audio in through the effects (the TrimUI's INPUT): each block, the effects stage asks engine_input for
+ * that many frames of mono input (it returns how many it had; the rest is silence) and feeds them, times
+ * engine_input_gain, to the sympathetic strings, the delay and the reverb: never to the voices, never dry.
+ * With engine_input NULL or the gain 0 nothing is asked and the sound is as without it, sample for sample */
+extern int (*engine_input)(float *mono, int frames);
+extern volatile float engine_input_gain;
 int engine_take_hit(EngineHit *h);
 int engine_nscales(void);
 const char *engine_scale_name(int sc);

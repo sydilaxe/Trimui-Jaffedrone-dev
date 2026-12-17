@@ -2370,10 +2370,21 @@ void engine_effects(const EngineBlock *b, int16_t *out) { engine_effects_lanes(b
 /* the strings' own lanes (lanes: NS a frame, or NULL): each string dry, through the mix's own leveller,
  * loudness and MASTER, and held back the same look-ahead, so they line up with the mix sample for sample.
  * Nothing of the mix's own arithmetic (nor its dither) changes with them */
+int (*engine_input)(float *mono, int frames);
+volatile float engine_input_gain;
+#define IN_MAX 8192
+
 void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
 {
     flush_denormals();
     int frames = b->frames;
+    static float in_buf[IN_MAX];
+    float in_g = engine_input && engine_input_gain > 0.f && frames <= IN_MAX ? engine_input_gain : 0.f;
+    if (in_g > 0.f) {
+        int got = engine_input(in_buf, frames);
+        for (int i = got < 0 ? 0 : got; i < frames; i++)
+            in_buf[i] = 0.f;
+    }
     float verb_send = song.fx[FX_VSEND] / 100.f;
     /* MASTER is a plain fader up to 80; above that it drives up to +14 dB
      * into the soft clipper, trading clean peaks for loudness */
@@ -2514,6 +2525,7 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
         for (int n = n0; n < n0 + nn; n++) {
             const VoiceOut *vo = &b->v[n];
             float L = vo->L, R = vo->R, bridge_n = vo->br, play_n = vo->play;
+            float xin = in_g > 0.f ? in_buf[n] * in_g : 0.f; /* INPUT: to the effects only */
 
             /* the sympathetic strings hear the bridge, spread across the
              * stereo field, and go to the reverb a little more */
@@ -2528,7 +2540,8 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
                     int ri = (int)rp, rj = ri + 1 < SB ? ri + 1 : 0;
                     float y = q->buf[ri] + (q->buf[rj] - q->buf[ri]) * (rp - ri);
                     q->lp += (y - q->lp) * 0.5f;
-                    q->buf[q->w] = softclip(q->lp * sy_rho + bridge_n * sy_drive);
+                    q->buf[q->w] = softclip(in_g > 0.f ? q->lp * sy_rho + bridge_n * sy_drive + xin * 0.05f
+                                                       : q->lp * sy_rho + bridge_n * sy_drive);
                     q->w = q->w + 1 < SB ? q->w + 1 : 0;
                     sl += y * sy_pl[k];
                     sr_ += y * sy_pr[k];
@@ -2618,8 +2631,14 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
             float dr0 = dly[1][ri & (DLY_MAX - 1)] + (dly[1][(ri + 1) & (DLY_MAX - 1)] - dly[1][ri & (DLY_MAX - 1)]) * fr;
             dly_lp[0] += (dl0 - dly_lp[0]) * 0.5f;
             dly_lp[1] += (dr0 - dly_lp[1]) * 0.5f;
-            dly[0][dly_w & (DLY_MAX - 1)] = softclip(L + dly_lp[1] * dly_fb); /* ping-pong */
-            dly[1][dly_w & (DLY_MAX - 1)] = softclip(R + dly_lp[0] * dly_fb);
+            if (in_g > 0.f) { /* the input echoes, but isn't heard dry */
+                dly[0][dly_w & (DLY_MAX - 1)] = softclip(L + dly_lp[1] * dly_fb + xin * 0.7f);
+                dly[1][dly_w & (DLY_MAX - 1)] = softclip(R + dly_lp[0] * dly_fb + xin * 0.7f);
+            }
+            else {
+                dly[0][dly_w & (DLY_MAX - 1)] = softclip(L + dly_lp[1] * dly_fb); /* ping-pong */
+                dly[1][dly_w & (DLY_MAX - 1)] = softclip(R + dly_lp[0] * dly_fb);
+            }
             dly_w++;
             L += dl0 * dly_mix;
             R += dr0 * dly_mix;
@@ -2629,7 +2648,13 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
             if (fdn_mod > 6.2831853f)
                 fdn_mod -= 6.2831853f;
             /* the reverb hears the sound after TONE, so a dark tone has dark echoes */
-            reverb_tick((post + (dl0 + dr0) * 0.5f * dly_mix) * vsend * VERB_IN * 1.4f, &wl, &wr, fdn_g, fdn_damp, fdn_mv);
+            if (in_g > 0.f) /* the input into the reverb, at least a quarter send */
+                reverb_tick((post + (dl0 + dr0) * 0.5f * dly_mix) * vsend * VERB_IN * 1.4f +
+                                xin * fmaxf(vsend, 0.25f) * VERB_IN * 1.4f,
+                            &wl, &wr, fdn_g, fdn_damp, fdn_mv);
+            else
+                reverb_tick((post + (dl0 + dr0) * 0.5f * dly_mix) * vsend * VERB_IN * 1.4f, &wl, &wr, fdn_g, fdn_damp,
+                            fdn_mv);
             room_prev = 0.5f * (wl + wr);
             L += wl;
             R += wr;

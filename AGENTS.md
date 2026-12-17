@@ -43,7 +43,9 @@ version has none of them and no JDS2 reader yet, so its loader rejects a song sa
 only while it moves, as ordinary edits; the engine knows nothing of it. The raw JDR20 song is `SongV20`, frozen:
 `Song` may grow. The preset chain (`ui.c`, its bars in `chain.cfg` beside the presets) loads the next
 preset in the bar's last step from `ui_tick`; `ui_keeps_time()` keeps the main loop ticking every 33 ms while it
-(or a crossfade) runs.
+(or a crossfade) runs. INPUT (`engine_input`, the audio pop-up's row in `main_trimui.c`) feeds the effects stage
+only (the sympathetic strings, delay and reverb, never the voices or the dry mix); the audio thread only copies
+into its ring, and at gain 0 the sound is the same sample for sample (the harness's "input" line).
 
 The manual (`docs/Jaffedrone-Manual.pdf`, made by `tools/mkmanual.py` from the test's screenshots, on a
 drawn Brick) ships in both packages. When a function, control or screen is added or changed, add or update its

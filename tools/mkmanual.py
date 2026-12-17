@@ -847,6 +847,15 @@ def build(out):
                     "(the sympathetic strings, body, delay and reverb stay in the mix), lined up with the mix. "
                     "The strings stay in the mix too. A string the interface has no output for is left out, "
                     "and the row says so. Off, the mix goes to OUT CH's pair, as before.", P),
+          Paragraph("<b>INPUT</b> (the same pop-up; OFF at first): an instrument or microphone on the interface's "
+                    "input (its pair chosen in the pop-up, the two channels mixed) plays into the effects: it "
+                    "sets the sympathetic strings ringing, and goes into the delay and the reverb (at least a "
+                    "quarter of the way, more with SEND). It is never heard dry, and it never reaches the "
+                    "voices. LEFT / RIGHT set how much, 10% to 100%. The input is opened when Jaffedrone "
+                    "starts with INPUT on, so turned on from OFF it comes in at the next start; while it is "
+                    "OFF no input is opened and the sound goes out by the shortest way. The input reaches the "
+                    "effects about 11 ms behind (a cushion, so the sound made ahead never runs dry), plus the "
+                    "interface's own buffers.", P),
           Paragraph("Settings", H2),
           Paragraph("In <b>launch.sh</b> in the app folder: <b>JD_MIDI_NOTES=CHANNELS</b> gives voices 1-5 "
                     "channels 1-5 until the MIDI page sets them; <b>JD_MIDI_CLOCK=0</b> never sends clock; <b>JD_MIDI_FOLLOW=0</b> never "

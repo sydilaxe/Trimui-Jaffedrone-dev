@@ -82,6 +82,20 @@ static size_t jdr20(const Song *g, unsigned char *out)
     return gp + 34 * sizeof(int) + end - rest;
 }
 
+/* INPUT's test source: a 330 Hz tone (or nothing), counting the frames asked for */
+static int in_tone_on = 1;
+static long in_asked;
+static int in_tone(float *mono, int frames)
+{
+    static double ph;
+    in_asked += frames;
+    if (!in_tone_on)
+        return 0;
+    for (int i = 0; i < frames; i++, ph += 330.0 / RATE)
+        mono[i] = 0.5f * (float)sin(6.283185307 * ph);
+    return frames;
+}
+
 static void press(int b)
 {
     ui_button(b, 1);
@@ -4268,6 +4282,70 @@ int main(int argc, char **argv)
         printf("preset chain: bars set on 5 and 7 %d, kept in chain.cfg %d, started on 5 %d, 7 at step %.2f and 5 "
                "again at %.2f (the last step of bars 2 and 3) %d, stopped %d: %d\n",
                at5 && at7, kept, started, sw[0], sw[1], timed, stopped, ok);
+    }
+    /* INPUT (engine_input): at gain 0 nothing is asked and the sound is the same, sample for sample; on,
+     * the input changes the sound but not the voices (their meters the same, block for block), and with
+     * the drone stopped it is heard through the effects only, with a tail after it stops */
+    {
+        const int blocks = 200, bn = RATE / 100;
+        int16_t *ref = malloc(sizeof(int16_t) * 2 * bn * blocks);
+        float *met = malloc(sizeof(float) * NS * blocks);
+        int same0 = 1, meters_same = 1, differs = 0;
+        for (int pass = 0; pass < 3; pass++) {
+            song_default();
+            engine_init(RATE);
+            engine_set_playing(1);
+            engine_input = pass ? in_tone : NULL;
+            engine_input_gain = pass == 2 ? 0.8f : 0.f;
+            in_asked = 0, in_tone_on = 1;
+            for (int i = 0; i < blocks; i++) {
+                engine_render(pcm, bn);
+                if (pass == 0) {
+                    memcpy(ref + (size_t)i * 2 * bn, pcm, sizeof(int16_t) * 2 * bn);
+                    for (int k = 0; k < NS; k++)
+                        met[i * NS + k] = live.meter[k];
+                }
+                else {
+                    int same_b = !memcmp(ref + (size_t)i * 2 * bn, pcm, sizeof(int16_t) * 2 * bn);
+                    if (pass == 1)
+                        same0 &= same_b;
+                    else
+                        differs |= !same_b;
+                    for (int k = 0; k < NS; k++)
+                        meters_same &= met[i * NS + k] == live.meter[k];
+                }
+            }
+            if (pass == 1)
+                same0 &= in_asked == 0;
+        }
+        /* stopped: the voices silent, the input through the effects; then the input stops: a tail */
+        song_default();
+        engine_init(RATE);
+        engine_input = in_tone, engine_input_gain = 0.8f, in_tone_on = 1;
+        double e_on = 0, e_tail = 0, e_late = 0;
+        for (int i = 0; i < 300; i++) {
+            if (i == 100)
+                in_tone_on = 0;
+            engine_render(pcm, bn);
+            double e = 0;
+            for (int j = 0; j < 2 * bn; j++)
+                e += (double)pcm[j] * pcm[j];
+            e = sqrt(e / (2 * bn)) / 32768.0;
+            if (i >= 50 && i < 100)
+                e_on += e / 50;
+            else if (i >= 100 && i < 120)
+                e_tail += e / 20;
+            else if (i >= 280)
+                e_late += e / 20;
+        }
+        engine_input = NULL, engine_input_gain = 0.f;
+        song_default();
+        engine_init(RATE);
+        free(ref), free(met);
+        int effects = e_on > 0.01 && e_tail > 0.002 && e_tail < e_on && e_late < e_tail;
+        printf("input: gain 0 the same sound and nothing asked %d; on, the sound changed %d, the voices' meters "
+               "the same %d; drone stopped: heard %.4f, a tail %.4f, then %.5f (1: %d): %d\n",
+               same0, differs, meters_same, e_on, e_tail, e_late, effects, same0 && differs && meters_same && effects);
     }
     /* NOTE OUT (midi.c): string 1's ring hits as notes on channel 3, each sent
      * when it is heard, each let go before it comes again; the rest stay
