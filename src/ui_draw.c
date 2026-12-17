@@ -195,6 +195,16 @@ static void draw_header(void)
         para(lx, 3, w, 21, 5, linked ? C_SEA : C_PANEL2);
         gfx_text(lx + 9, 2, t, linked ? 0x000000 : C_DIM, FONT_SMALL);
     }
+    if (bat_pct >= 0) { /* the battery: a small gauge, red at 15% and below, sea green while it charges */
+        lx -= 30;
+        uint32_t c = bat_chg ? C_SEA : bat_pct <= 15 ? C_RED : C_DIM;
+        gfx_fill(lx, 8, 22, 11, c);
+        gfx_fill(lx + 2, 10, 18, 7, C_PANEL);
+        gfx_fill(lx + 22, 11, 2, 5, c);
+        int w = (18 * bat_pct + 50) / 100;
+        if (w > 0)
+            gfx_fill(lx + 2, 10, w, 7, bat_chg || bat_pct <= 15 ? c : C_SAND);
+    }
     if (jdlog_level() != LOG_OFF) {
         lx -= gfx_text_w("LOG", FONT_SMALL) + 10;
         gfx_text(lx, 2, "LOG", jdlog_level() == LOG_DETAIL ? C_SEA : C_DIM, FONT_SMALL);

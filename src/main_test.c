@@ -20,6 +20,7 @@
 #include "gfx.h"
 #include "log.h"
 #include "perflog.h"
+#include "power.h"
 #include "sync.h"
 #include "ui.h"
 #include "update.h"
@@ -2345,6 +2346,38 @@ int main(int argc, char **argv)
         int ok = song_load(p16);
         printf("save compat v0.12: load=%d bpm=%d playmode=%d air=%d output=%d\n", ok, song.gp[GP_BPM],
                song.gp[GP_PLAYMODE], song.fx[FX_AIR], song.gp[GP_OUTPUT]);
+    }
+    /* the battery's saving: the screen dims after the time without a press, the press that wakes it goes
+     * no further, frames slow when the picture stands still; the battery read from a power_supply folder */
+    {
+        power_init(5 * 60 * 1000);
+        int ok = power_press(1000) == 0 && power_tick(2000) == 0 && power_frame_ms(0) == 33 && power_frame_ms(20) == 100;
+        int dims = power_tick(1000 + 5 * 60 * 1000) == 1 && power_dimmed() && power_frame_ms(0) == 500;
+        int woke = power_press(400000) == 1 && power_tick(400001) == -1 && !power_dimmed() && power_press(400100) == 0;
+        power_init(0);
+        int never = power_tick(100000000) == 0;
+        char root[600], d[700], f[800];
+        snprintf(root, sizeof root, "%s/power_supply", test_dir);
+        mkdir(root, 0755);
+        const char *files[][3] = {{"ac", "type", "Mains"}, {"axp2202-battery", "type", "Battery"},
+                                  {"axp2202-battery", "capacity", "14"}, {"axp2202-battery", "status", "Discharging"}};
+        for (int i = 0; i < 4; i++) {
+            snprintf(d, sizeof d, "%s/%s", root, files[i][0]);
+            mkdir(d, 0755);
+            snprintf(f, sizeof f, "%s/%s", d, files[i][1]);
+            FILE *o = fopen(f, "w");
+            if (o) {
+                fprintf(o, "%s\n", files[i][2]);
+                fclose(o);
+            }
+        }
+        int chg = -1, pct = power_battery(root, &chg);
+        int none = power_battery("/nonexistent", &chg) == -1;
+        ui_set_battery(pct, 0);
+        ui_set_battery(-1, 0); /* the screens after this as before: no gauge */
+        printf("power: before the time 1, dims after it %d, a press wakes it and goes no further %d, never with 0 %d; "
+               "battery %d%% charging %d (want 14 0), none -1 %d: %d\n", dims, woke, never, pct, chg, none,
+               ok && dims && woke && never && pct == 14 && chg == 0 && none);
     }
     /* the song file (JDS2): saved and loaded the same; a newer one (more settings a string, a chunk this
      * build doesn't know) and an older one (fewer) load, the rest at their defaults; one cut short doesn't;
