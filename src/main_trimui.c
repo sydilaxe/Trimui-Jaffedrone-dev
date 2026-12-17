@@ -216,12 +216,68 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
  * The engine's 16-bit stereo blocks (from the render ahead, or made here under bio_mx) turned to float at
  * the very end, and the strings' own lanes beside them; route.c puts them on the channels (the table the
  * main thread handed over, read once a callback). Nothing here allocates, logs or waits on the screen */
+/* INPUT (the audio pop-up's row, jaffedrone_audio.cfg): the interface's input, mono, through the effects
+ * (engine_input). The audio thread only copies each block's input into this ring; the effects stage (the
+ * render ahead's thread, or this audio thread when nothing is made ahead) takes it out, a cushion of
+ * IN_KEEP frames behind, so a render running a little ahead never runs dry. Asked for at start only:
+ * brickio opens no input while INPUT is OFF, and the output keeps its direct path. */
+#define INQ 16384
+#define IN_KEEP 512
+static float inq[INQ];
+static unsigned inq_w, inq_r;
+static int input_level, input_open;         /* 0 OFF, 1 .. 10: 10% .. 100%; the input opened at start */
+static volatile int in_pair_now;            /* the input pair (main thread to the audio thread) */
+static volatile unsigned in_short, in_over; /* counted here, logged by the main thread */
+static volatile int in_seen;                /* an input has come in */
+static void input_push(const float *in, int in_ch, int frames)
+{
+    int a = 2 * in_pair_now;
+    if (a >= in_ch)
+        a = 0;
+    int b = a + 1 < in_ch ? a + 1 : a; /* a mono input: the one channel */
+    unsigned w = inq_w, r = __atomic_load_n(&inq_r, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < frames; i++, w++) {
+        if (w - r >= INQ) { /* the effects stage has stopped taking it: the rest dropped */
+            in_over++;
+            break;
+        }
+        inq[w % INQ] = 0.5f * (in[(size_t)i * in_ch + a] + in[(size_t)i * in_ch + b]);
+    }
+    __atomic_store_n(&inq_w, w, __ATOMIC_RELEASE);
+}
+static int input_pull(float *mono, int frames)
+{
+    static int primed;
+    unsigned w = __atomic_load_n(&inq_w, __ATOMIC_ACQUIRE), r = inq_r, have = w - r;
+    if (!primed) { /* the cushion first */
+        if (have < IN_KEEP)
+            return 0;
+        primed = 1;
+    }
+    if (have > 4 * IN_KEEP + (unsigned)frames) { /* fallen behind (a stall): back to the cushion */
+        r = w - IN_KEEP - (unsigned)frames;
+        have = w - r;
+        in_over++;
+    }
+    int n = have < (unsigned)frames ? (int)have : frames;
+    for (int i = 0; i < n; i++)
+        mono[i] = inq[(r + (unsigned)i) % INQ];
+    if (n < frames) /* run dry: the cushion again before more */
+        in_short++, primed = 0;
+    __atomic_store_n(&inq_r, r + (unsigned)n, __ATOMIC_RELEASE);
+    return n;
+}
+
 #define BIO_MAX 2048
 static RouteBox route_box;
 static int multichannel; /* the setting (MULTICHANNEL in the pop-up, jaffedrone_audio.cfg) */
 static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, int frames, int have_input, void *ud)
 {
-    (void)in, (void)in_ch, (void)have_input, (void)ud; /* a synth: no input (no_input) */
+    (void)ud;
+    if (input_open && have_input && in && in_ch > 0) { /* INPUT: copied for the effects, nothing more here */
+        in_seen = 1;
+        input_push(in, in_ch, frames);
+    }
     static int16_t s[2 * BIO_MAX];
     static float lanes_buf[NS * BIO_MAX], stereo[2 * BIO_MAX];
     uint64_t t0 = now_us(), perf_t0 = perf_audio_begin(frames);
@@ -293,6 +349,8 @@ static void mc_cfg_load(void)
     if (f) {
         if (fscanf(f, "multichannel=%d", &v) == 1)
             multichannel = v != 0;
+        if (fscanf(f, " input=%d", &v) == 1)
+            input_level = v < 0 ? 0 : v > 10 ? 10 : v;
         fclose(f);
     }
 }
@@ -300,7 +358,7 @@ static void mc_cfg_save(void)
 {
     FILE *f = fopen(AUDIO_CFG, "w");
     if (f) {
-        fprintf(f, "multichannel=%d\n", multichannel);
+        fprintf(f, "multichannel=%d\ninput=%d\n", multichannel, input_level);
         fclose(f);
     }
 }
@@ -334,7 +392,27 @@ static void mc_row_adjust(int dir, void *ud)
     route_update();
 }
 static void mc_row_press(void *ud) { mc_row_adjust(1, ud); }
-static const UapRow app_rows[] = {{"MULTICHANNEL", mc_row_value, mc_row_adjust, mc_row_press, NULL}};
+static void in_row_value(char *b, int n, void *ud)
+{
+    (void)ud;
+    if (!input_level)
+        snprintf(b, (size_t)n, "OFF%s", input_open ? "" : "  (through the effects: strings, delay, reverb)");
+    else if (!input_open)
+        snprintf(b, (size_t)n, "%d%%  (opened at the next start)", input_level * 10);
+    else
+        snprintf(b, (size_t)n, "%d%%%s", input_level * 10, in_seen ? "" : "  (no input coming in)");
+}
+static void in_row_adjust(int dir, void *ud)
+{
+    (void)ud;
+    input_level = input_level + (dir > 0 ? 1 : -1);
+    input_level = input_level < 0 ? 0 : input_level > 10 ? 10 : input_level;
+    if (input_open)
+        engine_input_gain = input_level * 0.1f;
+    mc_cfg_save();
+}
+static const UapRow app_rows[] = {{"MULTICHANNEL", mc_row_value, mc_row_adjust, mc_row_press, NULL},
+                                  {"INPUT", in_row_value, in_row_adjust, NULL, NULL}};
 
 static void bio_opened(int frames, const char *device)
 {
@@ -1430,7 +1508,13 @@ int main(int argc, char **argv)
     int have_audio;
     if (use_bio) {
         UaConfig ac = {.app = "JD", .process_mc = bio_process_mc, .log = perf_log, .settings = "audio.txt",
-                       .opened = bio_opened, .rate = rate, .no_input = 1};
+                       .opened = bio_opened, .rate = rate, .no_input = !input_level};
+        input_open = input_level > 0; /* INPUT on at start: the input opened, into the effects */
+        if (input_open) {
+            engine_input = input_pull;
+            engine_input_gain = input_level * 0.1f;
+            perf_log("AUDIO", "input: on at %d%%, through the effects", input_level * 10);
+        }
         ua_start(&ac); /* silent until the render is chosen (bio_ready) */
         have_audio = 1;
         perf_log("AUDIO", "path: brickio (lib/brickio %s); JD_AUDIO_PATH=sdl for the old one", JD_BRICKIO);
@@ -1546,6 +1630,17 @@ int main(int argc, char **argv)
                     ui_notice(nb);
             bio_latency();
             route_update(); /* MULTICHANNEL and OUT CH into the audio thread's table */
+            if (input_open) { /* the input pair chosen in the pop-up, and the ring's troubles, logged */
+                UaStatus ist;
+                ua_status(&ist);
+                in_pair_now = ist.in_pair;
+                static unsigned l_short, l_over;
+                static Uint32 l_ms;
+                if ((in_short != l_short || in_over != l_over) && (Sint32)(now - l_ms) >= 10000) {
+                    jdlog("input: %u times short, %u times over (the cushion restarted)", in_short, in_over);
+                    l_short = in_short, l_over = in_over, l_ms = now;
+                }
+            }
         }
 #ifdef JD_BRICKPRO
         if (scrub_s >= 0 && ui_scrub_ring(0) < 0) /* START let go with the stick still over: it springs back */
