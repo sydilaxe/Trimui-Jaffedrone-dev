@@ -124,6 +124,7 @@ static const char *const help_m[NM] = {
     [M_CLKOUT] = "CLOCK OUT: send a MIDI clock while the drone plays.",
     [M_STARTOUT] = "START OUT: send START and STOP with the drone.",
     [M_OUTDIV] = "OUT DIV: send the clock at a ratio of the tempo.",
+    [M_OCH] = "NOTE OUT: send this voice's ring hits as notes on this channel, timed to when they are heard (OFF: none sent).",
 };
 
 /* the buttons of each page, then those anywhere: "keys|what", NULL ends a list */
@@ -225,7 +226,7 @@ void help_draw(void)
                 snprintf(name, sizeof name, "%s: %s", nm, v);
             what = c->kind == CK_S ? help_sp[(int)c->b] : c->kind == CK_G ? help_gp[(int)c->b]
                  : c->kind == CK_F ? help_fx[(int)c->b] : c->kind == CK_L ? help_lp[(int)c->b]
-                 : c->kind == CK_M ? help_m[c->b >= M_VCH && c->b < M_KEYS ? M_VCH : (int)c->b]
+                 : c->kind == CK_M ? help_m[c->b >= M_VCH && c->b < M_KEYS ? M_VCH : c->b >= M_OCH ? M_OCH : (int)c->b]
                  : c->kind == CK_SLOT ? "A ten-song memory: sound, rings, tuning and chord memory. The Wi-Fi, "
                                         "output and MIDI clock settings stay as they are when one loads."
                                       : "A CC and the setting it moves. A learns it again, R2 + Y forgets it.";

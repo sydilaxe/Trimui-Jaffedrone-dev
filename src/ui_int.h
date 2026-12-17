@@ -69,10 +69,10 @@ typedef struct {
 #define PROGT_Y (BODY_Y + 172)
 #define SONGC_Y (BODY_Y + 246)
 enum { M_VCH, M_KEYS = M_VCH + NS, M_VEL, M_AT, M_MOD, M_BEND, M_PLAY, M_HOLD, M_SHIFT, M_SNAP, M_POLY,
-       M_CLKIN, M_STARTIN, M_INDIV, M_CLKOUT, M_STARTOUT, M_OUTDIV, NM };
+       M_CLKIN, M_STARTIN, M_INDIV, M_CLKOUT, M_STARTOUT, M_OUTDIV, M_OCH, NM = M_OCH + NS };
 #define MIDI_Y (BODY_Y + 20)
-#define CLK_Y (MIDI_Y + 138) /* the MIDI CLOCK rows */
-#define MAP_Y (BODY_Y + 252)
+#define CLK_Y (MIDI_Y + 172) /* the MIDI CLOCK rows */
+#define MAP_Y (BODY_Y + 286)
 #define MAP_COLS 3
 #define MAP_ROWS ((FOOTER_Y - MAP_Y) / MAP_RH)
 #define MAP_CW 213

@@ -427,97 +427,6 @@ int main(int argc, char **argv)
         ui_set_stick_param(SP_BRIGHT);
         ui_set_sticks(0);
     }
-    /* undo: three quick X on string 2's FOLD are one step, STIFF another; a chord change meanwhile stays;
-     * START + LEFT undoes, START + RIGHT redoes, a new change ends the redo */
-    {
-        song_default();
-        while (ui_page() != PAGE_SOUND)
-            next_page();
-        press(BTN_RIGHT);
-        for (int i = 0; i < 6; i++)
-            press(BTN_DOWN); /* string 2's FOLD */
-        ui_tick(1000);
-        int f0 = song.sp[1][SP_FOLD], b0 = song.sp[1][SP_STIFF];
-        for (int i = 0; i < 3; i++)
-            press(BTN_X), ui_tick(100);
-        ui_tick(1000);
-        press(BTN_DOWN), press(BTN_X), ui_tick(1000); /* the next row, STIFF */
-        int f3 = song.sp[1][SP_FOLD], b1 = song.sp[1][SP_STIFF];
-        song.sp[0][SP_NOTE] = 3; /* a chord change, not a press */
-        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
-        int buzz_back = song.sp[1][SP_STIFF] == b0 && song.sp[1][SP_FOLD] == f3;
-        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
-        int fold_back = song.sp[1][SP_FOLD] == f0 && song.sp[0][SP_NOTE] == 3;
-        ui_button(BTN_START, 1), press(BTN_RIGHT), ui_button(BTN_START, 0);
-        int redo = song.sp[1][SP_FOLD] == f3 && song.sp[1][SP_STIFF] == b0;
-        ui_tick(1000);
-        press(BTN_X); /* string 2's STIFF again: what was undone can't come back */
-        int b2 = song.sp[1][SP_STIFF];
-        ui_button(BTN_START, 1), press(BTN_RIGHT), ui_button(BTN_START, 0);
-        int redo_gone = song.sp[1][SP_STIFF] == b2 && song.sp[1][SP_FOLD] == f3;
-        int playing = live.playing;
-        for (int i = 0; i < 7; i++)
-            press(BTN_UP);
-        press(BTN_LEFT);
-        while (ui_page() != PAGE_PLAY)
-            next_page();
-        song_default();
-        printf("undo: FOLD %d -> %d in one step, STIFF %d -> %d; undo STIFF %d, undo FOLD (the chord kept) %d, redo %d, a new "
-               "change ends the redo %d, START still %s: %d\n", f0, f3, b0, b1, buzz_back, fold_back, redo, redo_gone,
-               playing ? "playing" : "stopped", f3 == f0 + 3 && b1 == b0 + 1 && buzz_back && fold_back && redo && redo_gone);
-    }
-    /* copy and paste: on RHYTHM, string 1's rings onto string 3 (its sound and tuning stay), undone in one step */
-    {
-        song_default();
-        while (ui_page() != PAGE_RHYTHM)
-            next_page();
-        ui_tick(1000);
-        Song was = song;
-        ui_button(BTN_START, 1), press(BTN_UP), ui_button(BTN_START, 0); /* string 1 (the cursor's first column) */
-        press(BTN_RIGHT), press(BTN_RIGHT);
-        ui_button(BTN_START, 1), press(BTN_DOWN), ui_button(BTN_START, 0);
-        int rings = 1, kept = 1;
-        for (int p = 0; p < NSP; p++) {
-            int ringp = (p >= SP_PON && p <= SP_RATE) || p == SP_PCHANCE || p == SP_BCHANCE || (p >= SP_PPHASE && p <= SP_BLEN);
-            if (ringp)
-                rings &= song.sp[2][p] == was.sp[0][p];
-            else
-                kept &= song.sp[2][p] == was.sp[2][p];
-        }
-        int others = !memcmp(song.sp[1], was.sp[1], sizeof song.sp[1]) && !memcmp(song.sp[0], was.sp[0], sizeof song.sp[0]);
-        ui_tick(1000);
-        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
-        int undone = !memcmp(song.sp[2], was.sp[2], sizeof song.sp[2]);
-        press(BTN_LEFT), press(BTN_LEFT);
-        while (ui_page() != PAGE_PLAY)
-            next_page();
-        song_default();
-        printf("copy and paste: string 1's rings onto 3 %d, its sound and tuning kept %d, the others untouched %d, "
-               "undone in one step %d: %d\n", rings, kept, others, undone, rings && kept && others && undone);
-    }
-    /* help: START + X on SOUND over string 2's DECAY; any press closes it and does nothing else */
-    {
-        song_default();
-        while (ui_page() != PAGE_SOUND)
-            next_page();
-        press(BTN_RIGHT);
-        for (int i = 0; i < 4; i++)
-            press(BTN_DOWN); /* VOICE, NOTE, HARM, BOW, DECAY */
-        ui_button(BTN_START, 1), press(BTN_X), ui_button(BTN_START, 0);
-        int open = ui_help_open(), page_kept = ui_page() == PAGE_SOUND, playing = live.playing;
-        ui_tick(10);
-        shot(out, "help", fb);
-        int decay = song.sp[1][SP_DECAY];
-        press(BTN_X); /* closes it; the value stays */
-        int closed = !ui_help_open() && song.sp[1][SP_DECAY] == decay && live.playing == playing;
-        for (int i = 0; i < 4; i++)
-            press(BTN_UP);
-        press(BTN_LEFT);
-        while (ui_page() != PAGE_PLAY)
-            next_page();
-        printf("help: START + X opens it %d over the page %d, a press closes it and does nothing else %d: %d\n", open,
-               page_kept, closed, open && page_kept && closed);
-    }
     /* controls on PLAY, as on HI5 and RadioScan: A on/off, B / X fewer / more
      * pulses, L2 + X rotate, Y new pattern; R1 pages without stopping the
      * drone; a plain START tap stops it; L2 plucks */
@@ -3225,7 +3134,7 @@ int main(int argc, char **argv)
                 press(BTN_UP);
             for (int i = 0; i < 6; i++)
                 press(BTN_LEFT);
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; /* past the voices' channels in and out, KEYS and PLAY */ i++)
                 press(BTN_DOWN);
             int g[7];
             press(BTN_Y); /* CLOCK IN off */
@@ -3252,7 +3161,7 @@ int main(int argc, char **argv)
             press(BTN_LEFT), press(BTN_DOWN), press(BTN_X); /* CLOCK OUT on */
             ok &= song.gp[GP_MIDI] == MIDI_AUTO && song.gp[GP_MIDISTART] == 0 && midi_cfg.start_out == 1 &&
                   midi_cfg.in_div == CLKDIV_X1 && midi_cfg.out_div == CLKDIV_X1;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
                 press(BTN_UP);
             printf("midi clock switches: CLOCK IN off -> SEND, CLOCK OUT off -> OFF, CLOCK IN on -> FOLLOW, START IN "
                    "off -> IGNORE, START OUT off, OUT DIV x2, IN DIV 1/2, and all back (1: %d)\n", ok);
@@ -4131,6 +4040,156 @@ int main(int argc, char **argv)
         printf("update prompt: shown %d, page and drone kept %d, the bow let go %d, A installs %d, B closes it %d, "
                "buttons back %d\n", shown, kept, let_go, started, closed, buttons_back);
         ui_set_update(NULL, NULL);
+    }
+    /* undo: three quick X on string 2's FOLD are one step, STIFF another; a chord change meanwhile stays;
+     * START + LEFT undoes, START + RIGHT redoes, a new change ends the redo */
+    {
+        song_default();
+        engine_set_playing(1);
+        while (ui_page() != PAGE_SOUND)
+            next_page();
+        for (int i = 0; i < 16; i++)
+            press(BTN_UP); /* the first row */
+        for (int i = 0; i < 6; i++)
+            press(BTN_LEFT); /* string 1 */
+        press(BTN_RIGHT);
+        for (int i = 0; i < 6; i++)
+            press(BTN_DOWN); /* string 2's FOLD */
+        ui_tick(1000);
+        int f0 = song.sp[1][SP_FOLD], b0 = song.sp[1][SP_STIFF];
+        for (int i = 0; i < 3; i++)
+            press(BTN_X), ui_tick(100);
+        ui_tick(1000);
+        press(BTN_DOWN), press(BTN_X), ui_tick(1000); /* the next row, STIFF */
+        int f3 = song.sp[1][SP_FOLD], b1 = song.sp[1][SP_STIFF];
+        song.sp[0][SP_NOTE] = 3; /* a chord change, not a press */
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int buzz_back = song.sp[1][SP_STIFF] == b0 && song.sp[1][SP_FOLD] == f3;
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int fold_back = song.sp[1][SP_FOLD] == f0 && song.sp[0][SP_NOTE] == 3;
+        ui_button(BTN_START, 1), press(BTN_RIGHT), ui_button(BTN_START, 0);
+        int redo = song.sp[1][SP_FOLD] == f3 && song.sp[1][SP_STIFF] == b0;
+        ui_tick(1000);
+        press(BTN_X); /* string 2's STIFF again: what was undone can't come back */
+        int b2 = song.sp[1][SP_STIFF];
+        ui_button(BTN_START, 1), press(BTN_RIGHT), ui_button(BTN_START, 0);
+        int redo_gone = song.sp[1][SP_STIFF] == b2 && song.sp[1][SP_FOLD] == f3;
+        int playing = live.playing;
+        for (int i = 0; i < 7; i++)
+            press(BTN_UP);
+        press(BTN_LEFT);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        song_default();
+        printf("undo: FOLD %d -> %d in one step, STIFF %d -> %d; undo STIFF %d, undo FOLD (the chord kept) %d, redo %d, a new "
+               "change ends the redo %d, START still %s: %d\n", f0, f3, b0, b1, buzz_back, fold_back, redo, redo_gone,
+               playing ? "playing" : "stopped", f3 == f0 + 3 && b1 == b0 + 1 && buzz_back && fold_back && redo && redo_gone);
+    }
+    /* copy and paste: on RHYTHM, string 1's rings onto string 3 (its sound and tuning stay), undone in one step */
+    {
+        song_default();
+        while (ui_page() != PAGE_RHYTHM)
+            next_page();
+        ui_tick(1000);
+        Song was = song;
+        ui_button(BTN_START, 1), press(BTN_UP), ui_button(BTN_START, 0); /* string 1 (the cursor's first column) */
+        press(BTN_RIGHT), press(BTN_RIGHT);
+        ui_button(BTN_START, 1), press(BTN_DOWN), ui_button(BTN_START, 0);
+        int rings = 1, kept = 1;
+        for (int p = 0; p < NSP; p++) {
+            int ringp = (p >= SP_PON && p <= SP_RATE) || p == SP_PCHANCE || p == SP_BCHANCE || (p >= SP_PPHASE && p <= SP_BLEN);
+            if (ringp)
+                rings &= song.sp[2][p] == was.sp[0][p];
+            else
+                kept &= song.sp[2][p] == was.sp[2][p];
+        }
+        int others = !memcmp(song.sp[1], was.sp[1], sizeof song.sp[1]) && !memcmp(song.sp[0], was.sp[0], sizeof song.sp[0]);
+        ui_tick(1000);
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int undone = !memcmp(song.sp[2], was.sp[2], sizeof song.sp[2]);
+        press(BTN_LEFT), press(BTN_LEFT);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        song_default();
+        printf("copy and paste: string 1's rings onto 3 %d, its sound and tuning kept %d, the others untouched %d, "
+               "undone in one step %d: %d\n", rings, kept, others, undone, rings && kept && others && undone);
+    }
+    /* help: START + X on SOUND over string 2's DECAY; any press closes it and does nothing else */
+    {
+        song_default();
+        while (ui_page() != PAGE_SOUND)
+            next_page();
+        press(BTN_RIGHT);
+        for (int i = 0; i < 4; i++)
+            press(BTN_DOWN); /* VOICE, NOTE, HARM, BOW, DECAY */
+        ui_button(BTN_START, 1), press(BTN_X), ui_button(BTN_START, 0);
+        int open = ui_help_open(), page_kept = ui_page() == PAGE_SOUND, playing = live.playing;
+        ui_tick(10);
+        shot(out, "help", fb);
+        int decay = song.sp[1][SP_DECAY];
+        press(BTN_X); /* closes it; the value stays */
+        int closed = !ui_help_open() && song.sp[1][SP_DECAY] == decay && live.playing == playing;
+        for (int i = 0; i < 4; i++)
+            press(BTN_UP);
+        press(BTN_LEFT);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        printf("help: START + X opens it %d over the page %d, a press closes it and does nothing else %d: %d\n", open,
+               page_kept, closed, open && page_kept && closed);
+    }
+    /* NOTE OUT (midi.c): string 1's ring hits as notes on channel 3, each sent
+     * when it is heard, each let go before it comes again; the rest stay
+     * silent, nothing is left sounding at STOP, and with it off nothing is
+     * queued at all */
+    {
+        song_default();
+        engine_init(RATE);
+        engine_set_playing(1);
+        song.gp[GP_CHANGES] = 0;
+        for (int s = 0; s < NS; s++)
+            midi_cfg.out_ch[s] = s == 0 ? 3 : 0;
+        engine_hits_on = 1;
+        int ons = 0, offs = 0, other = 0, late = 0, overlap = 0, rings = 0, up[128] = {0}, vlo = 127, vhi = 0;
+        float last = 0;
+        uint8_t b[192];
+        int blocks = (int)(16 * 60.0 / song.gp[GP_BPM] * 100); /* 4 bars in 10 ms blocks */
+        for (int i = 0; i < blocks; i++) {
+            engine_render(pcm, RATE / 100);
+            int rang = live.flash[0][0] > last + 0.3f, sent = 0;
+            rings += rang;
+            last = live.flash[0][0];
+            double heard = engine_position();
+            int n = midi_noteout_step(heard, 1, b, sizeof b);
+            for (int j = 0; j + 3 <= n; j += 3) {
+                int st = b[j] & 0xf0, ch = b[j] & 15, nt = b[j + 1] & 127;
+                other |= ch != 2;
+                if (st == 0x90) {
+                    sent++, ons++, overlap |= up[nt] > 0, up[nt]++;
+                    vlo = b[j + 2] < vlo ? b[j + 2] : vlo, vhi = b[j + 2] > vhi ? b[j + 2] : vhi;
+                }
+                else if (st == 0x80)
+                    offs++, up[nt]--;
+            }
+            late += sent != rang; /* sent in the block it was heard in */
+        }
+        EngineHit h;
+        int n = midi_noteout_step(engine_position(), 0, b, sizeof b); /* STOP */
+        for (int j = 0; j + 3 <= n; j += 3)
+            offs += (b[j] & 0xf0) == 0x80;
+        engine_hits_on = 0;
+        for (int s = 0; s < NS; s++)
+            midi_cfg.out_ch[s] = 0;
+        int quiet = 1;
+        for (int i = 0; i < 200; i++)
+            engine_render(pcm, RATE / 100);
+        quiet = !engine_take_hit(&h) && midi_noteout_step(engine_position(), 1, b, sizeof b) == 0;
+        int ok = ons > 0 && abs(ons - rings) <= 1 && !other && !overlap && offs == ons && !late && quiet && vlo >= 1 &&
+                 vhi <= 127;
+        printf("note out: string 1's %d ring hits, %d notes on channel 3, %d let go, others silent %d, "
+               "never doubled %d, each in the block it sounds %d, velocity %d..%d, off: nothing queued %d: %d\n",
+               rings, ons, offs, !other, !overlap, !late, vlo, vhi, quiet, ok);
+        song_default();
+        engine_init(RATE);
     }
     free(pcm);
     return 0;

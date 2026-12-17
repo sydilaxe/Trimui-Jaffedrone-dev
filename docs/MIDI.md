@@ -8,11 +8,11 @@ from any page.
 
 | Function | Transmitted | Recognized | Remarks |
 |---|---|---|---|
-| Basic channel | none | 1-16 (any) | Each voice can have a channel of its own (the MIDI page); every other channel (or the KEYS channel, when set) plays the voice selected on PLAY. `JD_MIDI_NOTES=CHANNELS` gives voices 1-5 channels 1-5 until the page sets them. |
+| Basic channel | 1-16 (NOTE OUT) | 1-16 (any) | Each voice can have a channel of its own (the MIDI page); every other channel (or the KEYS channel, when set) plays the voice selected on PLAY. `JD_MIDI_NOTES=CHANNELS` gives voices 1-5 channels 1-5 until the page sets them. |
 | Mode | none | Omni on, poly | |
-| Note number | none | 0-127 | The channel's voice at the key's pitch (plus SHIFT, snapped to the song's scale with SNAP), on key voices of their own (eight in all, up to POLY a voice; one more key on a voice takes the place of its key held longest). PLAY: pluck and bow, pluck, bow or strike; HOLD: as PLAY MODE, while held, or latched (the key again lets go). Keys sound with the drone stopped and never start it. |
-| Velocity: note on | none | yes | How hard the note is plucked, and the bow's swell; VEL on the MIDI page sets how much it matters. |
-| Velocity: note off | none | no | |
+| Note number | 0-127 (NOTE OUT) | 0-127 | The channel's voice at the key's pitch (plus SHIFT, snapped to the song's scale with SNAP), on key voices of their own (eight in all, up to POLY a voice; one more key on a voice takes the place of its key held longest). PLAY: pluck and bow, pluck, bow or strike; HOLD: as PLAY MODE, while held, or latched (the key again lets go). Keys sound with the drone stopped and never start it. Out: each voice's OUT (the MIDI page, under its channel; OFF at first) sends its ring hits as notes on that channel, at the string's pitch rounded to the nearest note, as they are heard (the sound's latency waited out, like the clock); each is let go at 90% of the ring's step, or just before the same note comes again, and all at STOP. Nothing is queued while every OUT is off. |
+| Velocity: note on | yes | yes | How hard the note is plucked, and the bow's swell; VEL on the MIDI page sets how much it matters. Out: how hard the ring hit it (its ACCENT and LOOSE included). |
+| Velocity: note off | 0 | no | |
 | Aftertouch: key | none | yes | Moves what TOUCH picks (below), on that key's note only. |
 | Aftertouch: channel | none | yes | Moves what TOUCH picks, on the channel's keys without their own. |
 | Pitch bend | none | yes | ±BEND semitones (the MIDI page: 1-24, 2 at first). |

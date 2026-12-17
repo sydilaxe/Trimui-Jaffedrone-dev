@@ -42,7 +42,8 @@ const ParamDef m_defs[NM] = {{"CH", 0, 16}, {"CH", 0, 16}, {"CH", 0, 16}, {"CH",
                                     {"MOD", 0, NMT - 1}, {"BEND", 1, 24}, {"PLAY", 0, NKP - 1},
                                     {"HOLD", 0, NKH - 1}, {"SHIFT", -24, 24}, {"SNAP", 0, 1}, {"POLY", 1, 4},
                                     {"CLOCK IN", 0, 1}, {"START IN", 0, 1}, {"IN DIV", 0, NCLKDIV - 1},
-                                    {"CLOCK OUT", 0, 1}, {"START OUT", 0, 1}, {"OUT DIV", 0, NCLKDIV - 1}};
+                                    {"CLOCK OUT", 0, 1}, {"START OUT", 0, 1}, {"OUT DIV", 0, NCLKDIV - 1},
+                                    {"OUT", 0, 16}, {"OUT", 0, 16}, {"OUT", 0, 16}, {"OUT", 0, 16}, {"OUT", 0, 16}};
 int clk_in(void) { return song.gp[GP_MIDI] == MIDI_AUTO || song.gp[GP_MIDI] == MIDI_FOLLOW; }
 int clk_out(void) { return song.gp[GP_MIDI] == MIDI_AUTO || song.gp[GP_MIDI] == MIDI_SEND; }
 void set_clk(int in, int out)
@@ -69,7 +70,7 @@ int *m_ref(int b)
     case M_SHIFT: return &midi_cfg.shift;
     case M_SNAP: return &midi_cfg.snap;
     case M_POLY: return &midi_cfg.poly;
-    default: return &midi_cfg.vch[b - M_VCH];
+    default: return b >= M_OCH ? &midi_cfg.out_ch[b - M_OCH] : &midi_cfg.vch[b - M_VCH];
     }
 }
 int map_top; /* the first row of the map shown */
@@ -222,6 +223,9 @@ void midi_save(void)
     fprintf(f, "vch");
     for (int s = 0; s < NS; s++)
         fprintf(f, " %d", midi_cfg.vch[s]);
+    fprintf(f, "\noch");
+    for (int s = 0; s < NS; s++)
+        fprintf(f, " %d", midi_cfg.out_ch[s]);
     fprintf(f, "\nkeys %d\nvel %d\nat %d\nmod %d\nbend %d\nplay %d\nhold %d\nshift %d\nsnap %d\npoly %d\nstartout %d\nindiv %d\noutdiv %d\nmaps %d\n",
             midi_cfg.keys_ch, midi_cfg.vel, midi_cfg.at_to, midi_cfg.mod_to, midi_cfg.bend, midi_cfg.play, midi_cfg.hold,
             midi_cfg.shift, midi_cfg.snap, midi_cfg.poly, midi_cfg.start_out, midi_cfg.in_div, midi_cfg.out_div, nccm);
@@ -247,6 +251,9 @@ void ui_midi_load(void)
         if (sscanf(ln, "vch %d %d %d %d %d", &a[0], &a[1], &a[2], &a[3], &a[4]) == 5)
             for (int s = 0; s < NS; s++)
                 midi_cfg.vch[s] = clampi(a[s], 0, 16);
+        else if (sscanf(ln, "och %d %d %d %d %d", &a[0], &a[1], &a[2], &a[3], &a[4]) == 5)
+            for (int s = 0; s < NS; s++)
+                midi_cfg.out_ch[s] = clampi(a[s], 0, 16);
         else if (sscanf(ln, "keys %d", &a[0]) == 1)
             midi_cfg.keys_ch = clampi(a[0], 0, 16);
         else if (sscanf(ln, "vel %d", &a[0]) == 1)

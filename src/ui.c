@@ -573,10 +573,12 @@ void layout(int pg)
     case PAGE_MIDI:
         for (int s = 0; s < NS; s++)
             cell(s * cw + 3, MIDI_Y, cw - 6, 31, CK_M, 0, M_VCH + s);
+        for (int s = 0; s < NS; s++)
+            cell(s * cw + 3, MIDI_Y + 34, cw - 6, 31, CK_M, 0, M_OCH + s);
         for (int i = 0; i < 5; i++)
-            cell(i * cw + 3, MIDI_Y + 52, cw - 6, 31, CK_M, 0, M_KEYS + i);
+            cell(i * cw + 3, MIDI_Y + 86, cw - 6, 31, CK_M, 0, M_KEYS + i);
         for (int i = 0; i < 5; i++)
-            cell(i * cw + 3, MIDI_Y + 86, cw - 6, 31, CK_M, 0, M_PLAY + i);
+            cell(i * cw + 3, MIDI_Y + 120, cw - 6, 31, CK_M, 0, M_PLAY + i);
         for (int i = 0; i < 6; i++)
             cell(3 + (i % 3) * 213, CLK_Y + (i / 3) * 34, 207, 31, CK_M, 0, M_CLKIN + i);
         ccm_ready();
@@ -633,7 +635,9 @@ void cell_format(const Cell *c, char *v, int n)
     case CK_MAP: snprintf(v, n, "CC %d", c->a < nccm ? ccm[(int)c->a].cc : 0); break;
     case CK_M: {
         int x = *m_ref(c->b);
-        if (c->b < M_KEYS || c->b == M_KEYS)
+        if (c->b >= M_OCH)
+            snprintf(v, n, x ? "CH %d" : "OFF", x);
+        else if (c->b < M_KEYS || c->b == M_KEYS)
             snprintf(v, n, x ? "CH %d" : c->b == M_KEYS ? "ANY" : "OFF", x);
         else if (c->b == M_AT || c->b == M_MOD)
             snprintf(v, n, "%s", midi_target_name(x));
@@ -649,7 +653,7 @@ void cell_format(const Cell *c, char *v, int n)
             snprintf(v, n, "%s", x ? "SCALE" : "OFF");
         else if (c->b == M_INDIV || c->b == M_OUTDIV)
             snprintf(v, n, "%s", midi_clkdiv_name(x));
-        else if (c->b >= M_CLKIN)
+        else if (c->b >= M_CLKIN && c->b < M_OCH)
             snprintf(v, n, "%s", x ? "ON" : "OFF");
         else
             snprintf(v, n, "%d", x);
@@ -761,6 +765,8 @@ void set_cell(const Cell *c, const ParamDef *d, int *v, int nv)
             snprintf(nm, sizeof nm, "%d %s", c->a + 1, sparam_name(c->a, c->b));
         else if (c->kind == CK_M && c->b < M_KEYS)
             snprintf(nm, sizeof nm, "VOICE %d CH", c->b - M_VCH + 1);
+        else if (c->kind == CK_M && c->b >= M_OCH)
+            snprintf(nm, sizeof nm, "VOICE %d NOTE OUT", c->b - M_OCH + 1);
         else if (c->kind == CK_L)
             snprintf(nm, sizeof nm, "LFO%d %s", c->a + 1, d->name);
         else
@@ -786,6 +792,8 @@ void set_cell(const Cell *c, const ParamDef *d, int *v, int nv)
             song.gp[GP_MIDISTART] = !nv;
             say("%s", nv ? "START IN: STARTS AND STOPS WITH THE CLOCK" : "START IN OFF: THE CLOCK'S TEMPO ONLY");
         }
+        if (c->kind == CK_M && c->b >= M_OCH)
+            say("VOICE %d NOTE OUT %s", c->b - M_OCH + 1, nv ? "ON: ITS RING HITS SENT AS NOTES" : "OFF");
         if (c->kind == CK_M && c->b == M_STARTOUT)
             say("%s", nv ? "START OUT: START AND STOP SENT WITH THE CLOCK" : "START OUT OFF: THE CLOCK ALONE");
         if (c->kind == CK_M && (c->b == M_INDIV || c->b == M_OUTDIV)) {

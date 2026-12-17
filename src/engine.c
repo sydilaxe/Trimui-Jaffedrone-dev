@@ -734,6 +734,32 @@ int engine_lane_hit(int s, int r, int64_t k)
     }
     return hit;
 }
+/* NOTE OUT's queue: one writer (the voices' thread), one reader (midi.c's sender) */
+#define NHITQ 256
+volatile int engine_hits_on;
+static EngineHit hitq[NHITQ];
+static unsigned hit_w, hit_r;
+static void hit_push(int s, float amp, double pos, float len)
+{
+    unsigned w = hit_w;
+    if (w - __atomic_load_n(&hit_r, __ATOMIC_ACQUIRE) >= NHITQ)
+        return; /* the reader is behind: this one is dropped */
+    EngineHit *h = &hitq[w % NHITQ];
+    h->s = s, h->note = engine_string_pitch(s), h->pos = pos, h->len = len;
+    int v = (int)(20.f + 107.f * amp / 1.275f); /* the hardest: 0.85, half again with ACCENT */
+    h->vel = v < 1 ? 1 : v > 127 ? 127 : v;
+    __atomic_store_n(&hit_w, w + 1, __ATOMIC_RELEASE);
+}
+int engine_take_hit(EngineHit *h)
+{
+    unsigned r = hit_r;
+    if (r == __atomic_load_n(&hit_w, __ATOMIC_ACQUIRE))
+        return 0;
+    *h = hitq[r % NHITQ];
+    __atomic_store_n(&hit_r, r + 1, __ATOMIC_RELEASE);
+    return 1;
+}
+
 static void on_step(int64_t k)
 {
     /* PHASE: on each bar, the rings due turn on a step */
@@ -815,6 +841,8 @@ static void on_step(int64_t k)
                 int first = ((i - rot) % steps + steps) % steps == 0;
                 float amp = first ? 0.85f : 0.55f - 0.25f * loose + (0.2f + 0.45f * loose) * frand();
                 float acc = P[SP_ACCENT] / 100.f;
+                if (engine_hits_on) /* NOTE OUT: where the hit falls, its lateness too */
+                    hit_push(s, amp * (1.f + 0.5f * acc), k / 6.0 + late * (bpm_f / 15.0 / sr), div / 6.f * 0.9f);
                 if (late > 0)
                     h->pluck_n = late, h->amp = amp, h->acc = acc;
                 else
