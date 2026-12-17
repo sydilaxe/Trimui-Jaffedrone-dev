@@ -1067,6 +1067,12 @@ void ui_draw(uint32_t *fb)
         free(splash_px);
         splash_px = NULL;
     }
+    if (help_on) { /* START + X: help over the page (the header stays) */
+        draw_header();
+        help_draw();
+        draw_toast();
+        return;
+    }
     if (page == PAGE_PLAY && quiet) {
         draw_quiet();
         draw_update();

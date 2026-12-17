@@ -137,3 +137,6 @@ extern int bat_pct, bat_chg; /* the battery (ui_set_battery): -1 none */
  * is the same step) */
 void undo_before(void);
 void undo_after(int key);
+/* help (ui_help.c): START + X opens it, any button closes it */
+extern int help_on;
+void help_draw(void);

@@ -38,6 +38,7 @@ int ui_selected_string(void);      /* the string hand playing plays (the sticks,
 int ui_scrub_ring(int moved);
 int ui_lanes(void); /* PLAY shows the lanes (START + Y) */
 int ui_page(void); /* the page shown (PAGE_PLAY ..) */
+int ui_help_open(void); /* START + X: the help is up */
 void ui_notice(const char *msg);
 void ui_set_battery(int pct, int charging); /* the header's gauge (-1: no battery); a word at 15% and 5% */
 /* MIDI CC: a setting by its CC number, as the MIDI page maps them (learned,

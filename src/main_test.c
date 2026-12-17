@@ -495,6 +495,29 @@ int main(int argc, char **argv)
         printf("copy and paste: string 1's rings onto 3 %d, its sound and tuning kept %d, the others untouched %d, "
                "undone in one step %d: %d\n", rings, kept, others, undone, rings && kept && others && undone);
     }
+    /* help: START + X on SOUND over string 2's DECAY; any press closes it and does nothing else */
+    {
+        song_default();
+        while (ui_page() != PAGE_SOUND)
+            next_page();
+        press(BTN_RIGHT);
+        for (int i = 0; i < 4; i++)
+            press(BTN_DOWN); /* VOICE, NOTE, HARM, BOW, DECAY */
+        ui_button(BTN_START, 1), press(BTN_X), ui_button(BTN_START, 0);
+        int open = ui_help_open(), page_kept = ui_page() == PAGE_SOUND, playing = live.playing;
+        ui_tick(10);
+        shot(out, "help", fb);
+        int decay = song.sp[1][SP_DECAY];
+        press(BTN_X); /* closes it; the value stays */
+        int closed = !ui_help_open() && song.sp[1][SP_DECAY] == decay && live.playing == playing;
+        for (int i = 0; i < 4; i++)
+            press(BTN_UP);
+        press(BTN_LEFT);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        printf("help: START + X opens it %d over the page %d, a press closes it and does nothing else %d: %d\n", open,
+               page_kept, closed, open && page_kept && closed);
+    }
     /* controls on PLAY, as on HI5 and RadioScan: A on/off, B / X fewer / more
      * pulses, L2 + X rotate, Y new pattern; R1 pages without stopping the
      * drone; a plain START tap stops it; L2 plucks */
