@@ -165,6 +165,8 @@ jobs:
           grep -q "^copy and paste: .*: 1$" $r
           grep -q "^help: .*: 1$" $r
           grep -q "^note out: .*: 1$" $r
+          grep -q "^paired cells: .*: 1$" $r
+          grep -q "^help everywhere: .*: 1$" $r
           grep -q "^snapshots: .*: 1$" $r
           grep -q "^preset chain: .*: 1$" $r
           grep -q "^input: .*: 1$" $r

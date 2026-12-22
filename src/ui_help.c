@@ -139,9 +139,9 @@ static const char *const help_latch[] = {"LEFT RIGHT|string", "L2|pluck it on / 
                                          "L2+R2|harmonic", "B held|harmonic", "UP DOWN|RELEASE", "X Y|bow ATTACK",
                                          "A|let them all go", "START+L2|mallet", "START+A|back to RINGS", NULL};
 static const char *const help_edit[] = {"D-PAD|move", "X B|more / less", "L2+X B|one step", "Y|dice", "A|mute the string",
-                                        "L2|pluck it", "R2+X B on VOICE|family", NULL};
+                                        "L2|pluck it", "R2+X B Y|a pair's second", "R2+X B on VOICE|family", NULL};
 static const char *const help_rhythm[] = {"D-PAD|move", "X B|more / less", "Y|dice", "A|the ring on / off", "L2|pluck",
-                                          NULL};
+                                          "R2+X B Y|a pair's second", "L2+X B|one step", NULL};
 static const char *const help_mix[] = {"D-PAD|move", "X B|more / less", "Y|dice", "A|mute the string", "L2|pluck it",
                                        "START+L2|store snapshot A", "START+R2|store snapshot B",
                                        "A on MORPH|crossfade", NULL};
@@ -238,6 +238,21 @@ void help_draw(void)
                  : c->kind == CK_SLOT ? "A ten-song memory: sound, rings, tuning and chord memory. The Wi-Fi, "
                                         "output and MIDI clock settings stay as they are when one loads."
                                       : "A CC and the setting it moves. A learns it again, R2 + Y forgets it.";
+            if (c->b2 >= 0 && (c->kind == CK_S || c->kind == CK_F)) { /* a pair: both, the second on R2 */
+                Cell c2 = *c;
+                c2.b = c->b2, c2.b2 = -1;
+                const ParamDef *d2;
+                cell_ref(&c2, &d2);
+                char v2[32];
+                cell_format(&c2, v2, sizeof v2);
+                const char *nm2 = c->kind == CK_S ? sparam_name(c->a, c->b2) : d2->name;
+                size_t l = strlen(name);
+                snprintf(name + l, sizeof name - l, "   %s: %s", nm2, v2);
+                static char both[400];
+                snprintf(both, sizeof both, "B / X: %s  R2 + B / X, %s: %s", what ? what : "", nm2,
+                         c->kind == CK_S ? help_sp[(int)c->b2] : help_fx[(int)c->b2]);
+                what = both;
+            }
         }
     }
     gfx_fill(8, y - 4, SCREEN_W - 16, 26, C_PANEL2);

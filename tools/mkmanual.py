@@ -429,19 +429,33 @@ def build(out):
           Paragraph("Every ring setting of every string on one page, to the number, and the ones that make the "
                     "rings move, as AmbleLite's percussion lanes move. " + B("B") + " / " + B("X") + " lower or "
                     "raise a row (hold " + B("L2") + ": one step at a time), " + B("Y") + " rolls the dice on it; " + B("A") + " on a ring's rows switches that ring on or off.", P),
-          ImageFlow("rhythm", 300), Spacer(1, 6),
+          Paragraph("Settings that belong together share a cell, one above the other: nine rows in place of "
+                    "sixteen. " + B("B") + " / " + B("X") + " move the upper one; hold " + B("R2") + " and "
+                    + B("B") + " / " + B("X") + " (or " + B("Y") + ", the dice) move the lower one, which lights "
+                    "up while " + B("R2") + " is held. The footer names both.", P),
+          Table([[ImageFlow("rhythm", 240), ImageFlow("rhythm_pair", 240)],
+                 [Paragraph("RHYTHM: RATE, then each ring's PATTERN and TURN, COMP, the bow ring's TIME, "
+                            "the GROOVE and LOOSE.", SMALL),
+                  Paragraph(B("R2") + " held on string 1's pattern: STEPS lit, the footer says what each "
+                            "button moves.", SMALL)]], colWidths=(250, 250)), Spacer(1, 6),
           table([("RATE", "the pluck ring's step (the bow ring's too, unless it has its own): a note value in "
                           "a feel, as on PLAY"),
-                 ("P / B STEPS, PULSES, ROTATE", "the pluck ring and the bow ring, as on PLAY"),
+                 ("P / B PULSES · STEPS", "the pattern: pulses on " + B("B") + " / " + B("X") + ", steps with "
+                                          + B("R2") + ", as on PLAY"),
+                 ("P / B ROTATE · PHASE", "the turn: rotate now on " + B("B") + " / " + B("X") + ", PHASE with "
+                                          + B("R2") + " (below)"),
                  ("P / B PHASE", "the ring turns on one step every 16, 8, 4, 2 or 1 bars, so strings drift "
                                  "against each other and come back in line (Reich's phasing); START brings it "
                                  "back home. On PLAY the pattern swings round as it turns"),
                  ("COMP", "interlock, as a gamelan's paired parts: the pluck ring listens to the previous "
                           "string's (string 1 to string 5). AVOID leaves out the hits that land with that "
                           "ring's; FILL plays each of its own steps on which that ring is silent"),
+                 ("B RATE · B LEN", "the bow ring's time: its own step (SAME: RATE's), and with " + B("R2") +
+                                    " how long a pulse holds the bow (below)"),
                  ("B RATE", "the bow ring's own step (SAME: RATE's)"),
                  ("B LEN", "how long a bow pulse holds the bow open: STEP (until the next step), 1/4, 1/2, "
                            "3/4 of a step for short swells, or 2, 3, 4, 8 steps through the rests"),
+                 ("SWING · FEEL", "the groove: how much on " + B("B") + " / " + B("X") + ", its shape with " + B("R2")),
                  ("SWING", "how far every other hit is held back, up to half a step"),
                  ("FEEL", "the shape of the hold over four steps: SWING (the 2nd and 4th late), LILT (a rolling "
                           "late-later-latest), DRAG (later and later) or LIMP (only the 3rd)"),
@@ -551,10 +565,14 @@ def build(out):
                          "REED, DOUBLE, FLUTE, FREE, RECORDER, BANSURI) or one of nine struck voices (see "
                          "Struck voices). " + B("R2") + " + " + B("B") + " / " + B("X") + " on VOICE jumps to "
                          "the previous / next family; " + B("B") + " / " + B("X") + " alone step one at a time. "
-                         "The rows below follow the voice: a string has BOW, DECAY, BRIGHT, FOLD, STIFF, POS and "
-                         "BUZZ; a wind BREATH, AIR, EMBOUCH, VIBRATO and GROWL; a struck voice BOW, RING, MALLET, "
-                         "STRETCH, SPOT, SIZZLE and SING. The shared row holds COUPLE, BODY, its TYPE, the winds' "
-                         "BORE and CUTOFF; the last row the sympathetic strings.", P))]
+                         "The rows below follow the voice. Six rows hold its ten settings: two of them share a "
+                         "cell, the upper on " + B("B") + " / " + B("X") + ", the lower on " + B("R2") + " + " +
+                         B("B") + " / " + B("X") + " (and " + B("R2") + " + " + B("Y") + " for its dice), lit "
+                         "while " + B("R2") + " is held. A string: NOTE · HARM, BOW, DECAY, BRIGHT, STIFF · POS, "
+                         "FOLD · BUZZ; a wind: NOTE · REG, BREATH, AIR, BRIGHT, EMBOUCH · VIBRATO, FOLD · GROWL; a "
+                         "struck voice: NOTE · SING, BOW, RING, MALLET, STRETCH · SPOT, FOLD · SIZZLE. The shared "
+                         "row holds COUPLE, BODY · TYPE, the winds' BORE and CUTOFF; the last row the sympathetic "
+                         "strings: how many · their tuning, their octave, LEVEL · RING.", P))]
     s += [Spacer(1, 4),
           Table([[ImageFlow("compose", 230), ImageFlow("mix", 230)],
                  [Paragraph("<b>COMPOSE</b>: the scale and root (a wheel of the scale's notes, the chord "
@@ -892,8 +910,9 @@ def build(out):
                Paragraph("<b>JD_BEND=7</b> in launch.sh bends up to seven semitones.", SMALL)),
           Paragraph("Choosing the right stick's control", H2),
           side(Brick("sound_stick", {"RS": 1}, pro=True),
-               Paragraph("On SOUND, move to a row (BOW, DECAY, BRIGHT, FOLD, STIFF, POS, BUZZ or NOTE) and click "
-                         "the right stick " + num(1) + ": its left / right now plays that control. The choice is "
+               Paragraph("On SOUND, move to a row (BOW, DECAY, BRIGHT, STIFF, FOLD or NOTE) and click "
+                         "the right stick " + num(1) + ": its left / right now plays that control (hold " + B("R2") +
+                         " as you click for a cell's lower setting: POS, BUZZ). The choice is "
                          "kept. The rows the stick plays are marked on the selected string's column, and light up "
                          "while the stick moves them; the row shows the value playing.", P),
                Paragraph("The lights", H2),
@@ -908,7 +927,8 @@ def build(out):
     # -------------------------------------------------- help, undo, copy and paste
     s += [Paragraph("Help, undo, copy and paste", H1),
           Paragraph("Four more " + B("START") + " combinations work on every page. The sound goes on through "
-                    "all of them.", P),
+                    "all of them. Every page's footer ends with <b>START+X:HELP</b>, so the help is never "
+                    "more than one press away.", P),
           side(Brick("help", {"START": 1, "X": 1, "DPAD": 2}),
                table([(num(1), B("START") + " + " + B("X"), "help: what the selected control does, and what "
                                                           "the buttons do on this page. Any press closes it "

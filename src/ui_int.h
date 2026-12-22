@@ -47,15 +47,19 @@ enum { CK_S, CK_G, CK_L, CK_F, CK_SLOT, CK_M, CK_MAP }; /* string, global, LFO, 
 typedef struct {
     short x, y, w, h;
     char kind, a, b;
+    char b2; /* a pair's second setting (R2 + B / X edits it), or -1 */
 } Cell;
+const Cell *sel_part(void); /* the selected cell as the buttons edit it: a pair's second while R2 is held */
 #define MAXC 96
-#define NRHY 15
+#define NRHY 9 /* RATE, P PATTERN, P TURN, COMP, B TIME, B PATTERN, B TURN, GROOVE, LOOSE */
 #define RHY_Y (BODY_Y + 24)
-#define RHY_RH 25
+#define RHY_RH 28  /* a row of one setting */
+#define RHY_RH2 46 /* a pair: two lines */
 #define SOUND_Y (BODY_Y + 60)
-#define SOUND_RH 31
+#define SOUND_RH 34
+#define SOUND_RH2 58
 #define ENGINE_Y (BODY_Y + 26)
-#define BAND_Y (SOUND_Y + 9 * SOUND_RH + 4)
+#define BAND_Y (SOUND_Y + 283)
 #define COMP_X 268
 #define COMP_CW 184
 #define LFO_Y (BODY_Y + 260)
@@ -104,6 +108,7 @@ extern Cell cells[MAXC];
 extern int ncell, sel_cell[PAGE_COUNT];
 int row_ring(int p);
 int rhy_y(int r);
+int rhy_h(int r);
 extern char preset_dir[400];
 extern SlotInfo slot_info[NPRESET];
 extern int slots_read;
