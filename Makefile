@@ -25,7 +25,7 @@ BIO_CLOCK := $(BIO)/aclock.c $(BIO)/perflog.c $(BIO)/link.c $(BIO)/linkpos.c $(B
           $(BIO)/midi.c $(BIO)/sync.c
 BIO_AUDIO := $(BIO)/usbaudio.c $(BIO)/duplex.c $(BIO)/aring.c $(BIO)/blinkauto.c $(BIO)/blinkio.c $(BIO)/blink.c \
           $(BIO)/tune.c $(BIO)/kdrv.c $(BIO)/uapanel.c
-SRC    := src/engine.c src/engine_params.c src/engine_harmony.c src/engine_song.c src/ui.c src/ui_midi.c src/ui_draw.c src/ui_help.c src/gfx.c src/log.c src/route.c
+SRC    := src/engine.c src/engine_params.c src/engine_harmony.c src/engine_song.c src/ui.c src/ui_midi.c src/ui_draw.c src/ui_help.c src/gfx.c src/log.c src/route.c $(BIO)/padnav.c
 HDR    := src/engine.h src/engine_int.h src/ui_int.h src/route.h src/ui.h src/gfx.h src/log.h src/font_data.h src/logo_data.h $(wildcard $(BIO)/*.h)
 NET    := src/net.c src/update.c # the self-updater, on the device and in build/jd_update
 PLAT   := src/power.c src/ahead.c src/midi.c src/sticks.c src/main_trimui.c $(BIO_CLOCK) $(BIO_AUDIO)

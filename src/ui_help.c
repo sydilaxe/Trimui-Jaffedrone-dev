@@ -138,16 +138,18 @@ static const char *const help_play[] = {"LEFT RIGHT|string", "UP DOWN|ring", "A|
 static const char *const help_latch[] = {"LEFT RIGHT|string", "L2|pluck it on / let go", "R2|bow it on / let go",
                                          "L2+R2|harmonic", "B held|harmonic", "UP DOWN|RELEASE", "X Y|bow ATTACK",
                                          "A|let them all go", "START+L2|mallet", "START+A|back to RINGS", NULL};
-static const char *const help_edit[] = {"D-PAD|move", "X Y|more / less", "A|mute the string", "B|pluck it", NULL};
-static const char *const help_rhythm[] = {"D-PAD|move", "X Y|more / less", "A|the ring on / off", "B|pluck", NULL};
-static const char *const help_mix[] = {"D-PAD|move", "X Y|more / less", "A|mute the string", "B|pluck it",
+static const char *const help_edit[] = {"D-PAD|move", "X B|more / less", "L2+X B|one step", "Y|dice", "A|mute the string",
+                                        "L2|pluck it", "R2+X B on VOICE|family", NULL};
+static const char *const help_rhythm[] = {"D-PAD|move", "X B|more / less", "Y|dice", "A|the ring on / off", "L2|pluck",
+                                          NULL};
+static const char *const help_mix[] = {"D-PAD|move", "X B|more / less", "Y|dice", "A|mute the string", "L2|pluck it",
                                        "START+L2|store snapshot A", "START+R2|store snapshot B",
                                        "A on MORPH|crossfade", NULL};
-static const char *const help_compose[] = {"D-PAD|move", "X Y|more / less", "B|pluck", NULL};
-static const char *const help_song[] = {"D-PAD|move", "X Y|more / less", "A|load the preset", "X|save to it",
+static const char *const help_compose[] = {"D-PAD|move", "X B|more / less", "Y|dice", "L2|pluck", NULL};
+static const char *const help_song[] = {"D-PAD|move", "X B|more / less", "A|load the preset", "X|save to it",
                                         "R2+Y|clear it", "R2+Y on PROG|clear the chords", "L2+X Y|its bars in the chain",
                                         "L2+A|the chain from it / stop", NULL};
-static const char *const help_midi[] = {"D-PAD|move", "X Y|more / less", "A on the map|learn again", "R2+Y|forget it",
+static const char *const help_midi[] = {"D-PAD|move", "X B|more / less", "A on the map|learn again", "R2+Y|forget it",
                                         NULL};
 static const char *const *const help_page[PAGE_COUNT] = {help_play, help_rhythm, help_edit, help_compose, help_mix,
                                                          help_song, help_midi};

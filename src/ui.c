@@ -2,6 +2,7 @@
  * rooflines, chamfered angular masses, cedar and sandstone against slate,
  * one copper edge catching the light. */
 #include "ui_int.h"
+#include "padnav.h"
 
 #include <stddef.h>
 #include "logo_data.h"
@@ -30,7 +31,13 @@ static int start_used;  /* START took part in a page change */
 /* some button drivers send a quick release and press while a button is
  * held: a bow survives a gap this short, and a pluck is not repeated */
 static int bow_release_ms, l2_up_ms = -1000;
-int held[BTN_COUNT], hold_ms[BTN_COUNT], rep_ms[BTN_COUNT], rep_n[BTN_COUNT];
+int held[BTN_COUNT];
+/* brickio's shared controls: the repeats' pace (the D-pad steady, X / B faster the longer they're held, bigger steps
+ * after a while but never with L2 held) and L2 tapped alone (a pluck, on the settings pages) */
+_Static_assert((int)BTN_UP == (int)PN_UP && (int)BTN_A == (int)PN_A && (int)BTN_L2 == (int)PN_L2 &&
+                   (int)BTN_START == (int)PN_START, "Jaffedrone's buttons are padnav's, in its order");
+static PadNav pad;
+static int pad_ready;
 int quit, changed, now_ms, toast_ms;
 char toast[48];
 
@@ -902,6 +909,17 @@ static void nav(int dx, int dy)
 
 void set_cell(const Cell *c, const ParamDef *d, int *v, int nv);
 
+/* a ring's pulses never more than its steps; editing a ring switches it on */
+static void ring_fix(const Cell *c)
+{
+    if (c->kind == CK_S && (c->b == SP_PSTEPS || c->b == SP_BSTEPS || c->b == SP_PPULSES || c->b == SP_BPULSES)) {
+        int *P = song.sp[(int)c->a], rg = c->b >= SP_BON;
+        if (P[RING_P(rg, 2)] > P[RING_P(rg, 1)])
+            P[RING_P(rg, 2)] = P[RING_P(rg, 1)];
+        P[RING_P(rg, 0)] = 1;
+    }
+}
+
 static void adjust(int dir, int repeats)
 {
     layout(page);
@@ -910,7 +928,7 @@ static void adjust(int dir, int repeats)
     const Cell *c = &cells[sel_cell[page]];
     const ParamDef *d;
     int *v = cell_ref(c, &d);
-    int step = (repeats > 12 && d->max - d->min > 30) ? 4 : 1;
+    int step = (repeats > 12 && !held[BTN_L2] && d->max - d->min > 30) ? 4 : 1;
     int nv = clampi(*v + dir * step, d->min, d->max);
     if (c->kind == CK_S && c->b == SP_RATE) /* the rates, shortest to longest */
         nv = engine_rate_step(*v, dir);
@@ -937,7 +955,7 @@ static void adjust(int dir, int repeats)
             nv += dir;
         }
     if (c->kind == CK_S && c->b == SP_VOICE && held[BTN_R2]) {
-        /* R2 + Y / X on VOICE: the previous / next family, strings, winds,
+        /* R2 + B / X on VOICE: the previous / next family, strings, winds,
          * struck, starting at its first instrument */
         r2_used = 1;
         if (repeats)
@@ -947,13 +965,30 @@ static void adjust(int dir, int repeats)
         nv = fam == 0 ? 0 : fam == 1 ? 1 : VOICE_PERC(0);
     }
     set_cell(c, d, v, nv);
-    if (c->kind == CK_S && (c->b == SP_PSTEPS || c->b == SP_BSTEPS || c->b == SP_PPULSES || c->b == SP_BPULSES)) {
-        /* a ring's pulses never more than its steps; editing a ring switches it on */
-        int *P = song.sp[(int)c->a], rg = c->b >= SP_BON;
-        if (P[RING_P(rg, 2)] > P[RING_P(rg, 1)])
-            P[RING_P(rg, 2)] = P[RING_P(rg, 1)];
-        P[RING_P(rg, 0)] = 1;
+    ring_fix(c);
+}
+
+/* Y on the settings pages: the dice on the selected setting (a value from anywhere in its range; a rate one of the
+ * rates). Not on the MIDI map, the channels or the preset slots */
+static void dice(void)
+{
+    layout(page);
+    if (sel_cell[page] >= ncell)
+        return;
+    const Cell *c = &cells[sel_cell[page]];
+    if (c->kind != CK_S && c->kind != CK_G && c->kind != CK_L && c->kind != CK_F) {
+        say("NO DICE HERE");
+        return;
     }
+    const ParamDef *d;
+    int *v = cell_ref(c, &d);
+    int nv = d->min + rand() % (d->max - d->min + 1);
+    if (c->kind == CK_S && c->b == SP_RATE)
+        nv = engine_rate_at(rand() % NRATE);
+    if (c->kind == CK_S && c->b == SP_BRATE)
+        nv = rand() % (NRATE + 1) ? engine_rate_at(rand() % NRATE) + 1 : 0;
+    set_cell(c, d, v, nv);
+    ring_fix(c);
 }
 
 /* a cell to a new value, with all that goes with it (as a press would): the
@@ -1473,8 +1508,19 @@ static void action(int b, int repeats)
         }
     }
     switch (b) {
-    case BTN_Y: adjust(-1, repeats); return;
-    case BTN_X: adjust(+1, repeats); return;
+    case BTN_X: adjust(+1, repeats); return; /* X up, B down (held: they keep going) */
+    case BTN_B:
+        if (page == PAGE_SONG) { /* not on the preset slots */
+            layout(page);
+            if (sel_cell[page] < ncell && cells[sel_cell[page]].kind == CK_SLOT)
+                return;
+        }
+        adjust(-1, repeats);
+        return;
+    case BTN_Y: /* the dice on the selected setting (R2 + Y is a combo's, above) */
+        if (!repeats && !held[BTN_R2])
+            dice();
+        return;
     case BTN_UP: nav(0, -1); return;
     case BTN_DOWN: nav(0, 1); return;
     case BTN_LEFT: nav(-1, 0); return;
@@ -1496,17 +1542,33 @@ static void action(int b, int repeats)
             say("STRING %d %s", cs + 1, song.on[cs] ? "ON" : "MUTED");
         }
         return;
-    case BTN_B: /* pluck that string, or the one selected on PLAY */
-        engine_pluck(cs >= 0 ? cs : cur_s);
-        return;
     }
+}
+
+/* L2 tapped alone on a settings page: pluck the selected setting's string, or the one selected on PLAY */
+static void l2_tap(void)
+{
+    if (page == PAGE_PLAY)
+        return; /* PLAY plucks as L2 goes down */
+    int cs = cell_string();
+    engine_pluck(cs >= 0 ? cs : cur_s);
+    hand_plucks++;
 }
 
 static int repeatable(int b)
 {
     if (page == PAGE_PLAY && !held[BTN_L2] && !held[BTN_R2] && (b == BTN_UP || b == BTN_DOWN || b == BTN_LEFT || b == BTN_RIGHT))
         return 0;
-    return b <= BTN_RIGHT || b == BTN_X || b == BTN_Y;
+    return b <= BTN_RIGHT || b == BTN_X || b == BTN_B;
+}
+
+static void pad_init(void)
+{
+    if (pad_ready)
+        return;
+    pn_init(&pad);
+    pad.tap_mods = PN_BIT(PN_L2); /* START's tap is the app's own (start_used) */
+    pad_ready = 1;
 }
 
 void ui_button(int b, int down)
@@ -1519,7 +1581,11 @@ void ui_button(int b, int down)
         return;
     }
     held[b] = down;
-    hold_ms[b] = rep_ms[b] = rep_n[b] = 0;
+    pad_init();
+    PnAction pa;
+    int l2_tapped = b == BTN_L2 && !down && pn_button(&pad, b, down, (unsigned)now_ms, &pa) && pa.kind == PN_TAP;
+    if (!(b == BTN_L2 && !down))
+        pn_button(&pad, b, down, (unsigned)now_ms, &pa);
     static int help_ate[BTN_COUNT];
     if (down && help_on && b != BTN_START) { /* help is up: any press closes it and does nothing else */
         help_on = 0, help_ate[b] = 1;
@@ -1571,6 +1637,11 @@ void ui_button(int b, int down)
             l2_up_ms = now_ms;
         else if (now_ms - l2_up_ms < REPEAT_GAP_MS)
             return; /* a glitch, not a new pluck */
+    }
+    if (l2_tapped && !upd_open) {
+        ui_lock();
+        l2_tap();
+        ui_unlock();
     }
     if (b == BTN_START) {
         if (down)
@@ -1642,22 +1713,18 @@ void ui_tick(int ms)
         midi_dirty_ms = -1;
         midi_save();
     }
-    for (int b = 0; b < BTN_COUNT; b++) {
+    pad_init();
+    PnAction r[8];
+    int n = pn_tick(&pad, (unsigned)now_ms, r, 8);
+    for (int i = 0; i < n; i++) {
+        int b = r[i].button;
         if (!held[b] || !repeatable(b) || upd_open || upd_ate[b])
             continue;
-        hold_ms[b] += ms;
-        if (hold_ms[b] < 300)
-            continue;
-        rep_ms[b] += ms;
-        int interval = hold_ms[b] > 1500 ? 35 : 75;
-        while (rep_ms[b] >= interval) {
-            rep_ms[b] -= interval;
-            ui_lock();
-            undo_before();
-            action(b, ++rep_n[b]);
-            undo_after(b | page << 5 | sel_cell[page] << 8 | cur_s << 16 | ring << 20 | held[BTN_L2] << 28 | held[BTN_R2] << 29);
-            ui_unlock();
-        }
+        ui_lock();
+        undo_before();
+        action(b, r[i].repeat);
+        undo_after(b | page << 5 | sel_cell[page] << 8 | cur_s << 16 | ring << 20 | held[BTN_L2] << 28 | held[BTN_R2] << 29);
+        ui_unlock();
     }
 }
 

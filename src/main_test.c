@@ -96,6 +96,11 @@ static int in_tone(float *mono, int frames)
     return frames;
 }
 
+/* the hand plucks so far, from ui_summary's "hand:" line */
+static int plucks_seen;
+static void plucks_line(const char *line) { if (!strncmp(line, "hand: ", 6)) plucks_seen = atoi(line + 6); }
+static int hand_plucks_now(void) { ui_summary(plucks_line); return plucks_seen; }
+
 static void press(int b)
 {
     ui_button(b, 1);
@@ -3151,7 +3156,7 @@ int main(int argc, char **argv)
         }
 
         /* the MIDI page's MIDI CLOCK rows: CLOCK IN, START IN, IN DIV over
-         * CLOCK OUT, START OUT, OUT DIV; Y down / off, X up / on */
+         * CLOCK OUT, START OUT, OUT DIV; B down / off, X up / on */
         {
             song_default();
             for (int i = 0; i < PAGE_COUNT && ui_page() != PAGE_MIDI; i++)
@@ -3163,25 +3168,25 @@ int main(int argc, char **argv)
             for (int i = 0; i < 4; /* past the voices' channels in and out, KEYS and PLAY */ i++)
                 press(BTN_DOWN);
             int g[7];
-            press(BTN_Y); /* CLOCK IN off */
+            press(BTN_B); /* CLOCK IN off */
             g[0] = song.gp[GP_MIDI];
-            press(BTN_DOWN), press(BTN_Y); /* CLOCK OUT off */
+            press(BTN_DOWN), press(BTN_B); /* CLOCK OUT off */
             g[1] = song.gp[GP_MIDI];
             press(BTN_UP), press(BTN_X); /* CLOCK IN on again: in only */
             g[2] = song.gp[GP_MIDI];
-            press(BTN_RIGHT), press(BTN_Y); /* START IN off */
+            press(BTN_RIGHT), press(BTN_B); /* START IN off */
             g[3] = song.gp[GP_MIDISTART];
-            press(BTN_DOWN), press(BTN_Y); /* START OUT off */
+            press(BTN_DOWN), press(BTN_B); /* START OUT off */
             g[4] = midi_cfg.start_out;
             press(BTN_RIGHT), press(BTN_X), press(BTN_X); /* OUT DIV x2 */
             g[5] = midi_cfg.out_div;
-            press(BTN_UP), press(BTN_Y), press(BTN_Y); /* IN DIV 1/2 */
+            press(BTN_UP), press(BTN_B), press(BTN_B); /* IN DIV 1/2 */
             g[6] = midi_cfg.in_div;
             int ok = ui_page() == PAGE_MIDI && g[0] == MIDI_SEND && g[1] == MIDI_OFF && g[2] == MIDI_FOLLOW &&
                      g[3] == 1 && g[4] == 0 && g[5] == CLKDIV_X2 && g[6] == CLKDIV_HALF;
             shot(test_dir, "midi_clock", fb);
             press(BTN_X), press(BTN_X);                    /* IN DIV x1 */
-            press(BTN_DOWN), press(BTN_Y), press(BTN_Y);   /* OUT DIV x1 */
+            press(BTN_DOWN), press(BTN_B), press(BTN_B);   /* OUT DIV x1 */
             press(BTN_LEFT), press(BTN_X);                 /* START OUT on */
             press(BTN_UP), press(BTN_X);                   /* START IN on */
             press(BTN_LEFT), press(BTN_DOWN), press(BTN_X); /* CLOCK OUT on */
@@ -3191,6 +3196,46 @@ int main(int argc, char **argv)
                 press(BTN_UP);
             printf("midi clock switches: CLOCK IN off -> SEND, CLOCK OUT off -> OFF, CLOCK IN on -> FOLLOW, START IN "
                    "off -> IGNORE, START OUT off, OUT DIV x2, IN DIV 1/2, and all back (1: %d)\n", ok);
+            song_default();
+        }
+
+        /* the shared controls (brickio's padnav) on a settings page: X up, B down, Y the dice, L2 tapped alone plucks,
+         * L2 with X a step that doesn't pluck */
+        {
+            song_default();
+            for (int i = 0; i < PAGE_COUNT && ui_page() != PAGE_MIDI; i++)
+                press(BTN_R1);
+            for (int i = 0; i < 4; i++)
+                press(BTN_UP);
+            for (int i = 0; i < 6; i++)
+                press(BTN_LEFT);
+            for (int i = 0; i < 3; i++)
+                press(BTN_DOWN);
+            int d0 = midi_cfg.out_div;
+            press(BTN_Y); /* the MIDI page's settings have no dice */
+            int no_dice = midi_cfg.out_div == d0;
+            for (int i = 0; i < PAGE_COUNT && ui_page() != PAGE_SOUND; i++)
+                press(BTN_R1);
+            press(BTN_DOWN), press(BTN_DOWN); /* a string's setting mid-range */
+            Song s0 = song;
+            press(BTN_X);
+            int up = memcmp(&s0, &song, sizeof song) != 0;
+            press(BTN_B);
+            int down = memcmp(&s0, &song, sizeof song) == 0;
+            int seen = 0;
+            for (int i = 0; i < 20 && !seen; i++) {
+                Song was = song;
+                press(BTN_Y);
+                seen = memcmp(&was, &song, sizeof song) != 0;
+            }
+            seen &= no_dice;
+            int before = hand_plucks_now();
+            press(BTN_L2);
+            int plucked = hand_plucks_now() == before + 1;
+            ui_button(BTN_L2, 1), press(BTN_X), ui_button(BTN_L2, 0);
+            int fine_no_pluck = hand_plucks_now() == before + 1;
+            printf("shared controls: X up %d, B down %d, Y dice %d, L2 tap plucks %d, L2 + X no pluck %d (1: %d)\n",
+                   up, down, seen, plucked, fine_no_pluck, up && down && seen && plucked && fine_no_pluck);
             song_default();
         }
 

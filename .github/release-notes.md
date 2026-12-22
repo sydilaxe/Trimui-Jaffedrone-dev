@@ -4,6 +4,12 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**New: the controls every sydilaxe app shares** (brickio's `padnav`)
+- On SOUND, RHYTHM, COMPOSE, MIX, SONG and MIDI: **X** raises and **B** lowers the selected setting (held, they
+  speed up; hold **L2** for one step at a time), **Y** rolls the dice on it, and a tap of **L2** plucks the
+  string (B used to pluck, Y used to lower). **R2 + B / X** on VOICE jumps between the families.
+- PLAY is unchanged.
+
 **New: each string on its own output (brickio 0.7.2)**
 - **MULTICHANNEL** in the audio pop-up (hold MENU), off at first: on an interface with more outputs, 1-2 carry the
   mix and 3-7 strings 1-5, each mono and dry, lined up with the mix, to record or mix the five apart. On an
