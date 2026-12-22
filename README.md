@@ -145,8 +145,8 @@ as a player does.
 ## Struck voices
 
 The VOICE row also offers twelve **struck** voices: each a physical model of a vibrating body, its resonant
-modes struck by a mallet or bowed. **R2 + Y / X** on VOICE jumps between the families (strings, winds,
-struck); Y / X alone step one at a time.
+modes struck by a mallet or bowed. **R2 + B / X** on VOICE jumps between the families (strings, winds,
+struck); B / X alone step one at a time.
 
 - **The mallet** is a mass on a spring that meets the surface where it strikes, pushes while compressed and
   leaves on its own: a hard mallet makes a short, bright contact, a soft one a long, dark push, and it can
@@ -312,7 +312,7 @@ half the depth), **PULSES** or **ROTATE** (each ring up to half its steps either
 song's values in the middle). The rings take the change on their next steps.
 
 The RHYTHM page also has every ring setting of every string to the number (RATE, steps, pulses, rotation,
-phase, COMP, B RATE and B LEN); Y / X lower or raise a row and A on a ring's rows switches that ring.
+phase, COMP, B RATE and B LEN); B / X lower or raise a row, Y rolls the dice on it and A on a ring's rows switches that ring.
 
 **The lanes** (START + Y on PLAY, again for the rings): every string's two rings as lines of hits in time,
 half a bar behind and a bar and a half ahead of the playhead, so the rhythms can be read against each other.
@@ -548,9 +548,10 @@ source has no signal); below them what runs. Every choice is kept in `audio.txt`
 **Combos:** holding R2 (or L2) and pressing another button is an edit, as listed above. On PLAY, R2 held alone
 bows; once R2 is used for an edit the bow lifts (in LATCH, the string goes back as it was).
 
-**On SOUND, COMPOSE and MIX:** the d-pad moves to the nearest control in that direction, and Y / X lowers or
-raises it. On a string's control, A mutes or unmutes that string and B plucks it. Elsewhere, B plucks the
-string selected on PLAY. Hand playing only ever plays the selected string; the others keep to their rings.
+**On SOUND, COMPOSE and MIX:** the d-pad moves to the nearest control in that direction, and B / X lowers or
+raises it (held, they speed up; hold L2 for one step at a time). Y rolls the dice: a random value for the
+control. On a string's control, A mutes or unmutes that string and a tap of L2 plucks it. Elsewhere, L2 plucks
+the string selected on PLAY. These are the controls the sydilaxe TrimUI apps share (brickio's `padnav`). Hand playing only ever plays the selected string; the others keep to their rings.
 
 Songs from earlier versions load as they sounded:
 
@@ -598,7 +599,7 @@ are found as they are plugged in, and a message names each one.
   [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
 - **MIDI learn:** on RHYTHM, SOUND, COMPOSE, MIX or SONG, select a control, press **START + B** and move a knob:
   that CC now sets it (a CC sets one thing; one already mapped leaves its old setting). On the MIDI page the
-  map lists every CC: **A** learns an entry's CC again, **Y / X** change it by hand, **R2 + Y** forgets it.
+  map lists every CC: **A** learns an entry's CC again, **B / X** change it by hand, **R2 + Y** forgets it.
   CCs 1, 64, 74, 91, 120 and 123 are fixed. The MIDI page's settings and map belong to the Brick, not the
   song: they are kept in `midi.cfg` in the app folder.
 - **Clock** (CLOCK IN on): the tempo follows it (a straight line through the last four beats

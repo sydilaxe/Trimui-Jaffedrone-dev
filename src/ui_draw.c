@@ -215,25 +215,25 @@ static void draw_footer(void)
 {
     static const char *const hints[PAGE_COUNT] = {
         "A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM L1/R1:PAGE",
-        "D-PAD:MOVE Y:- X:+ A:RING ON/OFF (TIME: MUTE) B:PLUCK L1/R1",
-        "D-PAD:MOVE Y:- X:+ A:MUTE B:PLUCK L1/R1:PAGE SEL:CHORD",
-        "D-PAD:MOVE Y:- X:+ B:PLUCK L1/R1:PAGE SEL:NEXT CHORD",
-        "D-PAD:MOVE Y:- X:+ A:MUTE B:PLUCK L1/R1:PAGE SEL:CHORD",
+        "D-PAD:MOVE B:- X:+ Y:DICE A:RING ON/OFF (TIME: MUTE) L2:PLUCK L1/R1",
+        "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:PLUCK L1/R1:PAGE SEL:CHORD",
+        "D-PAD:MOVE B:- X:+ Y:DICE L2:PLUCK L1/R1:PAGE SEL:NEXT CHORD",
+        "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:PLUCK L1/R1:PAGE SEL:CHORD",
         "PRESET A:LOAD X:SAVE R2+Y:CLEAR  PROG R2+Y:CLEAR  SEL:CHORD",
-        "D-PAD:MOVE Y:- X:+ A:LEARN R2+Y:FORGET ST+B:LEARN L1/R1:PAGE",
+        "D-PAD:MOVE B:- X:+ Y:DICE A:LEARN R2+Y:FORGET ST+B:LEARN L1/R1:PAGE",
     };
     const char *h = hints[page];
     int vs = page == PAGE_PLAY ? cur_s : cell_string(); /* the voice under the cursor */
     int cw_ = vs >= 0 ? engine_voice_wind(vs) : 0, cp_ = vs >= 0 ? engine_voice_perc(vs) : 0;
     if (page != PAGE_PLAY && page != PAGE_SONG && cw_)
-        h = page == PAGE_COMPOSE ? "D-PAD:MOVE Y:- X:+ B:TONGUE L1/R1:PAGE SEL:NEXT CHORD"
-                                 : "D-PAD:MOVE Y:- X:+ A:MUTE B:TONGUE L1/R1:PAGE SEL:CHORD";
+        h = page == PAGE_COMPOSE ? "D-PAD:MOVE B:- X:+ Y:DICE L2:TONGUE L1/R1:PAGE SEL:NEXT CHORD"
+                                 : "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:TONGUE L1/R1:PAGE SEL:CHORD";
     if (page != PAGE_PLAY && page != PAGE_SONG && cp_)
-        h = page == PAGE_COMPOSE ? "D-PAD:MOVE Y:- X:+ B:STRIKE L1/R1:PAGE SEL:NEXT CHORD"
-                                 : "D-PAD:MOVE Y:- X:+ A:MUTE B:STRIKE R2+Y/X:FAMILY SEL:CHORD";
+        h = page == PAGE_COMPOSE ? "D-PAD:MOVE B:- X:+ Y:DICE L2:STRIKE L1/R1:PAGE SEL:NEXT CHORD"
+                                 : "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:STRIKE R2+B/X:FAMILY SEL:CHORD";
     else if (page == PAGE_SOUND && vs >= 0)
-        h = cw_ ? "D-PAD:MOVE Y:- X:+ A:MUTE B:TONGUE R2+Y/X:FAMILY SEL:CHORD"
-                : "D-PAD:MOVE Y:- X:+ A:MUTE B:PLUCK R2+Y/X:FAMILY SEL:CHORD";
+        h = cw_ ? "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:TONGUE R2+B/X:FAMILY SEL:CHORD"
+                : "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:PLUCK R2+B/X:FAMILY SEL:CHORD";
     if (page == PAGE_PLAY && latch_on())
         h = cw_   ? "L2:TONGUE R2:BLOW B:OVERBLOW Y/X:ATK ^v:REL L1/R1:PAGE"
             : cp_ ? "L2:STRIKE R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO L1/R1:PAGE"
@@ -246,7 +246,7 @@ static void draw_footer(void)
         h = "A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM L1/R1:PAGE";
     if (page == PAGE_MIX && sel_cell[page] < ncell && cells[sel_cell[page]].kind == CK_G &&
         (cells[sel_cell[page]].b == GP_MORPH || cells[sel_cell[page]].b == GP_FADE))
-        h = "A:CROSSFADE Y:- X:+ START+L2:STORE A START+R2:STORE B";
+        h = "A:CROSSFADE B:- X:+ START+L2:STORE A START+R2:STORE B";
     if (learn_on)
         h = "LEARNING: MOVE A KNOB OR SLIDER   START+B: CANCEL";
     else if (page == PAGE_PLAY && held[BTN_L2])

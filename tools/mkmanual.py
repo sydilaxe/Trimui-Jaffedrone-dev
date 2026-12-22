@@ -427,8 +427,8 @@ def build(out):
     # -------------------------------------------------- RHYTHM
     s += [Paragraph("RHYTHM: the rings, and how they move", H1),
           Paragraph("Every ring setting of every string on one page, to the number, and the ones that make the "
-                    "rings move, as AmbleLite's percussion lanes move. " + B("Y") + " / " + B("X") + " lower or "
-                    "raise a row; " + B("A") + " on a ring's rows switches that ring on or off.", P),
+                    "rings move, as AmbleLite's percussion lanes move. " + B("B") + " / " + B("X") + " lower or "
+                    "raise a row (hold " + B("L2") + ": one step at a time), " + B("Y") + " rolls the dice on it; " + B("A") + " on a ring's rows switches that ring on or off.", P),
           ImageFlow("rhythm", 300), Spacer(1, 6),
           table([("RATE", "the pluck ring's step (the bow ring's too, unless it has its own): a note value in "
                           "a feel, as on PLAY"),
@@ -537,18 +537,20 @@ def build(out):
 
     # -------------------------------------------------- edit pages
     s += [Paragraph("SOUND, COMPOSE and MIX", H1),
-          Paragraph("On these pages the d-pad moves to the nearest control in that direction, and " + B("Y") +
-                    " / " + B("X") + " lower / raise it. Held, they speed up.", P),
-          side(Brick("wind_sound", {"DPAD": 1, "Y": 2, "X": 2, "A": 3, "B": 4}),
+          Paragraph("On these pages the d-pad moves to the nearest control in that direction, and " + B("B") +
+                    " / " + B("X") + " lower / raise it. Held, they speed up; hold " + B("L2") + " to keep to one "
+                    "step at a time. These are the controls every sydilaxe TrimUI app shares.", P),
+          side(Brick("wind_sound", {"DPAD": 1, "B": 2, "X": 2, "Y": 3, "A": 4, "L2": 5}),
                table([(num(1), "d-pad", "move between controls"),
-                      (num(2), B("Y") + " / " + B("X"), "lower / raise the control"),
-                      (num(3), B("A"), "on a string's control: mute or unmute that string"),
-                      (num(4), B("B"), "pluck the string (to hear a change)")], widths=(9 * mm, 20 * mm, None)),
+                      (num(2), B("B") + " / " + B("X"), "lower / raise the control"),
+                      (num(3), B("Y"), "the dice: a random value for the control"),
+                      (num(4), B("A"), "on a string's control: mute or unmute that string"),
+                      (num(5), B("L2"), "tapped: pluck the string (to hear a change)")], widths=(9 * mm, 20 * mm, None)),
                Paragraph("SOUND", H2),
                Paragraph("The <b>VOICE</b> row makes each column a <b>STRING</b>, one of seven winds (LIP, "
                          "REED, DOUBLE, FLUTE, FREE, RECORDER, BANSURI) or one of nine struck voices (see "
-                         "Struck voices). " + B("R2") + " + " + B("Y") + " / " + B("X") + " on VOICE jumps to "
-                         "the previous / next family; " + B("Y") + " / " + B("X") + " alone step one at a time. "
+                         "Struck voices). " + B("R2") + " + " + B("B") + " / " + B("X") + " on VOICE jumps to "
+                         "the previous / next family; " + B("B") + " / " + B("X") + " alone step one at a time. "
                          "The rows below follow the voice: a string has BOW, DECAY, BRIGHT, FOLD, STIFF, POS and "
                          "BUZZ; a wind BREATH, AIR, EMBOUCH, VIBRATO and GROWL; a struck voice BOW, RING, MALLET, "
                          "STRETCH, SPOT, SIZZLE and SING. The shared row holds COUPLE, BODY, its TYPE, the winds' "
@@ -731,7 +733,7 @@ def build(out):
                     "loads).", P),
           side(Brick("midi", {"DPAD": 1, "Y": 2, "X": 2, "A": 3, "R2": 4, "START": 5, "B": 5}),
                table([(num(1), B("◀") + " " + B("▶") + " " + B("▲") + " " + B("▼"), "choose a setting or a CC"),
-                      (num(2), B("Y") + " / " + B("X"), "change it (on the map: the CC, by hand)"),
+                      (num(2), B("B") + " / " + B("X"), "change it (on the map: the CC, by hand)"),
                       (num(3), B("A"), "on the map: learn the entry's CC again (move a knob)"),
                       (num(4), B("R2") + " + " + B("Y"), "on the map: forget the entry"),
                       (num(5), B("START") + " + " + B("B"), "MIDI learn, on any page's selected control; again "

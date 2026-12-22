@@ -92,7 +92,7 @@ extern int ring;
 extern int quiet;
 extern int lanes;
 extern int harm_s;
-extern int held[BTN_COUNT], hold_ms[BTN_COUNT], rep_ms[BTN_COUNT], rep_n[BTN_COUNT];
+extern int held[BTN_COUNT];
 extern int quit, changed, now_ms, toast_ms;
 extern char toast[48];
 void say(const char *fmt, ...);
