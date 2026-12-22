@@ -4,6 +4,25 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**New: simpler RHYTHM and SOUND pages**
+- Settings that belong together now share a cell: **B / X** move the upper one, **R2 + B / X** (and **R2 + Y**,
+  the dice) the lower one, which lights while R2 is held; the footer names both.
+- RHYTHM goes from 16 rows to 9: RATE, P PATTERN (pulses / steps), P TURN (rotate / phase), COMP, B TIME (rate /
+  length), B PATTERN, B TURN, GROOVE (swing / feel), LOOSE.
+- SOUND's voice rows go from 9 to 6, each voice keeping its own names: NOTE · HARM, BOW, DECAY, BRIGHT,
+  STIFF · POS, FOLD · BUZZ (a wind: NOTE · REG, EMBOUCH · VIBRATO, FOLD · GROWL; struck: NOTE · SING,
+  STRETCH · SPOT, FOLD · SIZZLE). The band pairs BODY · TYPE, the sympathetic strings' count · tuning and
+  LEVEL · RING.
+- Songs, presets, the CC map and undo are unchanged.
+
+**New: help in reach on every page**
+- Every page's footer ends with **START+X:HELP**: what the selected control does and the page's buttons.
+
+**New: iPad over USB**
+- An **IPAD USB** row in the audio pop-up (hold MENU): OFF, **RECORD** (with the Brick's bottom port in an iPad,
+  the app's output goes to iPad apps) or **SAMPLE** (the iPad's audio comes in as the input). MIDI runs both
+  ways in either setting.
+
 **New: the controls every sydilaxe app shares** (brickio's `padnav`)
 - On SOUND, RHYTHM, COMPOSE, MIX, SONG and MIDI: **X** raises and **B** lowers the selected setting (held, they
   speed up; hold **L2** for one step at a time), **Y** rolls the dice on it, and a tap of **L2** plucks the
