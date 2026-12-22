@@ -269,8 +269,8 @@ static int input_pull(float *mono, int frames)
 }
 
 #define BIO_MAX 2048
-static RouteBox route_box;
-static int multichannel; /* the setting (MULTICHANNEL in the pop-up, jaffedrone_audio.cfg) */
+static int rt_out_pair; /* (atomic) the pop-up's OUT CH, for the audio thread */
+static int rt_live;     /* (atomic) the strings with an output of their own, + 16 the mix sent (the test's) */
 static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, int frames, int have_input, void *ud)
 {
     (void)ud;
@@ -281,13 +281,19 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
     static int16_t s[2 * BIO_MAX];
     static float lanes_buf[NS * BIO_MAX], stereo[2 * BIO_MAX];
     uint64_t t0 = now_us(), perf_t0 = perf_audio_begin(frames);
-    const Route *r = route_current(&route_box);
+    static UarFollow fol;
+    float g0, g1;
+    uar_follow(&fol, &route_box, frames, rate, &g0, &g1);
+    Route rt;
+    route_make(&rt, &fol.cur, out_ch, __atomic_load_n(&rt_out_pair, __ATOMIC_RELAXED));
+    const Route *r = &rt;
+    __atomic_store_n(&rt_live, route_lanes_on(r) | (r->mix_ch >= 0) << 4, __ATOMIC_RELAXED);
     if (!bio_ready || out_ch <= 0) {
         perf_audio_end(perf_t0);
         return; /* (out is already silence) */
     }
     /* the lanes only when a string has a channel on this interface */
-    float *lanes = route_lanes_on(r, out_ch) ? lanes_buf : NULL;
+    float *lanes = route_lanes_on(r) ? lanes_buf : NULL;
     timing.calls++;
     aclock_request(t0, frames);
     for (int done = 0; done < frames;) {
@@ -312,6 +318,12 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
         track_peak(s, n);
         done += n;
     }
+    if (g0 != 1.f || g1 != 1.f) /* a routing change: the 10 ms dip */
+        for (int i = 0; i < frames; i++) {
+            float g = g0 + (g1 - g0) * (float)i / (float)frames;
+            for (int c = 0; c < out_ch; c++)
+                out[(size_t)i * (size_t)out_ch + c] *= g;
+        }
     perf_audio_end(perf_t0);
     uint32_t spent = (uint32_t)(now_us() - t0);
     timing.us_sum += spent;
@@ -319,33 +331,55 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
         timing.us_max = spent;
 }
 
-/* main thread, each frame: the routing for the setting and the pop-up's OUT CH, handed to the audio
- * thread when it changes (the hand-over waits a frame while the audio thread is still on the last one) */
+/* main thread, each frame: the pop-up's OUT CH for the audio thread */
 static void route_update(void)
 {
-    static Route sent;
-    static int sent_ok;
     UaStatus st;
     ua_status(&st);
-    Route want;
-    route_make(&want, multichannel, st.out_pair);
-    if (sent_ok && !memcmp(&want, &sent, sizeof want))
-        return;
-    if (!route_publish(&route_box, &want))
-        return;
-    if (!sent_ok || want.multichannel != sent.multichannel)
-        perf_log("AUDIO", "multichannel %s", want.multichannel ? "on: 1-2 the mix, 3-7 strings 1-5 (each mono)"
-                                                              : "off: the mix on OUT CH, as before");
-    sent = want;
-    sent_ok = 1;
+    __atomic_store_n(&rt_out_pair, st.out_pair, __ATOMIC_RELAXED);
 }
 
-/* MULTICHANNEL, the app's own row in the audio pop-up: kept in jaffedrone_audio.cfg, off at first */
+/* the routing page's: logged, published, saved in jaffedrone_routing.cfg (a .cfg: the updater keeps it) */
 #define AUDIO_CFG "jaffedrone_audio.cfg"
+#define ROUTING_CFG "jaffedrone_routing.cfg"
+static void mc_cfg_save(void);
+static void route_log(void)
+{
+    char t[160];
+    int l = snprintf(t, sizeof t, "routing %s:", uar_page_preset_name(&route_page));
+    for (int k = 0; k < ROUTE_LANES && l < (int)sizeof t - 1; k++)
+        l += snprintf(t + l, sizeof t - (size_t)l, " S%d>%s", k + 1, uar_out_name(route_r.l[k].out));
+    perf_log("AUDIO", "%s", t);
+}
+static void route_changed(void *ud)
+{
+    (void)ud;
+    uar_box_publish(&route_box, &route_r);
+    uar_save(&route_page, ROUTING_CFG);
+    mc_cfg_save();
+    route_log();
+}
+static void route_channels(UarChannels *c, void *ud)
+{
+    (void)ud;
+    UaStatus st;
+    ua_status(&st);
+    *c = (UarChannels){0, st.out_ch, 0, st.out_pair};
+}
+static int any_own(void)
+{
+    for (int k = 0; k < ROUTE_LANES; k++)
+        if (route_r.l[k].out >= UAR_OUT_PAIR)
+            return 1;
+    return 0;
+}
+
+/* INPUT's level (and, for an older Jaffedrone, multichannel=) in jaffedrone_audio.cfg; the routing in
+ * jaffedrone_routing.cfg, or, the first time, the old multichannel=1 as STEMS */
 static void mc_cfg_load(void)
 {
     FILE *f = fopen(AUDIO_CFG, "r");
-    int v;
+    int v, multichannel = 0;
     if (f) {
         if (fscanf(f, "multichannel=%d", &v) == 1)
             multichannel = v != 0;
@@ -353,45 +387,28 @@ static void mc_cfg_load(void)
             input_level = v < 0 ? 0 : v > 10 ? 10 : v;
         fclose(f);
     }
+    route_page.changed = route_changed;
+    route_page.channels = route_channels;
+    route_default(&route_r);
+    if (!uar_load(&route_page, ROUTING_CFG)) {
+        if (multichannel)
+            uar_fill_stems(&route_r, ROUTE_LANES);
+        uar_page_fix(&route_page);
+        if (multichannel) {
+            uar_save(&route_page, ROUTING_CFG);
+            perf_log("AUDIO", "routing: MULTICHANNEL on, now the STEMS preset in %s", ROUTING_CFG);
+        }
+    }
+    uar_box_publish(&route_box, &route_r);
 }
 static void mc_cfg_save(void)
 {
     FILE *f = fopen(AUDIO_CFG, "w");
     if (f) {
-        fprintf(f, "multichannel=%d\ninput=%d\n", multichannel, input_level);
+        fprintf(f, "multichannel=%d\ninput=%d\n", any_own(), input_level);
         fclose(f);
     }
 }
-static void mc_row_value(char *b, int n, void *ud)
-{
-    (void)ud;
-    if (!multichannel) {
-        snprintf(b, (size_t)n, "OFF");
-        return;
-    }
-    UaStatus st;
-    ua_status(&st);
-    Route r;
-    route_make(&r, 1, 0);
-    int on = route_lanes_on(&r, st.out_ch);
-    if (on == NS)
-        snprintf(b, (size_t)n, "ON  1-2 mix, 3-%d strings 1-%d", ROUTE_LANE0 + NS, NS);
-    else if (on == 0)
-        snprintf(b, (size_t)n, "ON  1-2 mix; strings not on this interface");
-    else if (on == 1)
-        snprintf(b, (size_t)n, "ON  1-2 mix, 3 string 1; 2-%d not on this interface", NS);
-    else
-        snprintf(b, (size_t)n, "ON  1-2 mix, 3-%d strings 1-%d; %d-%d not on this interface", ROUTE_LANE0 + on, on,
-                 on + 1, NS);
-}
-static void mc_row_adjust(int dir, void *ud)
-{
-    (void)dir, (void)ud;
-    multichannel = !multichannel;
-    mc_cfg_save();
-    route_update();
-}
-static void mc_row_press(void *ud) { mc_row_adjust(1, ud); }
 static void in_row_value(char *b, int n, void *ud)
 {
     (void)ud;
@@ -411,7 +428,7 @@ static void in_row_adjust(int dir, void *ud)
         engine_input_gain = input_level * 0.1f;
     mc_cfg_save();
 }
-static const UapRow app_rows[] = {{"MULTICHANNEL", mc_row_value, mc_row_adjust, mc_row_press, NULL},
+static const UapRow app_rows[] = {{"ROUTING", uar_row_value, uar_row_adjust, uar_row_press, &route_page},
                                   {"INPUT", in_row_value, in_row_adjust, NULL, NULL}};
 
 static void bio_opened(int frames, const char *device)
@@ -817,13 +834,17 @@ static void pop_ui_button(int b, int down)
     }
     if (down && pop_held_menu)
         uap_menu_combo();
-    if (down && uap_is_open() && b != BTN_START) {
+    if (down && (uap_is_open() || uar_page_is_open(&route_page)) && b != BTN_START) {
         static const int map[BTN_COUNT] = {[BTN_UP] = UAP_UP + 1, [BTN_DOWN] = UAP_DOWN + 1, [BTN_LEFT] = UAP_LEFT + 1,
                                            [BTN_RIGHT] = UAP_RIGHT + 1, [BTN_A] = UAP_A + 1, [BTN_B] = UAP_B + 1,
                                            [BTN_X] = UAP_X + 1, [BTN_Y] = UAP_Y + 1, [BTN_L1] = UAP_L1 + 1,
                                            [BTN_R1] = UAP_R1 + 1};
-        if (map[b])
-            uap_button(map[b] - 1);
+        if (map[b]) {
+            if (uap_is_open())
+                uap_button(map[b] - 1);
+            else /* the routing page (from the pop-up's ROUTING row): its own until B */
+                uar_page_button(&route_page, map[b] - 1);
+        }
         return;
     }
     ui_button(b, down);
@@ -838,7 +859,10 @@ static void pop_draw(uint32_t *frame)
                        0xb3875c, 0xf2ebdd, 0x7d7f8a, 0x282c37, 0x7fd1a8, 0xff5a50, NULL};
     gfx_target(frame);
     gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
-    uap_draw(&d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
+    if (uar_page_is_open(&route_page))
+        uar_page_draw(&route_page, &d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
+    if (uap_is_open())
+        uap_draw(&d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
 }
 
 static int hat_was;
@@ -1412,9 +1436,7 @@ int main(int argc, char **argv)
         ua_settings("audio.txt"); /* the pop-up's audio mode and driver, read before they start */
         mc_cfg_load();
         uap_set_rows("JAFFEDRONE", app_rows, (int)(sizeof app_rows / sizeof app_rows[0]));
-        Route r0;
-        route_make(&r0, multichannel, 0); /* the pair, once brickio has opened one (route_update) */
-        route_box_init(&route_box, &r0);
+        route_log();
     }
     if (use_bio)
         ua_pin("JD"); /* brickio's output thread a core of its own: before SDL's threads and MIDI's */
@@ -1629,7 +1651,7 @@ int main(int argc, char **argv)
                 if ((notes & bit) && ua_note_text(bit, nb, sizeof nb))
                     ui_notice(nb);
             bio_latency();
-            route_update(); /* MULTICHANNEL and OUT CH into the audio thread's table */
+            route_update(); /* OUT CH for the audio thread (the routing itself goes over in route_box) */
             if (input_open) { /* the input pair chosen in the pop-up, and the ring's troubles, logged */
                 UaStatus ist;
                 ua_status(&ist);
@@ -1697,7 +1719,7 @@ int main(int argc, char **argv)
         int splash = ui_splash_showing();
         uint64_t f0 = now_us();
         ui_draw(fb);
-        if (uap_is_open())
+        if (uap_is_open() || uar_page_is_open(&route_page))
             pop_draw(fb);
         /* the same picture as last time isn't sent again (the scale-up and the upload are most of a frame's
          * work), except through the screen wake and its rebuild, and every 2 s in case the display lost it */
