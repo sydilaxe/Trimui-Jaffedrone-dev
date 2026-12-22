@@ -231,18 +231,40 @@ static void set_scale(int sc)
 Cell cells[MAXC];
 int ncell, sel_cell[PAGE_COUNT];
 
-static void cell(int x, int y, int w, int h, int kind, int a, int b)
+/* a cell of one setting, or a pair: b on B / X, b2 on R2 + B / X */
+static void cell2(int x, int y, int w, int h, int kind, int a, int b, int b2)
 {
     if (ncell < MAXC)
-        cells[ncell++] = (Cell){(short)x, (short)y, (short)w, (short)h, (char)kind, (char)a, (char)b};
+        cells[ncell++] = (Cell){(short)x, (short)y, (short)w, (short)h, (char)kind, (char)a, (char)b, (char)b2};
+}
+static void cell(int x, int y, int w, int h, int kind, int a, int b) { cell2(x, y, w, h, kind, a, b, -1); }
+
+void layout(int pg);
+const Cell *sel_part(void)
+{
+    static Cell p;
+    layout(page);
+    if (sel_cell[page] >= ncell)
+        return NULL;
+    p = cells[sel_cell[page]];
+    if (p.b2 >= 0 && held[BTN_R2])
+        p.b = p.b2, r2_used = 1;
+    p.b2 = -1;
+    return &p;
 }
 
-/* SOUND: per-string tone above, the shared resonance below */
-static const int sound_rows[9] = {SP_NOTE, SP_HARM, SP_BOW, SP_DECAY, SP_BRIGHT, SP_FOLD, SP_STIFF, SP_POS, SP_BUZZ};
-/* RHYTHM: each string's rings to the number, and their motion (PHASE, COMP, SWING, FEEL, LOOSE) */
-static const int rhythm_rows[NRHY] = {SP_RATE,    SP_PSTEPS, SP_PPULSES, SP_PROT,   SP_PPHASE,
-                                      SP_COMP,    SP_BRATE,  SP_BSTEPS,  SP_BPULSES, SP_BROT,
-                                      SP_BPHASE,  SP_BLEN,   SP_SWING,   SP_FEEL,   SP_LOOSE};
+/* SOUND: per-string tone above, the shared resonance below. Settings that belong together share a
+ * cell: the first on B / X, the second on R2 + B / X (the note and its harmonic; how stiff and where it's
+ * played: a wind's embouchure and vibrato, a struck voice's stretch and spot; the grit: fold and buzz) */
+#define NSOUNDR 6
+static const int sound_rows[NSOUNDR][2] = {{SP_NOTE, SP_HARM}, {SP_BOW, -1},     {SP_DECAY, -1},
+                                           {SP_BRIGHT, -1},    {SP_STIFF, SP_POS}, {SP_FOLD, SP_BUZZ}};
+/* RHYTHM: RATE; the pluck ring (its pattern: pulses and steps; its turn: rotate now and PHASE, a turn
+ * every so many bars; COMP); the bow ring (its time: B RATE and B LEN; pattern; turn); the groove
+ * (SWING and its FEEL) and LOOSE */
+static const int rhythm_rows[NRHY][2] = {{SP_RATE, -1},           {SP_PPULSES, SP_PSTEPS}, {SP_PROT, SP_PPHASE},
+                                         {SP_COMP, -1},           {SP_BRATE, SP_BLEN},     {SP_BPULSES, SP_BSTEPS},
+                                         {SP_BROT, SP_BPHASE},    {SP_SWING, SP_FEEL},     {SP_LOOSE, -1}};
 /* the ring a RHYTHM row belongs to (A there switches it), or -1 */
 int row_ring(int p)
 {
@@ -252,8 +274,15 @@ int row_ring(int p)
         return RING_BOW;
     return -1;
 }
-/* the rows' places: RATE, a gap, the pluck ring, a gap, the bow ring, a gap, the timing */
-int rhy_y(int r) { return RHY_Y + r * RHY_RH + (r >= 1) * 3 + (r >= 6) * 3 + (r >= 12) * 3; }
+/* the rows' places: RATE, a gap, the pluck ring, a gap, the bow ring, a gap, the timing; a pair is taller */
+int rhy_y(int r)
+{
+    int y = RHY_Y;
+    for (int i = 0; i < r && i < NRHY; i++)
+        y += rhythm_rows[i][1] >= 0 ? RHY_RH2 : RHY_RH;
+    return y + (r >= 1) * 4 + (r >= 4) * 4 + (r >= 7) * 4;
+}
+int rhy_h(int r) { return (rhythm_rows[r][1] >= 0 ? RHY_RH2 : RHY_RH) - 3; }
 /* COMPOSE: the progression on the left, its controls on the right */
 static const int comp_a[7] = {GP_SCALE, GP_ROOT, GP_MODE, GP_CHANGES, GP_CHANCE, GP_GLIDE, GP_BPM};
 static const int comp_b[7] = {GP_MOTION, GP_HOME, GP_COLOR, GP_EVOLVE, GP_RELATE, GP_DRIFT, GP_SYNC};
@@ -267,8 +296,7 @@ int ui_stick_map(void)
 {
     if (page != PAGE_SOUND || splash_ms > 0)
         return 0;
-    layout(page);
-    const Cell *c = sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
+    const Cell *c = sel_part();
     if (!c || c->kind != CK_S)
         return 0;
     if (c->b == SP_HARM)
@@ -740,21 +768,26 @@ void layout(int pg)
     case PAGE_SOUND:
         for (int s = 0; s < NS; s++) /* each voice: a string, or one of the winds */
             cell(s * cw + 3, ENGINE_Y, cw - 6, 30, CK_S, s, SP_VOICE);
-        for (int r = 0; r < 9; r++)
+        for (int r = 0, y = SOUND_Y; r < NSOUNDR; r++) {
+            int h = sound_rows[r][1] >= 0 ? SOUND_RH2 : SOUND_RH;
             for (int s = 0; s < NS; s++)
-                cell(s * cw + 3, SOUND_Y + r * SOUND_RH, cw - 6, SOUND_RH - 3, CK_S, s, sound_rows[r]);
+                cell2(s * cw + 3, y, cw - 6, h - 3, CK_S, s, sound_rows[r][0], sound_rows[r][1]);
+            y += h;
+        }
+        /* the band: COUPLE, BODY and its TYPE, the winds' BORE, CUTOFF; the sympathetic strings: how many
+         * and their tuning, their octave, their level and ring */
         cell(3, BAND_Y, cw - 6, 32, CK_F, 0, FX_SYMP);
-        cell(cw + 3, BAND_Y, cw - 6, 32, CK_F, 0, FX_BODY);
-        cell(2 * cw + 3, BAND_Y, cw - 6, 32, CK_F, 0, FX_BTYPE);
-        cell(3 * cw + 3, BAND_Y, cw - 6, 32, CK_G, 0, GP_MATERIAL); /* the winds' bore */
+        cell2(cw + 3, BAND_Y, 2 * cw - 6, 32, CK_F, 0, FX_BODY, FX_BTYPE);
+        cell(3 * cw + 3, BAND_Y, cw - 6, 32, CK_G, 0, GP_MATERIAL);
         cell(4 * cw + 3, BAND_Y, cw - 6, 32, CK_G, 0, GP_CUTOFF);
-        for (int i = 0; i < 5; i++)
-            cell(i * cw + 3, BAND_Y + 36, cw - 6, 34, CK_F, 0, FX_SCOUNT + i);
+        cell2(3, BAND_Y + 36, 2 * cw - 6, 34, CK_F, 0, FX_SCOUNT, FX_STUNE);
+        cell(2 * cw + 3, BAND_Y + 36, cw - 6, 34, CK_F, 0, FX_SOCT);
+        cell2(3 * cw + 3, BAND_Y + 36, 2 * cw - 6, 34, CK_F, 0, FX_SLEVEL, FX_SRING);
         break;
     case PAGE_RHYTHM:
         for (int r = 0; r < NRHY; r++)
             for (int s = 0; s < NS; s++)
-                cell(s * cw + 2, rhy_y(r), cw - 4, RHY_RH - 3, CK_S, s, rhythm_rows[r]);
+                cell2(s * cw + 2, rhy_y(r), cw - 4, rhy_h(r), CK_S, s, rhythm_rows[r][0], rhythm_rows[r][1]);
         break;
     case PAGE_COMPOSE:
         for (int r = 0; r < 7; r++) {
@@ -922,10 +955,9 @@ static void ring_fix(const Cell *c)
 
 static void adjust(int dir, int repeats)
 {
-    layout(page);
-    if (sel_cell[page] >= ncell)
+    const Cell *c = sel_part();
+    if (!c)
         return;
-    const Cell *c = &cells[sel_cell[page]];
     const ParamDef *d;
     int *v = cell_ref(c, &d);
     int step = (repeats > 12 && !held[BTN_L2] && d->max - d->min > 30) ? 4 : 1;
@@ -972,10 +1004,9 @@ static void adjust(int dir, int repeats)
  * rates). Not on the MIDI map, the channels or the preset slots */
 static void dice(void)
 {
-    layout(page);
-    if (sel_cell[page] >= ncell)
+    const Cell *c = sel_part();
+    if (!c)
         return;
-    const Cell *c = &cells[sel_cell[page]];
     if (c->kind != CK_S && c->kind != CK_G && c->kind != CK_L && c->kind != CK_F) {
         say("NO DICE HERE");
         return;
@@ -1392,10 +1423,8 @@ static void action(int b, int repeats)
             start_used = 1;
             if (!repeats) {
                 const Cell *c = NULL;
-                if (page != PAGE_PLAY) {
-                    layout(page);
-                    c = sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
-                }
+                if (page != PAGE_PLAY)
+                    c = sel_part();
                 learn_toggle(c);
             }
             return;

@@ -16,6 +16,8 @@ first.
 - Sound snapshots A / B with MORPH and a crossfade over FADE (MIX; START + L2 / R2 store).
 - The preset chain (SONG: L2 + X / Y a preset's bars, L2 + A starts it), on the bar line.
 - Audio input through the effects (INPUT in the audio pop-up).
+- Paired cells: RHYTHM's 16 rows down to 9 and SOUND's 9 voice rows to 6, settings that belong together in
+  one cell (B / X the first, R2 + B / X / Y the second); START+X:HELP on every page's footer.
 
 ## 1. Code
 

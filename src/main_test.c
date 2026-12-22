@@ -3055,7 +3055,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < 12; i++)
                 press(BTN_UP);
             press(BTN_DOWN); /* the NOTE row ... */
-            press(BTN_DOWN), press(BTN_DOWN), press(BTN_DOWN), press(BTN_DOWN); /* ... down to BRIGHT */
+            press(BTN_DOWN), press(BTN_DOWN), press(BTN_DOWN); /* ... down to BRIGHT */
             ui_button(BTN_START, 1), press(BTN_B), ui_button(BTN_START, 0);
             int learning = ui_midi_learning();
             int took = ui_midi_cc(0, 40, 0); /* CC 40 comes: learned */
@@ -4147,7 +4147,7 @@ int main(int argc, char **argv)
         for (int i = 0; i < 3; i++)
             press(BTN_X), ui_tick(100);
         ui_tick(1000);
-        press(BTN_DOWN), press(BTN_X), ui_tick(1000); /* the next row, STIFF */
+        press(BTN_UP), press(BTN_X), ui_tick(1000); /* the row above, STIFF (its pair: POS) */
         int f3 = song.sp[1][SP_FOLD], b1 = song.sp[1][SP_STIFF];
         song.sp[0][SP_NOTE] = 3; /* a chord change, not a press */
         ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
@@ -4462,6 +4462,91 @@ int main(int argc, char **argv)
                rings, ons, offs, !other, !overlap, !late, vlo, vhi, quiet, ok);
         song_default();
         engine_init(RATE);
+    }
+
+    /* paired cells: on RHYTHM string 1's P PATTERN, X moves the pulses and R2 + X the steps (R2 + B back,
+     * one undo); on SOUND its STIFF / POS, R2 + X the position only; Y with R2 dices the second only */
+    {
+        song_default();
+        while (ui_page() != PAGE_RHYTHM)
+            press(BTN_R1);
+        for (int i = 0; i < 16; i++)
+            press(BTN_UP);
+        for (int i = 0; i < 6; i++)
+            press(BTN_LEFT);
+        press(BTN_DOWN); /* P PATTERN */
+        int *P = song.sp[0];
+        int p0 = P[SP_PPULSES], s0 = P[SP_PSTEPS];
+        press(BTN_X);
+        int first = P[SP_PPULSES] == (p0 < s0 ? p0 + 1 : s0) && P[SP_PSTEPS] == s0;
+        ui_tick(1000);
+        int p1 = P[SP_PPULSES];
+        ui_button(BTN_R2, 1);
+        press(BTN_X), press(BTN_X);
+        shot(out, "rhythm_pair", fb); /* R2 held: STEPS lit */
+        ui_button(BTN_R2, 0);
+        int second = P[SP_PSTEPS] == s0 + 2 && P[SP_PPULSES] == p1;
+        ui_tick(1000);
+        ui_button(BTN_START, 1), press(BTN_LEFT), ui_button(BTN_START, 0);
+        int undone = P[SP_PSTEPS] == s0 && P[SP_PPULSES] == p1;
+        ui_button(BTN_R2, 1), press(BTN_B), ui_button(BTN_R2, 0);
+        int back = P[SP_PSTEPS] == s0 - 1 && P[SP_PPULSES] <= P[SP_PSTEPS];
+        while (ui_page() != PAGE_SOUND)
+            press(BTN_R1);
+        for (int i = 0; i < 16; i++)
+            press(BTN_UP);
+        for (int i = 0; i < 6; i++)
+            press(BTN_LEFT);
+        for (int i = 0; i < 5; i++)
+            press(BTN_DOWN); /* STIFF / POS */
+        int st0 = P[SP_STIFF], po0 = P[SP_POS];
+        ui_button(BTN_R2, 1), press(BTN_X), ui_button(BTN_R2, 0);
+        int pos = P[SP_POS] == po0 + 1 && P[SP_STIFF] == st0;
+        press(BTN_X);
+        int stiff = P[SP_STIFF] == st0 + 1 && P[SP_POS] == po0 + 1;
+        int dice_ok = 1;
+        for (int k = 0; k < 8; k++) {
+            int st = P[SP_STIFF];
+            ui_button(BTN_R2, 1), press(BTN_Y), ui_button(BTN_R2, 0);
+            dice_ok &= P[SP_STIFF] == st;
+        }
+        while (ui_page() != PAGE_PLAY)
+            press(BTN_R1);
+        int ok = first && second && undone && back && pos && stiff && dice_ok;
+        printf("paired cells: P PATTERN X pulses %d, R2+X steps %d, one undo %d, R2+B %d; STIFF/POS R2+X POS %d, "
+               "X STIFF %d, R2+Y dices POS only %d: %d\n",
+               first, second, undone, back, pos, stiff, dice_ok, ok);
+        song_default();
+        engine_init(RATE);
+    }
+
+    /* help on every page: START + X opens it (PLAY in RINGS and in LATCH), a press closes it, the song kept */
+    {
+        song_default();
+        while (ui_page() != PAGE_PLAY)
+            press(BTN_R1);
+        int opened = 0, closed = 0, kept = 1;
+        for (int k = 0; k <= PAGE_COUNT; k++) {
+            int latch = k == PAGE_COUNT; /* last: PLAY again, in LATCH */
+            if (latch)
+                ui_button(BTN_START, 1), press(BTN_A), ui_button(BTN_START, 0);
+            Song before = song;
+            ui_button(BTN_START, 1), press(BTN_X), ui_button(BTN_START, 0);
+            opened += ui_help_open();
+            press(BTN_X); /* closes it, and isn't a plus */
+            closed += !ui_help_open();
+            kept &= !memcmp(&before, &song, sizeof song);
+            if (latch)
+                ui_button(BTN_START, 1), press(BTN_A), ui_button(BTN_START, 0);
+            else
+                press(BTN_R1);
+        }
+        while (ui_page() != PAGE_PLAY)
+            press(BTN_R1);
+        int ok = opened == PAGE_COUNT + 1 && closed == PAGE_COUNT + 1 && kept;
+        printf("help everywhere: opened on %d of %d pages (PLAY in LATCH too), closed %d, nothing else changed %d: %d\n",
+               opened, PAGE_COUNT + 1, closed, kept, ok);
+        song_default();
     }
     free(pcm);
     return 0;
