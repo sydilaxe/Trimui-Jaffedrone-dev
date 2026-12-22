@@ -138,6 +138,7 @@ from **Applications → Archive Manager**, then open **Applications → Jaffedro
   (512-frame buffers).
 - **USB MIDI:** keys play the strings at their own pitch, plucking by velocity and bowing while held; pitch
   bend, mod wheel, pressure, sustain, CC74 (tone) and CC91 (reverb). Clock, START and STOP in and out.
+- **iPad over USB:** plug the Brick's bottom USB-C port into an iPad, then set **IPAD USB** in the audio pop-up to RECORD (iPad apps such as AUM or GarageBand record the Brick's output) or SAMPLE (the iPad's audio comes in as the Brick's input). MIDI runs both ways in either setting. One audio direction at a time is the Brick's hardware limit. OFF gives the port back. Tested on the Brick Pro.
 - **USB audio:** a USB sound card or DAC takes over the output while it is plugged in.
 - **Brick Pro:** the left stick bows (harder the further it goes) and bends the selected string, the right
   stick plays the harmonics and a SOUND control; L3 plucks, R3 changes chord.

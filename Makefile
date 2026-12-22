@@ -140,7 +140,7 @@ MUX := dist/mustardos
 MUX_APP := Jaffedrone
 build/Jaffedrone-mustardos-%.muxapp: build/%/jaffedrone $(APP)/splash.jdi $(APP)/LICENSE-mbedtls.txt docs/Jaffedrone-Manual.pdf \
 		$(MUX)/mux_launch.sh $(MUX)/wake_screen.sh $(MUX)/glyph/jaffedrone.svg \
-		$(BIO)/kmod/snd-usb-audio-bk.ko $(BIO)/kmod/bk-usb-audio.sh
+		$(BIO)/kmod/snd-usb-audio-bk.ko $(BIO)/kmod/usb_f_uac2_bk.ko $(BIO)/kmod/usb_f_midi_bk.ko $(BIO)/kmod/bk-usb-audio.sh
 	rm -rf build/mux-$* $@
 	mkdir -p "build/mux-$*/$(MUX_APP)"
 	cp -r $(APP)/. "build/mux-$*/$(MUX_APP)/"
@@ -148,7 +148,7 @@ build/Jaffedrone-mustardos-%.muxapp: build/%/jaffedrone $(APP)/splash.jdi $(APP)
 	cd "build/mux-$*/$(MUX_APP)" && rm -f *.sav* *.jds log.txt jaffedrone_log.txt* jaffedrone.cfg \
 		jaffedrone_ui.cfg jaffedrone_stick.cfg jaffedrone_audio.cfg midi.cfg chain.cfg sysinfo.txt
 	cp build/$*/jaffedrone docs/Jaffedrone-Manual.pdf "build/mux-$*/$(MUX_APP)/"
-	cp $(BIO)/kmod/snd-usb-audio-bk.ko $(BIO)/kmod/bk-usb-audio.sh "build/mux-$*/$(MUX_APP)/" # brickio's newer USB audio driver (<APP>_DRIVER=bk in launch.sh loads it), and its script
+	cp $(BIO)/kmod/snd-usb-audio-bk.ko $(BIO)/kmod/usb_f_uac2_bk.ko $(BIO)/kmod/usb_f_midi_bk.ko $(BIO)/kmod/bk-usb-audio.sh "build/mux-$*/$(MUX_APP)/" # brickio's newer USB audio driver (<APP>_DRIVER=bk in launch.sh loads it), and its script
 	echo $* > "build/mux-$*/$(MUX_APP)/DEVICE" # which build: in sysinfo.txt
 	chmod +x "build/mux-$*/$(MUX_APP)/launch.sh" "build/mux-$*/$(MUX_APP)/sysinfo.sh" \
 		"build/mux-$*/$(MUX_APP)/jaffedrone" "build/mux-$*/$(MUX_APP)/mux_launch.sh" "build/mux-$*/$(MUX_APP)/wake_screen.sh" "build/mux-$*/$(MUX_APP)/bk-usb-audio.sh"
