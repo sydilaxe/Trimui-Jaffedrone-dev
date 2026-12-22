@@ -844,11 +844,13 @@ def build(out):
                     "Everything that keeps time (the MIDI clock out, the link, Wi-Fi sync) is timed to the "
                     "sound as heard through that interface, so Bricks on different interfaces meet at their "
                     "outputs.", P),
-          Paragraph("<b>MULTICHANNEL</b> (hold MENU for the audio pop-up; off at first): on an interface with "
-                    "more than two outputs, 1-2 carry the mix and 3-7 strings 1-5, each on its own and dry "
-                    "(the sympathetic strings, body, delay and reverb stay in the mix), lined up with the mix. "
-                    "The strings stay in the mix too. A string the interface has no output for is left out, "
-                    "and the row says so. Off, the mix goes to OUT CH's pair, as before.", P),
+          Paragraph("<b>ROUTING</b> (hold MENU for the audio pop-up; MIX ONLY at first): on an interface with "
+                    "more than two outputs, each string can have an output of its own, dry (the sympathetic "
+                    "strings, body, delay and reverb stay in the mix), lined up with the mix. LEFT / RIGHT step "
+                    "the presets: MIX ONLY, the mix on OUT CH's pair as before, and STEMS, strings 1-5 on 3-7. "
+                    "A opens the routing page, the same as in the other TrimUI apps, to give a string one "
+                    "channel or a pair of its own. The strings stay in the mix too; a string on OUT CH's pair "
+                    "takes it over. A string the interface has no output for is in the mix only.", P),
           Paragraph("<b>INPUT</b> (the same pop-up; OFF at first): an instrument or microphone on the interface's "
                     "input (its pair chosen in the pop-up, the two channels mixed) plays into the effects: it "
                     "sets the sympathetic strings ringing, and goes into the delay and the reverb (at least a "

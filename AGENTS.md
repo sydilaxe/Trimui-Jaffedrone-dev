@@ -23,8 +23,9 @@ sydilaxe/Brickio-dev's `src/` at the commit in `lib/brickio/BRICKIO_VERSION`: up
 `tools/brickio-sync.sh`, never by editing it here (a change belongs in brickio, where every app gets it, and
 where the link's bytes are checked so the apps keep linking to each other). The sound goes through brickio's
 `usbaudio` (`bio_process_mc`, every channel: reading the render ahead, or rendering under `bio_mx`, then
-`src/route.c` puts the mix and the strings' lanes on the channels from a table the main thread hands over
-through a double buffer; MULTICHANNEL off is the old sound exactly); `JD_AUDIO_PATH=sdl` keeps the
+`src/route.c` puts the mix and the strings' lanes on the channels from brickio's routing page (`uaroute`: the
+main thread publishes it in `route_box`, the audio thread follows it with `uar_follow` and makes the table each
+call); the MIX ONLY preset is the old sound exactly); `JD_AUDIO_PATH=sdl` keeps the
 old SDL path (`audio_cb`): keep both working. MIDI is brickio's reader and its musical clock wired by `mclockio`
 (the MIDI page's IN DIV / OUT DIV and START OUT are `mclock_set_ratio` and `mclock_set_start_out`). The engine is shared with
 the Miyoo version; keep `engine_render` and the split `engine_voices` / `engine_effects` the same sound,

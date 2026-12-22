@@ -543,7 +543,8 @@ start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the n
 interface with more than one clock source, the MCHStreamer: its own or its ADAT input's; NOT LOCKED when the
 source has no signal); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
 `JD_DRIVER` and `JD_BUFFER` in `launch.sh` still win. Under JAFFEDRONE, Jaffedrone's own row:
-**MULTICHANNEL** (left / right or A), kept in `jaffedrone_audio.cfg`; see *Multichannel* below.
+**ROUTING** (left / right step its presets, A opens the routing page), kept in `jaffedrone_routing.cfg`; see
+*Routing* below.
 
 **Combos:** holding R2 (or L2) and pressing another button is an edit, as listed above. On PLAY, R2 held alone
 bows; once R2 is used for an edit the bow lifts (in LATCH, the string goes back as it was).
@@ -652,25 +653,29 @@ can use USB audio and MIDI gear on the same hub, and one that follows a drum mac
 take it back when it is unplugged. `JD_AUDIO=internal` keeps the speaker; `JD_AUDIO=<name>` picks a device
 by name (the log lists what was opened).
 
-**Multichannel:** on an interface with more outputs than two (the MCHStreamer's 8 over ADAT, a MixPre),
-each string can have an output of its own, to record or mix the five apart. MULTICHANNEL in the audio pop-up
-(hold MENU), off at first:
+**Routing:** on an interface with more outputs than two (the MCHStreamer's 8 over ADAT, a MixPre), each string
+can have an output of its own, to record or mix the five apart. It is brickio's routing page, the same page as in
+the other TrimUI apps: hold MENU for the audio pop-up, choose **ROUTING** and press A (left / right on the row
+step the presets without opening it). On the page, up / down choose a row, left / right change it, A steps it on,
+B closes it. Kept in `jaffedrone_routing.cfg`; an older Jaffedrone's MULTICHANNEL ON becomes STEMS the first time.
 
-| | outputs |
+| Preset | outputs |
 |---|---|
-| **OFF** | the mix on OUT CH's pair (1-2 at first), exactly as before |
-| **ON** | 1-2 the mix; 3, 4, 5, 6, 7 strings 1-5, each mono; 8 silent |
+| **MIX ONLY** | the mix on OUT CH's pair (1-2 at first), exactly as before (the default) |
+| **STEMS** | the mix on OUT CH's pair; 3, 4, 5, 6, 7 strings 1-5, each mono; 8 silent |
+
+Or each string's **OUT** on its own: MAIN OUT (the mix only), one channel (1-8), or a pair (the string, mono, on
+both sides).
 
 - Each string's output is the string alone, dry: its sound as it goes into the mix (pan in the middle), without
   the sympathetic strings, body, delay and reverb, which stay in the mix. It goes through the same loudness,
   leveller and MASTER as the mix and lines up with it sample for sample, so the outputs sum and record
   together cleanly. The MIDI keys' voices stay in the mix only.
-- The strings stay in the mix too: 1-2 sound the same, on or off.
-- On an interface with fewer outputs the strings that have no channel are left out (they are still in the
-  mix), and the row says which: `ON  1-2 mix, 3-4 strings 1-2; 3-5 not on this interface` on four outputs,
-  `strings not on this interface` on a stereo one or the speaker. Swapping interfaces while it plays is
-  followed at once.
-- With MULTICHANNEL on the mix is always on 1-2, whatever OUT CH says.
+- The strings stay in the mix too: OUT CH sounds the same with any routing. But where a string's own output is
+  on OUT CH's pair, it takes it over and the mix isn't sent.
+- On an interface with fewer outputs a string whose channel it hasn't is in the mix only (the page says NOT HERE:
+  INTO MAIN). Swapping interfaces while it plays is followed at once; a change of routing dips the sound for
+  10 ms instead of clicking.
 - Jaffedrone has no input, so there is nothing to choose for one.
 - Only on brickio's path (not `JD_AUDIO_PATH=sdl`).
 

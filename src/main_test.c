@@ -2672,8 +2672,8 @@ int main(int argc, char **argv)
                100.0 * as.us_effects / fmax(1, as.us_voices + as.us_effects), split_same);
     }
 
-    /* multichannel (brickio 0.7.2's process_mc, route.c): the routing tables on interfaces of 1, 2, 4 and 8
-     * outputs, off and on; nothing written past out_ch; the hand-over; and the engine's string lanes */
+    /* the routing (brickio's routing page, route.c): the tables on interfaces of 1, 2, 4, 7 and 8 outputs, MIX
+     * ONLY and STEMS; nothing written past out_ch; a string on the main pair; the old setting read once */
     {
         enum { F = 64, GUARD = 4 };
         static int16_t mix[2 * F];
@@ -2684,13 +2684,19 @@ int main(int argc, char **argv)
                 lanes[NS * i + k] = 0.1f * (k + 1) + 0.0001f * i;
         }
         const float k16 = 1.f / 32768.f;
-        /* run a table on out_ch channels, with sentinels past the last frame; 1 if every channel holds what
-         * the layout says and nothing past out_ch was touched */
-#define ROUTE_CASE(ok, r, och, want_mix, want_lane)                                                               \
+        UarRouting mixonly, stems;
+        route_default(&mixonly), route_default(&stems);
+        uar_fill_stems(&stems, NS);
+        /* run a routing on out_ch channels, with sentinels past the last frame; 1 if every channel holds what
+         * the layout says (the mix on want_mix, strings 1-5 on 3-7 when want_lane) and nothing past out_ch was
+         * touched */
+#define ROUTE_CASE(ok, rr, pair, och, want_mix, want_lane)                                                        \
         do {                                                                                                     \
+            Route t_;                                                                                            \
+            route_make(&t_, rr, och, pair);                                                                      \
             for (int i_ = 0; i_ < (8 + GUARD) * F; i_++)                                                          \
                 out[i_] = i_ < (och) * F ? 0.f : 99.f;                                                           \
-            route_apply(r, mix, lanes, out, och, F);                                                             \
+            route_apply(&t_, mix, lanes, out, och, F);                                                           \
             ok = 1;                                                                                              \
             for (int i_ = (och) * F; i_ < (8 + GUARD) * F; i_++)                                                  \
                 ok &= out[i_] == 99.f;                                                                           \
@@ -2703,48 +2709,59 @@ int main(int argc, char **argv)
                         w_ = mix[2 * i_] * k16;                                                                  \
                     else if (c_ == (want_mix) + 1)                                                               \
                         w_ = mix[2 * i_ + 1] * k16;                                                              \
-                    else if ((want_lane) && c_ >= ROUTE_LANE0 && c_ < ROUTE_LANE0 + NS)                          \
-                        w_ = lanes[NS * i_ + c_ - ROUTE_LANE0];                                                  \
+                    else if ((want_lane) && c_ >= 2 && c_ < 2 + NS)                                              \
+                        w_ = lanes[NS * i_ + c_ - 2];                                                            \
                     ok &= out[i_ * (och) + c_] == w_;                                                            \
                 }                                                                                                \
         } while (0)
-        Route off0, off1, off3, on;
-        route_make(&off0, 0, 0), route_make(&off1, 0, 1), route_make(&off3, 0, 3), route_make(&on, 1, 2);
-        int o_sp, o_mono, o_8, o_8p, o_4p3, on_2, on_4, on_8, on_mono, on_7;
-        ROUTE_CASE(o_sp, &off0, 2, 0, 0);   /* the speaker: the mix on 1-2, as before */
-        ROUTE_CASE(o_mono, &off0, 1, 0, 0); /* a mono output: the two sides' average, as before */
-        ROUTE_CASE(o_8, &off0, 8, 0, 0);    /* off on the MCHStreamer: 1-2 only */
-        ROUTE_CASE(o_8p, &off1, 8, 2, 0);   /* off, OUT CH 3-4: the mix there, as brickio's stereo path did */
-        ROUTE_CASE(o_4p3, &off3, 4, 0, 0);  /* OUT CH 7-8 on a 4-channel interface: back to 1-2, as before */
-        ROUTE_CASE(on_2, &on, 2, 0, 1);     /* on, stereo: 1-2 the mix, the strings dropped (they're in it) */
-        ROUTE_CASE(on_4, &on, 4, 0, 1);     /* on, 4 channels: strings 1-2 on 3-4, strings 3-5 dropped */
-        ROUTE_CASE(on_8, &on, 8, 0, 1);     /* on, 8 channels: 3-7 strings 1-5, 8 silent */
-        ROUTE_CASE(on_7, &on, 7, 0, 1);     /* exactly the layout */
-        ROUTE_CASE(on_mono, &on, 1, 0, 1);  /* on, mono: the mix's average only */
-        int lanes_on = route_lanes_on(&on, 2) == 0 && route_lanes_on(&on, 4) == 2 && route_lanes_on(&on, 7) == NS &&
-                       route_lanes_on(&on, 8) == NS && route_lanes_on(&off0, 8) == 0;
-        int ch8_silent = 1; /* output 8 stays silent with the layout on */
-        memset(out, 0, sizeof out); /* (brickio zeroes it before each call) */
-        route_apply(&on, mix, lanes, out, 8, F);
+        int o_sp, o_mono, o_8, o_8p, o_4p3, on_2, on_4, on_8, on_mono, on_7, on_p4;
+        ROUTE_CASE(o_sp, &mixonly, 0, 2, 0, 0);   /* the speaker: the mix on 1-2, as before */
+        ROUTE_CASE(o_mono, &mixonly, 0, 1, 0, 0); /* a mono output: the two sides' average, as before */
+        ROUTE_CASE(o_8, &mixonly, 0, 8, 0, 0);    /* MIX ONLY on the MCHStreamer: 1-2 only */
+        ROUTE_CASE(o_8p, &mixonly, 1, 8, 2, 0);   /* OUT CH 3-4: the mix there, as brickio's stereo path did */
+        ROUTE_CASE(o_4p3, &mixonly, 3, 4, 0, 0);  /* OUT CH 7-8 on a 4-channel interface: back to 1-2, as before */
+        ROUTE_CASE(on_2, &stems, 0, 2, 0, 1);     /* STEMS, stereo: 1-2 the mix, the strings only in it */
+        ROUTE_CASE(on_4, &stems, 0, 4, 0, 1);     /* STEMS, 4 channels: strings 1-2 on 3-4, strings 3-5 in the mix */
+        ROUTE_CASE(on_8, &stems, 0, 8, 0, 1);     /* STEMS, 8 channels: 3-7 strings 1-5, 8 silent */
+        ROUTE_CASE(on_7, &stems, 0, 7, 0, 1);     /* exactly the layout */
+        ROUTE_CASE(on_mono, &stems, 0, 1, 0, 1);  /* STEMS, mono: the mix's average only */
+        ROUTE_CASE(on_p4, &stems, 3, 8, -10, 1);  /* STEMS, OUT CH 7-8: string 5 is on 7, so the mix gives way */
+        Route t2, t4, t7, t8, tm;
+        route_make(&t2, &stems, 2, 0), route_make(&t4, &stems, 4, 0), route_make(&t7, &stems, 7, 0);
+        route_make(&t8, &stems, 8, 0), route_make(&tm, &mixonly, 8, 0);
+        int lanes_on = route_lanes_on(&t2) == 0 && route_lanes_on(&t4) == 2 && route_lanes_on(&t7) == NS &&
+                       route_lanes_on(&t8) == NS && route_lanes_on(&tm) == 0;
+        /* a string on the main pair takes it over: string 1 on 1-2 (both sides), no mix */
+        UarRouting own = mixonly;
+        own.l[0].out = UAR_OUT_PAIR;
+        Route to;
+        route_make(&to, &own, 4, 0);
+        memset(out, 0, sizeof out);
+        route_apply(&to, mix, lanes, out, 4, F);
+        int takeover = to.mix_ch < 0;
         for (int i = 0; i < F; i++)
-            ch8_silent &= out[i * 8 + 7] == 0.f;
+            takeover &= out[4 * i] == lanes[NS * i] && out[4 * i + 1] == lanes[NS * i] && out[4 * i + 2] == 0.f;
         printf("multichannel off: speaker %d, mono %d, 8 ch on 1-2 %d, OUT CH 3-4 %d, a pair past the interface on "
                "1-2 %d (want 1s: as before)\n", o_sp, o_mono, o_8, o_8p, o_4p3);
-        printf("multichannel on: 2 ch %d, 4 ch %d, 7 ch %d, 8 ch %d (8th silent %d), mono %d; strings with a channel "
-               "%d; nothing past out_ch in any (want 1s)\n", on_2, on_4, on_7, on_8, ch8_silent, on_mono, lanes_on);
+        printf("multichannel on: 2 ch %d, 4 ch %d, 7 ch %d, 8 ch %d, mono %d, OUT CH 7-8 (no mix) %d; strings with a channel "
+               "%d; nothing past out_ch in any (want 1s)\n", on_2, on_4, on_7, on_8, on_mono, on_p4, lanes_on);
 
-        /* the hand-over: a second change waits until the audio thread has taken the first, so it never
-         * rewrites the slot being read */
-        RouteBox box;
-        route_box_init(&box, &off0);
-        const Route *r1 = route_current(&box);
-        int p1 = route_publish(&box, &on), p2 = route_publish(&box, &off1); /* the second: not yet */
-        const Route *r2 = route_current(&box);
-        int p3 = route_publish(&box, &off1);
-        const Route *r3 = route_current(&box);
-        int hand = r1->multichannel == 0 && p1 == 1 && p2 == 0 && r2->multichannel == 1 && r2 != r1 && p3 == 1 &&
-                   r3->multichannel == 0 && r3->mix_ch == 2 && r3 != r2;
-        printf("multichannel hand-over: double buffer, a change waits for the audio thread %d (want 1)\n", hand);
+        /* the page: the presets, the pop-up's ROUTING row, and the file (the old setting's STEMS read back) */
+        route_r = mixonly;
+        uar_page_fix(&route_page);
+        int p0 = uar_page_which(&route_page) == ROUTE_MIX_ONLY;
+        uar_row_adjust(+1, &route_page);
+        char rv[64];
+        uar_row_value(rv, sizeof rv, &route_page);
+        int p1 = uar_page_which(&route_page) == ROUTE_STEMS && !strncmp(rv, "STEMS", 5) && route_r.l[4].out == UAR_OUT_CH + 6;
+        UarRouting was = route_r;
+        int saved = uar_save(&route_page, "build/test/routing_test.cfg");
+        route_default(&route_r);
+        int back = uar_load(&route_page, "build/test/routing_test.cfg") && !memcmp(&was, &route_r, sizeof was);
+        remove("build/test/routing_test.cfg");
+        uar_row_adjust(+1, &route_page);
+        printf("routing page: MIX ONLY %d, the ROUTING row steps to STEMS %d, saved and read back %d, a string on the "
+               "main pair takes it over %d (want 1s)\n", p0, p1, saved && back, takeover);
 
         /* the engine's lanes: the mix the same sample for sample with them; a string alone is in its own
          * lane only; a muted string's lane silent; and the split render ahead gives the same lanes */

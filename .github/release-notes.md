@@ -10,6 +10,13 @@ from **Applications → Archive Manager**, then open **Applications → Jaffedro
   string (B used to pluck, Y used to lower). **R2 + B / X** on VOICE jumps between the families.
 - PLAY is unchanged.
 
+**New: the routing page (brickio's, the same as in the other TrimUI apps)**
+- The audio pop-up's MULTICHANNEL row becomes **ROUTING**: left / right step its presets, **MIX ONLY** (as before)
+  and **STEMS** (strings 1-5 on 3-7, the old MULTICHANNEL ON), and A opens the page, where each string can have
+  an output of its own, one channel or a pair. Kept in `jaffedrone_routing.cfg`; MULTICHANNEL ON carries over.
+- With STEMS the mix now follows OUT CH (before, MULTICHANNEL put it on 1-2). A change of routing dips the sound
+  for 10 ms instead of clicking.
+
 **New: each string on its own output (brickio 0.7.2)**
 - **MULTICHANNEL** in the audio pop-up (hold MENU), off at first: on an interface with more outputs, 1-2 carry the
   mix and 3-7 strings 1-5, each mono and dry, lined up with the mix, to record or mix the five apart. On an
