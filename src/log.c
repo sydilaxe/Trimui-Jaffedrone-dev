@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "engine.h"
+#include "safefile.h"
 #include "sync.h"
 #include "ui.h"
 
@@ -102,11 +103,11 @@ void jdlog_set_level(int l)
     if (f && l != LOG_OFF)
         put("LOG", "%s", level_names[l]);
     if (cfg_[0]) {
-        FILE *c = fopen(cfg_, "w");
-        if (c) {
+        SafeFile sf;
+        FILE *c = safe_open(&sf, cfg_);
+        if (c)
             fprintf(c, "log=%d\n", l);
-            fclose(c);
-        }
+        safe_close(&sf, 0);
     }
     if (f)
         fflush(f);

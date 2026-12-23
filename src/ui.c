@@ -2,6 +2,7 @@
  * rooflines, chamfered angular masses, cedar and sandstone against slate,
  * one copper edge catching the light. */
 #include "ui_int.h"
+#include "safefile.h"
 #include "padnav.h"
 
 #include <stddef.h>
@@ -646,12 +647,46 @@ static void preset_load(int i)
         say("PRESET %d IS EMPTY", i + 1);
 }
 
-static void preset_clear(int i)
+/* saving over a preset and clearing one ask for the same press again, while the question is on the screen */
+static int ask_slot = -1, ask_btn;
+static int asked(int i, int b)
 {
-    char p[512];
+    int yes = ask_slot == i && ask_btn == b && toast_ms > 0;
+    ask_slot = yes ? -1 : i, ask_btn = b;
+    return yes;
+}
+
+static int preset_used(int i)
+{
+    if (!slots_read)
+        read_slots();
+    return slot_info[i].used;
+}
+
+static void preset_save_press(int i)
+{
+    if (!preset_used(i) || asked(i, BTN_X))
+        preset_save(i);
+    else
+        say("X AGAIN: SAVE OVER PRESET %d", i + 1);
+}
+
+/* a cleared preset is kept beside its slot (preset_NN.old) until the next one cleared there: on the empty slot,
+ * the same buttons bring it back */
+static void preset_clear_press(int i)
+{
+    char p[512], old[520];
     preset_path(i, p, sizeof p);
-    remove(p);
-    say("CLEARED PRESET %d", i + 1);
+    snprintf(old, sizeof old, "%.*sold", (int)strlen(p) - 3, p);
+    if (!preset_used(i)) {
+        say(rename(old, p) == 0 ? "PRESET %d IS BACK" : "PRESET %d IS EMPTY", i + 1);
+    } else if (!asked(i, BTN_Y)) {
+        say("R2+Y AGAIN: CLEAR PRESET %d", i + 1);
+        return;
+    } else if (rename(p, old) == 0)
+        say("CLEARED %d  (R2+Y: BACK)", i + 1);
+    else
+        say("COULD NOT CLEAR PRESET %d", i + 1);
     slots_read = 0;
 }
 
@@ -686,14 +721,16 @@ static void chain_write(void)
 {
     char p[512];
     chain_path(p, sizeof p);
-    FILE *f = fopen(p, "w");
+    SafeFile sf;
+    FILE *f = safe_open(&sf, p);
     if (!f)
         return;
     fprintf(f, "jdchain 1\n");
     for (int k = 0; k < NPRESET; k++)
         if (chain_bars[k])
             fprintf(f, "bars %d %d\n", k + 1, chain_bars[k]);
-    fclose(f);
+    if (!safe_close(&sf, 0))
+        say("CHAIN NOT SAVED: CARD FULL?");
 }
 int chain_bar_count(int k) { return chain_bars_v[clampi(chain_bars[k], 0, NCHAINB - 1)]; }
 /* the bar of the preset playing in the chain, from 1 */
@@ -1519,11 +1556,12 @@ static void action(int b, int repeats)
         if (c && c->kind == CK_SLOT && (b == BTN_A || b == BTN_X || b == BTN_Y)) {
             if (b == BTN_A)
                 preset_load(c->a);
+            else if (repeats)
+                return; /* (a held button isn't a second press) */
             else if (b == BTN_X)
-                preset_save(c->a);
-            else if (held[BTN_R2]) {
-                preset_clear(c->a);
-            }
+                preset_save_press(c->a);
+            else if (held[BTN_R2])
+                preset_clear_press(c->a);
             return;
         }
         if (c && c->kind == CK_G && c->b == GP_PROG && b == BTN_Y && held[BTN_R2]) {

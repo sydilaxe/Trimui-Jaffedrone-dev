@@ -21,7 +21,7 @@
 #define C_PANEL2 0x282c37
 #define C_LINE 0x3a3f4c
 #define C_TEXT 0xf2ebdd
-#define C_DIM 0x7d7f8a
+#define C_DIM 0x9294a0
 #define C_COPPER 0xb3875c
 #define C_CEDAR 0x7f6553
 #define C_SAND 0xd9c3a0

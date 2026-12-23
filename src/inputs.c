@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 
 #include "fx.h"
+#include "safefile.h"
 
 InputsCfg in_cfg;
 
@@ -78,7 +79,8 @@ static void fix(InputsCfg *c)
 _Static_assert(NSLOT == 5 && NDFX == 5, "the file's lines spell out five of each");
 int inputs_save(const InputsCfg *c, const char *path)
 {
-    FILE *f = fopen(path, "w");
+    SafeFile sf;
+    FILE *f = safe_open(&sf, path);
     if (!f)
         return 0;
     fprintf(f, "jdinputs 1\nmulti=%d\ndrone=%d %d %d %d %d %d\n", c->multi, c->drone_out, c->order[0], c->order[1],
@@ -90,7 +92,7 @@ int inputs_save(const InputsCfg *c, const char *path)
             fprintf(f, " %d:%d", h->fx[k], h->amt[k]);
         fprintf(f, "\n");
     }
-    return !fclose(f);
+    return safe_close(&sf, 0);
 }
 int inputs_load(InputsCfg *c, const char *path)
 {
