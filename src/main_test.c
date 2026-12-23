@@ -501,18 +501,20 @@ static void test_inputs(const char *out, uint32_t *fb)
     in_cfg.multi = 1, in_cfg.drone_out = UAR_OUT_PAIR + 1, in_cfg.order[0] = 3, in_cfg.order[3] = 0;
     in_cfg.c[4] = (InChain){UAR_IN_CH + 6, IN_OUT_DRONE, 33, 1, {IF_GLASS, 0, IF_DELAY, 0, 0}, {1, 2, 3, 4, 5}};
     was = in_cfg;
-    int kept = inputs_save(&in_cfg, "build/test/inputs_test.cfg");
+    char cfg[1100];
+    snprintf(cfg, sizeof cfg, "%s/inputs_test.cfg", out);
+    int kept = inputs_save(&in_cfg, cfg);
     inputs_default(&in_cfg);
-    kept &= inputs_load(&in_cfg, "build/test/inputs_test.cfg") && !memcmp(&was, &in_cfg, sizeof was);
-    FILE *bad = fopen("build/test/inputs_test.cfg", "w");
+    kept &= inputs_load(&in_cfg, cfg) && !memcmp(&was, &in_cfg, sizeof was);
+    FILE *bad = fopen(cfg, "w");
     fprintf(bad, "jdinputs 1\ndrone=99 1 1 1 1 1\ninput=1 200 900 7 5:50 4:50 99:50 2:50 2:50\n");
     fclose(bad);
-    kept &= inputs_load(&in_cfg, "build/test/inputs_test.cfg") && in_cfg.drone_out == UAR_OUT_MAIN && in_cfg.order[4] == 4 &&
+    kept &= inputs_load(&in_cfg, cfg) && in_cfg.drone_out == UAR_OUT_MAIN && in_cfg.order[4] == 4 &&
             in_cfg.c[0].in == UAR_IN_OFF && in_cfg.c[0].out == UAR_OUT_MAIN && in_cfg.c[0].level == 100;
     int one_each = 1;
     for (int k = 0; k < NSLOT; k++)
         one_each &= inputs_fx_free(&in_cfg.c[0], k, in_cfg.c[0].fx[k]);
-    remove("build/test/inputs_test.cfg");
+    remove(cfg);
     printf("inputs: OFF adds nothing %d, plain stereo the same samples %d on its own pair only %d, every effect sounds and dies "
            "away %d, WET ONLY %d, five at once %d, into the drone's effects %d, few channels %d, kept in the file %d (want 1s)\n",
            off, through, alone, fine, wet, five, todrone, small, kept && one_each);
