@@ -262,4 +262,4 @@ If you hear crackles, set `JD_BUFFER=1024` in `launch.sh` in the app folder (`MU
 `jaffedrone_log.txt` (START + SELECT cycles OFF / BASIC / DETAIL), and the launcher writes
 a system report to `sysinfo.txt`.
 
-The manual, `Jaffedrone-Manual.pdf` in the app folder, shows every control on a drawing of the Brick.
+The manual, `Jaffedrone-Manual.pdf` (attached here, and in the app folder), shows every control on a drawing of the Brick.

@@ -5,7 +5,7 @@ A five-string drone instrument for the TrimUI Brick, Brick Hammer and Brick Pro 
 to an algorithmic progression. You can play it as an instrument, or let it run as a slowly changing drone
 for meditation.
 
-**Manual:** [docs/Jaffedrone-Manual.pdf](docs/Jaffedrone-Manual.pdf) shows each command on a drawing of the Brick, with the app's screens (`make manual` rebuilds it).
+**Manual:** [docs/Jaffedrone-Manual.pdf](docs/Jaffedrone-Manual.pdf) shows each command on a drawing of the Brick, with the app's screens (`make manual` rebuilds it). From the next release on, each [release](../../releases) also has it as a download of its own.
 
 **Releases:** [all releases](../../releases), the newest at the top
 
@@ -895,14 +895,14 @@ The audio thread only fills counters; all writing happens in the main thread.
 
 Every push runs the **build** workflow:
 
-- It builds the MustardOS `.muxapp`s with zig. They are kept as the run's `Jaffedrone-mustardos` artifact.
+- It builds the MustardOS `.muxapp`s with zig. They are kept, with the manual, as the run's `Jaffedrone-mustardos` artifact.
 - It runs `make update-test`: the self-update end to end against `tools/fake_github.py`, a local stand-in
   for GitHub (a damaged download must change nothing; the song, presets and MIDI map must stay).
 - It runs the test harness, checking that there is no clipping, every wind exciter is in tune, the chord
   memory, key lock and presets work, and Wi-Fi sync locks. The output and screenshots are kept as
   `test-output`.
 
-To publish a release with the two packages attached, go to **Actions → build → Run workflow** and fill in a tag such as
+To publish a release with the two packages and the manual (`Jaffedrone-Manual.pdf`) attached, go to **Actions → build → Run workflow** and fill in a tag such as
 `v0.11.0`. Pushing a `v*` tag, or creating a release on the website, does the same. The release text comes from
 `.github/release-notes.md`. Releases are full releases marked Latest, not pre-releases: the app updates
 from GitHub's latest release, which leaves pre-releases out. Tag them `v<number>.<number>...`, higher each
@@ -910,3 +910,16 @@ time. The tag sets the version: CI builds the app and the manual with it
 (`make package JD_VERSION=0.11.0`, `make manual JD_VERSION=0.11.0`), so the info screen, the log and the
 manual in the packages show the tag's version, with nothing to change in the source first. A local build
 without `JD_VERSION` shows the one in `src/engine.h`.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The SDL2 headers in `third_party/` are under the zlib licence; see
+`third_party/SDL2-2.30.9-headers/LICENSE.txt`. The font is Noto Sans Mono (SIL OFL 1.1). Mbed TLS and
+`cacert.pem`: see [Build](#build).
+
+**The app you download is under the GPL.** Jaffedrone's own code is MIT, but the program is built with
+[brickio](https://github.com/sydilaxe/Brickio-dev) (`lib/brickio/`), which is under the GNU General Public License,
+version 3 or later, so the built program as a whole is under
+[that licence](dist/Jaffedrone/LICENSE-GPL-3.0.txt). The USB drivers beside it (`.ko`) are Linux kernel modules, under
+[GPL version 2](dist/Jaffedrone/LICENSE-GPL-2.0.txt); their source is in brickio's `kmod/`. The app folder carries the
+licences, and `LICENSES.txt` says what each one covers.
