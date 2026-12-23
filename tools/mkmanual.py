@@ -913,9 +913,9 @@ def build(out):
           side(Brick("sound_stick", {"RS": 1}, pro=True),
                Paragraph("On SOUND, move to a row (BOW, DECAY, BRIGHT, STIFF, FOLD or NOTE) and click "
                          "the right stick " + num(1) + ": its left / right now plays that control (hold " + B("R2") +
-                         " as you click for a cell's lower setting: POS, BUZZ). The choice is "
+                         " as you click for a cell's second setting: POS, BUZZ). The choice is "
                          "kept. The rows the stick plays are marked on the selected string's column, and light up "
-                         "while the stick moves them; the row shows the value playing.", P),
+                         "while the stick moves them; the row shows the value playing (a pair shows its second, such as HARM, when that is what moves).", P),
                Paragraph("The lights", H2),
                Paragraph("The lights around the sticks show how far they are pushed: the left glows amber as it "
                          "bows and rose as it bends, the right green for the harmonics and gold for its SOUND "

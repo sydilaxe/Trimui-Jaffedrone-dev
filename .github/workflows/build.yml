@@ -166,6 +166,8 @@ jobs:
           grep -q "^help: .*: 1$" $r
           grep -q "^note out: .*: 1$" $r
           grep -q "^paired cells: .*: 1$" $r
+          grep -q "^stick and pairs: .*: 1$" $r
+          grep -q "^SOUND: down from string 3.*first 1$" $r
           grep -q "^help everywhere: .*: 1$" $r
           grep -q "^snapshots: .*: 1$" $r
           grep -q "^preset chain: .*: 1$" $r

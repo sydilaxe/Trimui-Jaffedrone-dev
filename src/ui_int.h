@@ -46,9 +46,10 @@ enum { CK_S, CK_G, CK_L, CK_F, CK_SLOT, CK_M, CK_MAP }; /* string, global, LFO, 
                                                            MIDI page setting, MIDI map entry */
 typedef struct {
     short x, y, w, h;
-    char kind, a, b;
-    char b2; /* a pair's second setting (R2 + B / X edits it), or -1 */
+    short kind, a, b; /* (not char: it is unsigned on the Brick, and b2 can be -1) */
+    short b2; /* a pair's second setting (R2 + B / X edits it), or -1 */
 } Cell;
+int cell_second(const Cell *c); /* a pair shows its second setting now (ui_draw.c) */
 const Cell *sel_part(void); /* the selected cell as the buttons edit it: a pair's second while R2 is held */
 #define MAXC 96
 #define NRHY 9 /* RATE, P PATTERN, P TURN, COMP, B TIME, B PATTERN, B TURN, GROOVE, LOOSE */

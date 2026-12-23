@@ -448,6 +448,23 @@ int main(int argc, char **argv)
         sparam_format(1, SP_FOLD, v, sizeof v);
         shot(out, "sound_stick", fb);
         printf("R3 on SOUND maps FOLD %d; the row shows the stick's %s (want 80: %d)\n", mapped, v, !strcmp(v, "80"));
+        /* NOTE / HARM shows HARM while the stick moves it, on its string only, and NOTE again when let go */
+        int harm = 0, others = 0, back = 1;
+        for (int k = 0; k < 2; k++) {
+            for (int i = 0; i < ncell; i++)
+                if (cells[i].kind == CK_S && cells[i].b == SP_NOTE) {
+                    int sec = cell_second(&cells[i]);
+                    if (k)
+                        back &= !sec;
+                    else if (cells[i].a == 1)
+                        harm = sec;
+                    else
+                        others |= sec;
+                }
+            engine_express_param(1, SP_HARM, 0, 0);
+        }
+        printf("stick and pairs: HARM shown while the stick moves it %d, other strings not %d, NOTE again %d: %d\n", harm,
+               !others, back, harm && !others && back);
         engine_express_param(1, SP_FOLD, 0, 0);
         engine_express_param(1, SP_HARM, 0, 0);
         for (int i = 0; i < 6; i++)
@@ -4506,12 +4523,19 @@ int main(int argc, char **argv)
         int pos = P[SP_POS] == po0 + 1 && P[SP_STIFF] == st0;
         press(BTN_X);
         int stiff = P[SP_STIFF] == st0 + 1 && P[SP_POS] == po0 + 1;
-        int dice_ok = 1;
+        int dice_ok = 1, rolled = 0;
         for (int k = 0; k < 8; k++) {
-            int st = P[SP_STIFF];
+            int st = P[SP_STIFF], po = P[SP_POS];
             ui_button(BTN_R2, 1), press(BTN_Y), ui_button(BTN_R2, 0);
             dice_ok &= P[SP_STIFF] == st;
+            rolled |= P[SP_POS] != po;
         }
+        dice_ok &= rolled;
+        /* down from string 3's last row: the band's first row, not past it */
+        for (int i = 0; i < 2; i++)
+            press(BTN_RIGHT);
+        press(BTN_DOWN), press(BTN_DOWN);
+        printf("SOUND: down from string 3's last row to the band's first %d\n", cells[sel_cell[PAGE_SOUND]].y == BAND_Y);
         while (ui_page() != PAGE_PLAY)
             press(BTN_R1);
         int ok = first && second && undone && back && pos && stiff && dice_ok;

@@ -235,7 +235,7 @@ int ncell, sel_cell[PAGE_COUNT];
 static void cell2(int x, int y, int w, int h, int kind, int a, int b, int b2)
 {
     if (ncell < MAXC)
-        cells[ncell++] = (Cell){(short)x, (short)y, (short)w, (short)h, (char)kind, (char)a, (char)b, (char)b2};
+        cells[ncell++] = (Cell){(short)x, (short)y, (short)w, (short)h, (short)kind, (short)a, (short)b, (short)b2};
 }
 static void cell(int x, int y, int w, int h, int kind, int a, int b) { cell2(x, y, w, h, kind, a, b, -1); }
 
@@ -915,7 +915,8 @@ static void nav(int dx, int dy)
         float along = ex * dx + ey * dy, across = fabsf(dx ? ey : ex);
         if (along < 4.f)
             continue;
-        float cost = along + 3.f * across;
+        /* up / down: the nearest row, then the nearest cell in it (rows can have different columns) */
+        float cost = dy ? 100.f * along + across : along + 3.f * across;
         if (cost < bc)
             bc = cost, best = i;
     }
@@ -1540,8 +1541,9 @@ static void action(int b, int repeats)
         adjust(-1, repeats);
         return;
     case BTN_Y: /* the dice on the selected setting (R2 + Y is a combo's, above) */
-        if (!repeats && !held[BTN_R2])
-            dice();
+        layout(page);
+        if (!repeats && (!held[BTN_R2] || (sel_cell[page] < ncell && cells[sel_cell[page]].b2 >= 0)))
+            dice(); /* (R2 + Y: a pair's second) */
         return;
     case BTN_UP: nav(0, -1); return;
     case BTN_DOWN: nav(0, 1); return;

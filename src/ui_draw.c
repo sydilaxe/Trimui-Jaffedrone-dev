@@ -443,6 +443,20 @@ static void cell_part(const Cell *cell, int b, Part *o)
     o->on = on;
 }
 
+/* the right stick plays setting b of cell c (its string's); moved: it is pushing it now */
+static int on_stick(const Cell *c, int b, int moved)
+{
+    return sticks_on && b >= 0 && c->kind == CK_S && c->a == cur_s && (b == stick_p || b == SP_HARM) &&
+           (!moved || engine_param_played(c->a, b) != song.sp[c->a][b]);
+}
+
+/* a pair shows one setting at a time: the first; its second (the whole page's) while R2 is held, or while the
+ * right stick moves the second alone */
+int cell_second(const Cell *c)
+{
+    return c->b2 >= 0 && (held[BTN_R2] || (on_stick(c, c->b2, 1) && !on_stick(c, c->b, 1)));
+}
+
 static void draw_cells(void)
 {
     layout(page);
@@ -450,16 +464,15 @@ static void draw_cells(void)
         const Cell *c = &cells[i];
         if (c->kind == CK_SLOT || c->kind == CK_MAP)
             continue; /* drawn as tiles by draw_song, as a list by draw_midi */
-        /* a pair shows one setting at a time: the first, and its second on the whole page while R2 is held */
-        int second = c->b2 >= 0 && held[BTN_R2], b = second ? c->b2 : c->b;
+        int second = cell_second(c), b = second ? c->b2 : c->b;
         Part p;
         cell_part(c, b, &p);
         param_row(c->x, c->y, c->w, c->h, i == sel_cell[page], p.on, p.nm, p.val, p.t, p.bipolar, cell_col(c),
                   c->b2 < 0 ? 0 : 1 + second);
         /* the rows the right stick plays, on the string it plays: a mark at
          * the right edge, lit while the stick moves them */
-        if (sticks_on && c->kind == CK_S && c->a == cur_s && (b == stick_p || b == SP_HARM)) {
-            int moved = engine_param_played(c->a, b) != song.sp[(int)c->a][b];
+        if (on_stick(c, c->b, 0) || on_stick(c, c->b2, 0)) {
+            int moved = on_stick(c, c->b, 1) || on_stick(c, c->b2, 1);
             diamond(c->x + c->w - 4.f, c->y + 4.f, moved ? 4.f : 3.f, moved ? C_SEA : C_COPPER);
         }
     }

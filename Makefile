@@ -30,7 +30,8 @@ HDR    := src/engine.h src/engine_int.h src/ui_int.h src/route.h src/ui.h src/gf
 NET    := src/net.c src/update.c # the self-updater, on the device and in build/jd_update
 PLAT   := src/power.c src/ahead.c src/midi.c src/sticks.c src/main_trimui.c $(BIO_CLOCK) $(BIO_AUDIO)
 PLATH  := src/power.h src/ahead.h src/midi.h src/sticks.h src/net.h src/update.h
-CFLAGS := -O2 -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -fno-math-errno -I$(BIO) \
+# (-funsigned-char: plain char is unsigned on the Brick's aarch64; the host's tests run the same way)
+CFLAGS := -O2 -std=gnu11 -funsigned-char -Wall -Wextra -Wno-missing-field-initializers -fno-math-errno -I$(BIO) \
           -DJD_BRICKIO='"$(shell cat $(BIO)/BRICKIO_VERSION)"' 
 APP    := dist/Jaffedrone
 
