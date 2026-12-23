@@ -28,7 +28,6 @@
 #define C_SEA 0x7fd1a8
 #define C_RED 0xff5a50
 #define C_OFF 0x3a3f4c
-#define C_CEDARWOOD 0xb26a3e /* the ceiling boards */
 #define C_SLATE 0x4a525e      /* the wordmark */
 #define C_SLATE_D 0x2c323c
 #define HEADER_H 30
@@ -50,6 +49,10 @@ typedef struct {
     short b2; /* a pair's second setting (R2 + B / X edits it), or -1 */
 } Cell;
 int cell_second(const Cell *c); /* a pair shows its second setting now (ui_draw.c) */
+Cell cell_half(const Cell *c, int second); /* the cell as one setting: a pair's first, or its second */
+const char *cell_name(const Cell *c); /* its setting's name, as the voice calls it */
+extern const int rhy_heads[3]; /* RHYTHM's rows that begin a group: the pluck ring, the bow ring, the timing */
+const Cell *sel(void); /* the selected cell (the page laid out), or NULL */
 const Cell *sel_part(void); /* the selected cell as the buttons edit it: a pair's second while R2 is held */
 #define MAXC 96
 #define NRHY 9 /* RATE, P PATTERN, P TURN, COMP, B TIME, B PATTERN, B TURN, GROOVE, LOOSE */
@@ -57,8 +60,9 @@ const Cell *sel_part(void); /* the selected cell as the buttons edit it: a pair'
 #define RHY_RH 41
 #define SOUND_Y (BODY_Y + 60)
 #define SOUND_RH 46
+#define NSOUNDR 6 /* its rows of the voices' settings */
 #define ENGINE_Y (BODY_Y + 26)
-#define BAND_Y (SOUND_Y + 277)
+#define BAND_Y (SOUND_Y + NSOUNDR * SOUND_RH + 1)
 #define COMP_X 268
 #define COMP_CW 184
 #define LFO_Y (BODY_Y + 260)

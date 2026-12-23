@@ -100,8 +100,6 @@ void midi_set_latency(float seconds); /* from the engine's position to the sound
 /* messages for the screen ("MIDI: <device>"), main thread */
 int midi_take_notice(char *buf, int n);
 int midi_following(void);    /* an outside clock leads */
-int midi_ports(void);        /* the MIDI ports open, links included */
-int midi_links(void);        /* Bricks following this one over the USB clock link (link.h) */
 /* a message for the screen, any thread (fmt with one %s) */
 void midi_notice(const char *fmt, const char *arg);
 /* the next CC that isn't one of the fixed ones above (for ui_midi_cc), main

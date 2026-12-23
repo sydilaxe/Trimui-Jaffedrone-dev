@@ -58,6 +58,6 @@ int ui_midi_learning(void); /* waiting for a CC to learn */
 void ui_set_sticks(int on);        /* mark the stick's rows on SOUND */
 int ui_stick_param(void);
 void ui_set_stick_param(int p);
-int ui_stick_map(void);   /* a message on screen and in the log (main thread only) */
+int ui_stick_map(void);
 /* the session in a few lines (presses, pages, adjustments), for the log */
 void ui_summary(void (*out)(const char *line));

@@ -199,6 +199,17 @@ static int wrap_text(int x, int y, const char *t, int w, uint32_t c)
     return y;
 }
 
+/* what a cell's setting does */
+static const char *cell_help(const Cell *c)
+{
+    return c->kind == CK_S ? help_sp[c->b] : c->kind == CK_G ? help_gp[c->b]
+         : c->kind == CK_F ? help_fx[c->b] : c->kind == CK_L ? help_lp[c->b]
+         : c->kind == CK_M ? help_m[c->b >= M_VCH && c->b < M_KEYS ? M_VCH : c->b >= M_OCH ? M_OCH : c->b]
+         : c->kind == CK_SLOT ? "A ten-song memory: sound, rings, tuning and chord memory. The Wi-Fi, "
+                                "output and MIDI clock settings stay as they are when one loads."
+                              : "A CC and the setting it moves. A learns it again, R2 + Y forgets it.";
+}
+
 void help_draw(void)
 {
     gfx_fill(0, BODY_Y - 4, SCREEN_W, SCREEN_H - BODY_Y + 4, C_BG);
@@ -216,14 +227,11 @@ void help_draw(void)
         what = ring ? help_sp[SP_BON] : help_sp[SP_PON];
     }
     else {
-        layout(page);
-        if (sel_cell[page] < ncell) {
-            const Cell *c = &cells[sel_cell[page]];
-            const ParamDef *d;
-            cell_ref(c, &d);
+        const Cell *c = sel();
+        if (c) {
             char v[32];
             cell_format(c, v, sizeof v);
-            const char *nm = c->kind == CK_S ? sparam_name(c->a, c->b) : d->name;
+            const char *nm = cell_name(c);
             if (c->kind == CK_S)
                 snprintf(name, sizeof name, "%d %s: %s", c->a + 1, nm, v);
             else if (c->kind == CK_SLOT)
@@ -232,25 +240,14 @@ void help_draw(void)
                 snprintf(name, sizeof name, "CC MAP: %s", v);
             else
                 snprintf(name, sizeof name, "%s: %s", nm, v);
-            what = c->kind == CK_S ? help_sp[(int)c->b] : c->kind == CK_G ? help_gp[(int)c->b]
-                 : c->kind == CK_F ? help_fx[(int)c->b] : c->kind == CK_L ? help_lp[(int)c->b]
-                 : c->kind == CK_M ? help_m[c->b >= M_VCH && c->b < M_KEYS ? M_VCH : c->b >= M_OCH ? M_OCH : (int)c->b]
-                 : c->kind == CK_SLOT ? "A ten-song memory: sound, rings, tuning and chord memory. The Wi-Fi, "
-                                        "output and MIDI clock settings stay as they are when one loads."
-                                      : "A CC and the setting it moves. A learns it again, R2 + Y forgets it.";
-            if (c->b2 >= 0 && (c->kind == CK_S || c->kind == CK_F)) { /* a pair: what both are (the page shows one at a time), the second on R2 */
-                Cell c2 = *c;
-                c2.b = c->b2, c2.b2 = -1;
-                const ParamDef *d2;
-                cell_ref(&c2, &d2);
-                char v2[32];
-                cell_format(&c2, v2, sizeof v2);
-                const char *nm2 = c->kind == CK_S ? sparam_name(c->a, c->b2) : d2->name;
+            what = cell_help(c);
+            if (c->b2 >= 0) { /* a pair: what both are (the page shows one at a time) */
+                Cell c2 = cell_half(c, 1);
+                cell_format(&c2, v, sizeof v);
                 size_t l = strlen(name);
-                snprintf(name + l, sizeof name - l, "   %s: %s", nm2, v2);
+                snprintf(name + l, sizeof name - l, "   %s: %s", cell_name(&c2), v);
                 static char both[400];
-                snprintf(both, sizeof both, "B / X: %s  R2 + B / X, %s: %s", what ? what : "", nm2,
-                         c->kind == CK_S ? help_sp[(int)c->b2] : help_fx[(int)c->b2]);
+                snprintf(both, sizeof both, "B / X: %s  R2 + B / X, %s: %s", what, cell_name(&c2), cell_help(&c2));
                 what = both;
             }
         }

@@ -51,7 +51,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (Flowable, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
+from reportlab.platypus import (Flowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table,
                                 TableStyle)
 
 FONT_DIR = "/usr/share/fonts/truetype/dejavu"
@@ -63,10 +63,7 @@ pdfmetrics.registerFont(TTFont("Mono", os.path.join(FONT_DIR, "DejaVuSansMono.tt
 CEDAR = colors.HexColor("#b26a3e")
 SLATE = colors.HexColor("#4a525e")
 SLATE_D = colors.HexColor("#2c323c")
-SAND = colors.HexColor("#d9c3a0")
 COPPER = colors.HexColor("#b3875c")
-SEA = colors.HexColor("#7fd1a8")
-NIGHT = colors.HexColor("#14161b")
 INK = colors.HexColor("#22262e")
 DIM = colors.HexColor("#6b6f7a")
 PAPER = colors.HexColor("#faf8f4")
@@ -255,7 +252,7 @@ class Brick(Flowable):
 
 
 # --------------------------------------------------------------- helpers
-def table(rows, widths=(30 * mm, None), head=None, badge_col=True):
+def table(rows, widths=(30 * mm, None), head=None):
     """a button table: [badge, buttons, what it does]"""
     data = []
     if head:
@@ -300,7 +297,6 @@ def cover(c, doc):
     c.setLineWidth(3)
     c.line(0, h - 70, w * 0.49, h - 190)
     c.line(w * 0.49, h - 190, w, h - 110)
-    lw = draw_logo(c, 0, 0, 0)  # the width per height
     lh = 46
     lx = (w - LOGO_D["LOGO_W"] * lh / LOGO_D["LOGO_H"]) / 2
     draw_logo(c, lx, h - 230, lh)
@@ -430,7 +426,7 @@ def build(out):
                     "rings move, as AmbleLite's percussion lanes move. " + B("B") + " / " + B("X") + " lower or "
                     "raise a row (hold " + B("L2") + ": one step at a time), " + B("Y") + " rolls the dice on it; " + B("A") + " on a ring's rows switches that ring on or off.", P),
           Paragraph("Settings that belong together share a cell, which shows one of them at a time: nine rows "
-                    "in place of sixteen. Two small marks at the end of its bar say there is a second. " + B("B") + " / " + B("X") + " move the first; hold " + B("R2") + " and "
+                    "in place of fifteen. Two small marks at the end of its bar say there is a second. " + B("B") + " / " + B("X") + " move the first; hold " + B("R2") + " and "
                     + B("B") + " / " + B("X") + " (or " + B("Y") + ", the dice) move the second: while "
                     + B("R2") + " is held the page shows every pair's second. The footer names both; a message "
                     "takes its place for a moment.", P),

@@ -7,7 +7,6 @@
 #include <stddef.h>
 #include "logo_data.h"
 
-
 static void nop(void) {}
 void (*ui_lock)(void) = nop;
 void (*ui_unlock)(void) = nop;
@@ -18,7 +17,6 @@ int page, cur_s;
 int ring;  /* PLAY: the selected ring of the selected string */
 int quiet; /* PLAY: the quiet view, strings and rings only */
 int lanes; /* PLAY: the lanes, every ring as a line of hits in time (START + Y) */
-static int l2_used, r2_used;
 static int bowing = -1; /* the string bowed by hand (R2 held) */
 static void set_playmode(int latch);
 int harm_s = -1; /* LATCH: the string sounding a harmonic while B, or L2 and R2, are held */
@@ -239,24 +237,43 @@ static void cell2(int x, int y, int w, int h, int kind, int a, int b, int b2)
 }
 static void cell(int x, int y, int w, int h, int kind, int a, int b) { cell2(x, y, w, h, kind, a, b, -1); }
 
-void layout(int pg);
+Cell cell_half(const Cell *c, int second)
+{
+    Cell p = *c;
+    if (second && p.b2 >= 0)
+        p.b = p.b2;
+    p.b2 = -1;
+    return p;
+}
+
+const char *cell_name(const Cell *c)
+{
+    const ParamDef *d;
+    if (c->kind == CK_S)
+        return sparam_name(c->a, c->b);
+    cell_ref(c, &d);
+    return d->name;
+}
+
+const Cell *sel(void)
+{
+    layout(page);
+    return sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
+}
+
 const Cell *sel_part(void)
 {
     static Cell p;
-    layout(page);
-    if (sel_cell[page] >= ncell)
+    const Cell *c = sel();
+    if (!c)
         return NULL;
-    p = cells[sel_cell[page]];
-    if (p.b2 >= 0 && held[BTN_R2])
-        p.b = p.b2, r2_used = 1;
-    p.b2 = -1;
+    p = cell_half(c, held[BTN_R2]);
     return &p;
 }
 
 /* SOUND: per-string tone above, the shared resonance below. Settings that belong together share a
  * cell: the first on B / X, the second on R2 + B / X (the note and its harmonic; how stiff and where it's
  * played: a wind's embouchure and vibrato, a struck voice's stretch and spot; the grit: fold and buzz) */
-#define NSOUNDR 6
 static const int sound_rows[NSOUNDR][2] = {{SP_NOTE, SP_HARM}, {SP_BOW, -1},     {SP_DECAY, -1},
                                            {SP_BRIGHT, -1},    {SP_STIFF, SP_POS}, {SP_FOLD, SP_BUZZ}};
 /* RHYTHM: RATE; the pluck ring (its pattern: pulses and steps; its turn: rotate now and PHASE, a turn
@@ -275,18 +292,18 @@ int row_ring(int p)
     return -1;
 }
 /* the rows' places: RATE, a gap, the pluck ring, a gap, the bow ring, a gap, the timing */
+const int rhy_heads[3] = {1, 4, 7};
 int rhy_y(int r)
 {
-    return RHY_Y + r * RHY_RH + (r >= 1) * 5 + (r >= 4) * 5 + (r >= 7) * 5;
+    int y = RHY_Y + r * RHY_RH;
+    for (int h = 0; h < 3; h++)
+        y += r >= rhy_heads[h] ? 5 : 0;
+    return y;
 }
 /* COMPOSE: the progression on the left, its controls on the right */
 static const int comp_a[7] = {GP_SCALE, GP_ROOT, GP_MODE, GP_CHANGES, GP_CHANCE, GP_GLIDE, GP_BPM};
 static const int comp_b[7] = {GP_MOTION, GP_HOME, GP_COLOR, GP_EVOLVE, GP_RELATE, GP_DRIFT, GP_SYNC};
-/* MIX: a strip per string (with AURA: playing or listening), master, then
- * AURA, delay, reverb and binaural */
 
-
-void layout(int pg);
 /* R3 on SOUND: the selected row goes on the right stick's left / right */
 int ui_stick_map(void)
 {
@@ -754,8 +771,6 @@ static void chain_tick(void)
     chain_next = at + chain_bar_count(k) * 16.0;
 }
 
-
-
 void layout(int pg)
 {
     ncell = 0;
@@ -816,7 +831,7 @@ void layout(int pg)
         for (int i = 0; i < 5; i++)
             cell(i * cw + 3, KEYS_Y + MIDI_RH, cw - 6, MIDI_RH - 3, CK_M, 0, M_PLAY + i);
         for (int i = 0; i < 6; i++)
-            cell(3 + (i % 3) * 213, CLK_Y + (i / 3) * MIDI_RH, 207, MIDI_RH - 3, CK_M, 0, M_CLKIN + i);
+            cell(3 + (i % MAP_COLS) * MAP_CW, CLK_Y + (i / MAP_COLS) * MIDI_RH, MAP_CW - 6, MIDI_RH - 3, CK_M, 0, M_CLKIN + i);
         ccm_ready();
         if (map_top > 0 && map_top * MAP_COLS >= nccm)
             map_top = nccm > 0 ? (nccm - 1) / MAP_COLS : 0;
@@ -826,7 +841,7 @@ void layout(int pg)
                 cell(3 + (i % MAP_COLS) * MAP_CW, MAP_Y + (i / MAP_COLS) * MAP_RH, MAP_CW - 6, MAP_RH - 3, CK_MAP, k, 0);
         }
         break;
-    case PAGE_MIX:
+    case PAGE_MIX: /* a strip per string (with AURA: playing or listening), master, then the effects */
         for (int s = 0; s < NS; s++) {
             cell(s * cw + 3, BODY_Y + 42, cw - 6, 28, CK_S, s, SP_LEVEL);
             cell(s * cw + 3, BODY_Y + 73, cw - 6, 28, CK_S, s, SP_PAN);
@@ -857,12 +872,12 @@ int *cell_ref(const Cell *c, const ParamDef **d)
 {
     switch (c->kind) {
     case CK_SLOT: *d = &slot_def; return &dummy_val;
-    case CK_M: *d = &m_defs[(int)c->b]; return m_ref(c->b);
-    case CK_MAP: *d = &map_def; return c->a < nccm ? &ccm[(int)c->a].cc : &dummy_val;
-    case CK_S: *d = sparam_def(c->b); return &song.sp[(int)c->a][(int)c->b];
-    case CK_G: *d = gparam_def(c->b); return &song.gp[(int)c->b];
-    case CK_L: *d = lparam_def(c->b); return &song.lfo[(int)c->a][(int)c->b];
-    default: *d = fparam_def(c->b); return &song.fx[(int)c->b];
+    case CK_M: *d = &m_defs[c->b]; return m_ref(c->b);
+    case CK_MAP: *d = &map_def; return c->a < nccm ? &ccm[c->a].cc : &dummy_val;
+    case CK_S: *d = sparam_def(c->b); return &song.sp[c->a][c->b];
+    case CK_G: *d = gparam_def(c->b); return &song.gp[c->b];
+    case CK_L: *d = lparam_def(c->b); return &song.lfo[c->a][c->b];
+    default: *d = fparam_def(c->b); return &song.fx[c->b];
     }
 }
 
@@ -870,7 +885,7 @@ void cell_format(const Cell *c, char *v, int n)
 {
     switch (c->kind) {
     case CK_SLOT: v[0] = 0; (void)n; break;
-    case CK_MAP: snprintf(v, n, "CC %d", c->a < nccm ? ccm[(int)c->a].cc : 0); break;
+    case CK_MAP: snprintf(v, n, "CC %d", c->a < nccm ? ccm[c->a].cc : 0); break;
     case CK_M: {
         int x = *m_ref(c->b);
         if (c->b >= M_OCH)
@@ -934,13 +949,11 @@ static void nav(int dx, int dy)
     sel_cell[page] = best;
 }
 
-void set_cell(const Cell *c, const ParamDef *d, int *v, int nv);
-
 /* a ring's pulses never more than its steps; editing a ring switches it on */
 static void ring_fix(const Cell *c)
 {
     if (c->kind == CK_S && (c->b == SP_PSTEPS || c->b == SP_BSTEPS || c->b == SP_PPULSES || c->b == SP_BPULSES)) {
-        int *P = song.sp[(int)c->a], rg = c->b >= SP_BON;
+        int *P = song.sp[c->a], rg = c->b >= SP_BON;
         if (P[RING_P(rg, 2)] > P[RING_P(rg, 1)])
             P[RING_P(rg, 2)] = P[RING_P(rg, 1)];
         P[RING_P(rg, 0)] = 1;
@@ -983,7 +996,6 @@ static void adjust(int dir, int repeats)
     if (c->kind == CK_S && c->b == SP_VOICE && held[BTN_R2]) {
         /* R2 + B / X on VOICE: the previous / next family, strings, winds,
          * struck, starting at its first instrument */
-        r2_used = 1;
         if (repeats)
             return;
         int fam = *v == 0 ? 0 : *v <= NEXCITE ? 1 : 2;
@@ -1020,7 +1032,6 @@ static void dice(void)
  * log, key lock, the scale, the progression, the tempo, the play mode */
 void set_cell(const Cell *c, const ParamDef *d, int *v, int nv)
 {
-    (void)d;
     if (nv == *v)
         return;
     changed = 1;
@@ -1106,11 +1117,10 @@ void set_cell(const Cell *c, const ParamDef *d, int *v, int nv)
 /* the string of the selected cell, or -1 */
 int cell_string(void)
 {
-    layout(page);
-    return sel_cell[page] < ncell && cells[sel_cell[page]].kind == CK_S ? cells[sel_cell[page]].a : -1;
+    const Cell *c = sel();
+    return c && c->kind == CK_S ? c->a : -1;
 }
 
-/* PLAY: change one field of the selected ring and show the pattern */
 /* the rate the selected ring plays at, as a SP_RATE value; set it (the bow ring: its own) */
 static int ring_rate_now(void) { return engine_ring_rate(cur_s, ring); }
 static void ring_rate_set(int r)
@@ -1169,6 +1179,7 @@ static void rate_feel_step(void)
     ring_show();
 }
 
+/* PLAY: change one field of the selected ring and show the pattern */
 static void ring_edit(int field, int dir)
 {
     int *P = song.sp[cur_s];
@@ -1192,7 +1203,6 @@ static void play_action(int b)
 {
     int l2 = held[BTN_L2], r2 = held[BTN_R2];
     if (l2) {
-        l2_used = 1;
         /* as on RadioScan: steps and step length on the d-pad */
         switch (b) {
         case BTN_UP: ring_edit(1, +1); return;
@@ -1209,7 +1219,6 @@ static void play_action(int b)
         }
     }
     if (r2) {
-        r2_used = 1;
         /* R2 held with another button is an edit, not a bow: the bow lifts */
         if (bowing >= 0) {
             hand_bow_ms += now_ms - bow_start_ms;
@@ -1476,23 +1485,20 @@ static void action(int b, int repeats)
     }
     int cs = cell_string();
     if (page == PAGE_MIDI) { /* on the map: A learns its CC again, R2 + Y forgets it */
-        layout(page);
-        const Cell *c = sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
+        const Cell *c = sel();
         if (c && c->kind == CK_MAP && b == BTN_A) {
             if (!repeats)
                 learn_toggle(c);
             return;
         }
         if (c && c->kind == CK_MAP && b == BTN_Y && held[BTN_R2]) {
-            r2_used = 1;
             if (!repeats)
                 map_delete(c->a);
             return;
         }
     }
     if (page == PAGE_MIX && b == BTN_A) { /* A on MORPH: crossfade to the other snapshot */
-        layout(page);
-        const Cell *c = sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
+        const Cell *c = sel();
         if (c && c->kind == CK_G && (c->b == GP_MORPH || c->b == GP_FADE)) {
             if (!repeats)
                 snap_go();
@@ -1500,8 +1506,7 @@ static void action(int b, int repeats)
         }
     }
     if (page == PAGE_SONG) {
-        layout(page);
-        const Cell *c = sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
+        const Cell *c = sel();
         if (c && c->kind == CK_SLOT && held[BTN_L2] && (b == BTN_A || b == BTN_X || b == BTN_Y)) {
             if (!slots_read)
                 read_slots();
@@ -1517,13 +1522,11 @@ static void action(int b, int repeats)
             else if (b == BTN_X)
                 preset_save(c->a);
             else if (held[BTN_R2]) {
-                r2_used = 1;
                 preset_clear(c->a);
             }
             return;
         }
         if (c && c->kind == CK_G && c->b == GP_PROG && b == BTN_Y && held[BTN_R2]) {
-            r2_used = 1;
             song.prog_n = song.prog_pos = 0;
             song.gp[GP_PROG] = PROG_FREE;
             say("PROGRESSION CLEARED");
@@ -1534,15 +1537,14 @@ static void action(int b, int repeats)
     case BTN_X: adjust(+1, repeats); return; /* X up, B down (held: they keep going) */
     case BTN_B:
         if (page == PAGE_SONG) { /* not on the preset slots */
-            layout(page);
-            if (sel_cell[page] < ncell && cells[sel_cell[page]].kind == CK_SLOT)
+            const Cell *c = sel();
+            if (c && c->kind == CK_SLOT)
                 return;
         }
         adjust(-1, repeats);
         return;
     case BTN_Y: /* the dice on the selected setting (R2 + Y is a combo's, above) */
-        layout(page);
-        if (!repeats && (!held[BTN_R2] || (sel_cell[page] < ncell && cells[sel_cell[page]].b2 >= 0)))
+        if (!repeats && (!held[BTN_R2] || (sel() && sel()->b2 >= 0)))
             dice(); /* (R2 + Y: a pair's second) */
         return;
     case BTN_UP: nav(0, -1); return;
@@ -1551,8 +1553,7 @@ static void action(int b, int repeats)
     case BTN_RIGHT: nav(1, 0); return;
     case BTN_A: /* mute the string the cell belongs to (RHYTHM: a ring's rows switch the ring) */
         if (page == PAGE_RHYTHM && cs >= 0) {
-            layout(page);
-            const Cell *c = sel_cell[page] < ncell ? &cells[sel_cell[page]] : NULL;
+            const Cell *c = sel();
             int rg = c && c->kind == CK_S ? row_ring(c->b) : -1;
             if (rg >= 0) {
                 int *on = &song.sp[cs][RING_P(rg, 0)];
@@ -1628,10 +1629,6 @@ void ui_button(int b, int down)
         upd_ate[b] = 0;
         return;
     }
-    if (b == BTN_L2 && down)
-        l2_used = 0;
-    if (b == BTN_R2 && down)
-        r2_used = 0;
     if (b == BTN_R2)
         r2_undo_s = -1;
     if (!down && harm_s >= 0 && (b == BTN_B ? !harm_both : harm_both && (b == BTN_L2 || b == BTN_R2))) {

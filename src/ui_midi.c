@@ -339,7 +339,7 @@ static int midi_cc_apply(int ch, int cc, int v)
     }
     Cell c;
     memset(&c, 0, sizeof c);
-    c.kind = (char)m->kind, c.a = (char)(m->kind == CK_S ? s : m->a), c.b = (char)m->b;
+    c.kind = (short)m->kind, c.a = (short)(m->kind == CK_S ? s : m->a), c.b = (short)m->b;
     const ParamDef *d;
     int *p = cell_ref(&c, &d);
     if (c.kind == CK_S && c.b == SP_RATE) /* the rates by length, not by number */
@@ -370,7 +370,7 @@ void ui_midi_chart(FILE *f)
         }
         Cell c;
         memset(&c, 0, sizeof c);
-        c.kind = (char)m->kind, c.b = (char)m->b;
+        c.kind = (short)m->kind, c.b = (short)m->b;
         const ParamDef *d;
         cell_ref(&c, &d);
         if (m->kind == CK_S && m->b == SP_RATE)

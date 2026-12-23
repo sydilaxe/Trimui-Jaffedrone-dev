@@ -57,29 +57,33 @@ static void diamond(float x, float y, float r, uint32_t c)
     gfx_tri(x, y - r, x - r, y, x, y + r, c);
 }
 
-/* a parameter row: name left, value right, bar along the bottom */
+/* t without its first space, if it's wider than room */
+static void squeeze(char *t, int room)
+{
+    char *sp = strchr(t, ' ');
+    if (sp && gfx_text_w(t, FONT_SMALL) > room)
+        memmove(sp, sp + 1, strlen(sp + 1) + 1);
+}
+
 /* a setting's name and value on one line, never over each other: a name with no room beside its value loses
  * its ring's letter (P PHASE: PHASE, under the ring's other rows), then the value its space (16BARS); a
  * name with no room even then is left out whole */
 static void name_value(int x, int y, int w, const char *name, const char *val, uint32_t nc, uint32_t vc)
 {
-    const int gap = 4;
-    char n[24], v[24];
-    snprintf(n, sizeof n, "%s", name);
+    char v[24];
     snprintf(v, sizeof v, "%s", val);
-#define ROOM (w - gap - gfx_text_w(v, FONT_SMALL))
-    if (gfx_text_w(n, FONT_SMALL) > ROOM && (n[0] == 'P' || n[0] == 'B') && n[1] == ' ')
-        memmove(n, n + 2, strlen(n + 2) + 1);
-    char *sp = strchr(v, ' ');
-    if (gfx_text_w(n, FONT_SMALL) > ROOM && sp)
-        memmove(sp, sp + 1, strlen(sp + 1) + 1);
-    if (gfx_text_w(n, FONT_SMALL) <= ROOM)
-        gfx_text(x, y, n, nc, FONT_SMALL);
-#undef ROOM
-    gfx_text(x + w - gfx_text_w(v, FONT_SMALL), y, v, vc, FONT_SMALL);
+    int room = w - 4 - gfx_text_w(v, FONT_SMALL);
+    if (gfx_text_w(name, FONT_SMALL) > room && (name[0] == 'P' || name[0] == 'B') && name[1] == ' ')
+        name += 2;
+    int nw = gfx_text_w(name, FONT_SMALL);
+    squeeze(v, w - 4 - nw);
+    int vw = gfx_text_w(v, FONT_SMALL);
+    if (nw + 4 + vw <= w)
+        gfx_text(x, y, name, nc, FONT_SMALL);
+    gfx_text(x + w - vw, y, v, vc, FONT_SMALL);
 }
 
-/* part: 0 a cell of one setting; 1 or 2: a pair, its first or its second shown (two marks at the bar's end) */
+/* a parameter row: name left, value right, bar along the bottom. part: 0 a cell of one setting; 1 or 2: a pair, its first or its second shown (two marks at the bar's end) */
 static void param_row(int x, int y, int w, int h, int sel, int on, const char *name, const char *val,
                       float t, int bipolar, uint32_t col, int part)
 {
@@ -102,10 +106,10 @@ static void param_row(int x, int y, int w, int h, int sel, int on, const char *n
         gfx_fill(bx, by, (int)(bw * t), bh, on ? col : C_DIM);
 }
 
-/* a vibrating string: a standing wave whose amplitude follows the meter */
 /* what a voice is, for drawing: 0 a string, 1 a wind, 2 struck */
 static int vkind_of(int s) { return engine_voice_perc(s) ? 2 : engine_voice_wind(s) ? 1 : 0; }
 
+/* a vibrating string: a standing wave whose amplitude follows the meter */
 static void draw_string_big(int x0, int x1, int y, float amp, float ph, uint32_t col, int on, float big, int kind)
 {
     int w = x1 - x0;
@@ -236,60 +240,45 @@ static void draw_header(void)
     }
 }
 
-/* one setting of a cell (b: the cell's own, or a pair's second): its name, value, bar and whether it's lit */
-typedef struct {
-    char nm[24], val[24];
-    float t;
-    int on, bipolar;
-} Part;
-static void cell_part(const Cell *cell, int b, Part *o);
-
 static void draw_footer(void)
 {
     static const char *const hints[PAGE_COUNT] = {
-        "A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM L1/R1:PAGE",
-        "D-PAD:MOVE B:- X:+ Y:DICE A:RING ON/OFF L2:PLUCK L1/R1:PAGE",
-        "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:PLUCK L1/R1:PAGE SEL:CHORD",
-        "D-PAD:MOVE B:- X:+ Y:DICE L2:PLUCK L1/R1:PAGE SEL:CHORD",
-        "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:PLUCK L1/R1:PAGE SEL:CHORD",
-        "PRESET A:LOAD X:SAVE R2+Y:CLEAR  PROG R2+Y:CLEAR  SEL:CHORD",
-        "D-PAD:MOVE B:- X:+ Y:DICE A:LEARN R2+Y:FORGET ST+B:LEARN L1/R1:PAGE",
+        NULL, /* PLAY: by the voice, below */
+        "D-PAD:MOVE B:- X:+ Y:DICE A:RING ON/OFF",
+        "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE",
+        "D-PAD:MOVE B:- X:+ Y:DICE",
+        "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE",
+        "PRESET A:LOAD X:SAVE R2+Y:CLEAR  PROG R2+Y:CLEAR",
+        "D-PAD:MOVE B:- X:+ Y:DICE A:LEARN R2+Y:FORGET",
     };
-    const char *h = hints[page];
+    const Cell *c = sel();
     int vs = page == PAGE_PLAY ? cur_s : cell_string(); /* the voice under the cursor */
-    int cw_ = vs >= 0 ? engine_voice_wind(vs) : 0, cp_ = vs >= 0 ? engine_voice_perc(vs) : 0;
-    if (page != PAGE_PLAY && page != PAGE_SONG && cw_)
-        h = page == PAGE_COMPOSE ? "D-PAD:MOVE B:- X:+ Y:DICE L2:TONGUE L1/R1:PAGE SEL:CHORD"
-                                 : "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:TONGUE L1/R1:PAGE SEL:CHORD";
-    if (page != PAGE_PLAY && page != PAGE_SONG && cp_)
-        h = page == PAGE_COMPOSE ? "D-PAD:MOVE B:- X:+ Y:DICE L2:STRIKE L1/R1:PAGE SEL:CHORD"
-                                 : "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:STRIKE R2+B/X:FAMILY SEL:CHORD";
-    else if (page == PAGE_SOUND && vs >= 0)
-        h = cw_ ? "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:TONGUE R2+B/X:FAMILY SEL:CHORD"
-                : "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE L2:PLUCK R2+B/X:FAMILY SEL:CHORD";
-    if (page == PAGE_PLAY && latch_on())
-        h = cw_   ? "L2:TONGUE R2:BLOW B:OVERBLOW Y/X:ATK ^v:REL L1/R1:PAGE"
-            : cp_ ? "L2:STRIKE R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO L1/R1:PAGE"
-                  : "L2:PLUCK R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO L1/R1:PAGE";
-    else if (page == PAGE_PLAY && cp_)
-        h = "A:ON/OFF B/X:PULSES Y:NEW L2:STRIKE R2:BOW L2+R2:HARM L1/R1:PAGE";
-    else if (page == PAGE_PLAY && cw_)
-        h = "A:ON/OFF B/X:PULSES Y:NEW L2:TONGUE R2:BLOW L2+R2:OVER L1/R1:PAGE";
-    else if (page == PAGE_PLAY)
-        h = "A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM L1/R1:PAGE";
-    if (page == PAGE_MIX && sel_cell[page] < ncell && cells[sel_cell[page]].kind == CK_G &&
-        (cells[sel_cell[page]].b == GP_MORPH || cells[sel_cell[page]].b == GP_FADE))
+    int kind = vs >= 0 ? vkind_of(vs) : 0;
+    static const char *const play[3] = {"A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM",
+                                        "A:ON/OFF B/X:PULSES Y:NEW L2:TONGUE R2:BLOW L2+R2:OVER",
+                                        "A:ON/OFF B/X:PULSES Y:NEW L2:STRIKE R2:BOW L2+R2:HARM"};
+    static const char *const latch[3] = {"L2:PLUCK R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO",
+                                         "L2:TONGUE R2:BLOW B:OVERBLOW Y/X:ATK ^v:REL",
+                                         "L2:STRIKE R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO"};
+    static const char *const pluck[3] = {"L2:PLUCK", "L2:TONGUE", "L2:STRIKE"};
+    char hint[96];
+    const char *h = hint;
+    if (page == PAGE_PLAY)
+        h = latch_on() ? latch[kind] : play[kind];
+    else if (page == PAGE_SONG || page == PAGE_MIDI)
+        h = hints[page];
+    else if (page == PAGE_SOUND && vs >= 0 && c->b == SP_VOICE)
+        h = "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE R2+B/X:FAMILY";
+    else
+        snprintf(hint, sizeof hint, "%s %s%s", hints[page], pluck[kind], page == PAGE_RHYTHM ? "" : " L1/R1:PAGE");
+    if (page == PAGE_MIX && c && c->kind == CK_G && (c->b == GP_MORPH || c->b == GP_FADE))
         h = "A:CROSSFADE B:- X:+ START+L2:STORE A START+R2:STORE B";
-    char pair_h[96]; /* a pair selected: what B / X and R2 + B / X move */
-    if (page != PAGE_PLAY && sel_cell[page] < ncell && cells[sel_cell[page]].b2 >= 0) {
-        const Cell *c = &cells[sel_cell[page]];
-        Part p1, p2;
-        cell_part(c, c->b, &p1);
-        cell_part(c, c->b2, &p2);
-        int cs = c->kind == CK_S ? c->a : -1;
-        snprintf(pair_h, sizeof pair_h, "B/X:%s  R2+B/X:%s  Y:DICE%s", p1.nm, p2.nm,
-                 cs < 0 ? "" : page == PAGE_RHYTHM && row_ring(c->b) >= 0 ? " A:RING" : " A:MUTE");
-        h = pair_h;
+    /* a pair selected: what B / X and R2 + B / X move */
+    if (page != PAGE_PLAY && c && c->b2 >= 0) {
+        Cell c2 = cell_half(c, 1);
+        snprintf(hint, sizeof hint, "B/X:%s  R2+B/X:%s  Y:DICE%s", cell_name(c), cell_name(&c2),
+                 vs < 0 ? "" : page == PAGE_RHYTHM && row_ring(c->b) >= 0 ? " A:RING" : " A:MUTE");
+        h = hint;
     }
     if (learn_on)
         h = "LEARNING: MOVE A KNOB OR SLIDER   START+B: CANCEL";
@@ -299,25 +288,17 @@ static void draw_footer(void)
         h = "R2+ X/Y:RING CHANCE <>:SCALE ^v:TONE A/B:BODY";
     gfx_fill(0, FOOTER_Y, SCREEN_W, SCREEN_H - FOOTER_Y, C_PANEL);
     gfx_fill(0, FOOTER_Y, 4, SCREEN_H - FOOTER_Y, C_COPPER);
-    /* on every page, at the right: how to reach the help (while it's up: how to close it); the page's
-     * hints before it, the last words dropped until they fit (the page and the chord keys go first) */
-    const char *tag = help_on ? "ANY BUTTON: CLOSE" : "START+X:HELP";
-    int tw = gfx_text_w(tag, FONT_SMALL), tx = SCREEN_W - 8 - tw;
-    gfx_fill(tx - 8, FOOTER_Y, SCREEN_W - tx + 8, SCREEN_H - FOOTER_Y, C_PANEL2);
-    gfx_fill(tx - 8, FOOTER_Y, 2, SCREEN_H - FOOTER_Y, C_COPPER);
-    gfx_text(tx, FOOTER_Y + 2, tag, C_COPPER, FONT_SMALL);
-    char fit[128];
-    snprintf(fit, sizeof fit, "%s", help_on ? "" : h);
-    for (char *sp; gfx_text_w(fit, FONT_SMALL) > tx - 8 - 12 - 10 && (sp = strrchr(fit, ' '));) {
-        *sp = 0;
-        while (sp > fit && sp[-1] == ' ')
-            *--sp = 0;
-    }
-    /* a message takes the hints' place while it shows: over the page it would cover the settings */
+    /* at the left the page's hints (54 characters fit), or a message while it shows: over the page it would
+     * cover the settings; at the right how to reach the help */
     if (toast_ms > 0)
         gfx_text(12, FOOTER_Y + 2, toast, C_TEXT, FONT_SMALL);
     else
-        gfx_text(12, FOOTER_Y + 2, fit, C_DIM, FONT_SMALL);
+        gfx_text(12, FOOTER_Y + 2, h, C_DIM, FONT_SMALL);
+    const char *tag = "START+X:HELP";
+    int tx = SCREEN_W - 8 - gfx_text_w(tag, FONT_SMALL);
+    gfx_fill(tx - 8, FOOTER_Y, SCREEN_W - tx + 8, SCREEN_H - FOOTER_Y, C_PANEL2);
+    gfx_fill(tx - 8, FOOTER_Y, 2, SCREEN_H - FOOTER_Y, C_COPPER);
+    gfx_text(tx, FOOTER_Y + 2, tag, C_COPPER, FONT_SMALL);
 }
 
 static void text_c(int cx, int y, const char *t, uint32_t c, int font)
@@ -380,7 +361,7 @@ static void draw_toast(void)
 static uint32_t cell_col(const Cell *c)
 {
     if (c->kind == CK_S)
-        return scol[(int)c->a];
+        return scol[c->a];
     if (c->kind == CK_M)
         return c->b < M_KEYS ? scol[c->b - M_VCH] : c->b >= M_OCH ? scol[c->b - M_OCH] : C_SEA;
     if (c->kind == CK_L)
@@ -400,18 +381,21 @@ static uint32_t cell_col(const Cell *c)
     return c->kind == CK_G && c->b == GP_CUTOFF ? C_SAND : C_COPPER;
 }
 
-static void cell_part(const Cell *cell, int b, Part *o)
+/* a cell's setting: its name, value, bar and whether it's lit */
+typedef struct {
+    char nm[24], val[24];
+    float t;
+    int on, bipolar;
+} Part;
+static void cell_part(const Cell *c, Part *o)
 {
-    Cell cc = *cell;
-    cc.b = (char)b, cc.b2 = -1;
-    const Cell *c = &cc;
     const ParamDef *d;
     int *v = cell_ref(c, &d);
     cell_format(c, o->val, sizeof o->val);
     /* a voice's control shows what it plays: the song's, or the right stick's */
     o->t = (float)((c->kind == CK_S ? engine_param_played(c->a, c->b) : *v) - d->min) / (d->max - d->min);
     o->bipolar = d->min < 0;
-    int on = c->kind == CK_S ? song.on[(int)c->a] : 1;
+    int on = c->kind == CK_S ? song.on[c->a] : 1;
     if (c->kind == CK_F && c->b > FX_SCOUNT && song.fx[FX_SCOUNT] == 0)
         on = 0;
     if (c->kind == CK_S && c->b == SP_NOTE && song.gp[GP_MODE] == MODE_MONO && c->a > 0)
@@ -428,17 +412,16 @@ static void cell_part(const Cell *cell, int b, Part *o)
         on = 0; /* no clock in stereo */
     if (c->kind == CK_S && c->b == SP_PAN && song.gp[GP_OUTPUT] == OUT_MONO_CLOCK)
         on = 0; /* mono + clock plays every voice from the centre */
-    if (c->kind == CK_S && c->b == SP_FEEL && !song.sp[(int)c->a][SP_SWING])
+    if (c->kind == CK_S && c->b == SP_FEEL && !song.sp[c->a][SP_SWING])
         on = 0; /* no swing, no feel */
     if (c->kind == CK_M && c->b < M_KEYS)
-        snprintf(o->nm, sizeof o->nm, "VOICE %d", c->b - M_VCH + 1);
+        snprintf(o->nm, sizeof o->nm, "VOICE %d", c->b - M_VCH + 1), on = *v != 0;
     else if (c->kind == CK_M && c->b >= M_OCH)
-        snprintf(o->nm, sizeof o->nm, "OUT %d", c->b - M_OCH + 1);
+        snprintf(o->nm, sizeof o->nm, "OUT %d", c->b - M_OCH + 1), on = *v != 0;
     else
-        snprintf(o->nm, sizeof o->nm, "%s", c->kind == CK_S ? sparam_name(c->a, c->b) : d->name);
-    if (c->kind == CK_M && (c->b < M_KEYS || c->b >= M_OCH) && !*v)
-        on = 0;
-    if (page == PAGE_RHYTHM && c->kind == CK_S && row_ring(c->b) >= 0 && !song.sp[(int)c->a][RING_P(row_ring(c->b), 0)])
+        snprintf(o->nm, sizeof o->nm, "%s", cell_name(c));
+    int rg = c->kind == CK_S ? row_ring(c->b) : -1;
+    if (page == PAGE_RHYTHM && rg >= 0 && !song.sp[c->a][RING_P(rg, 0)])
         on = 0; /* the ring is off */
     o->on = on;
 }
@@ -464,9 +447,10 @@ static void draw_cells(void)
         const Cell *c = &cells[i];
         if (c->kind == CK_SLOT || c->kind == CK_MAP)
             continue; /* drawn as tiles by draw_song, as a list by draw_midi */
-        int second = cell_second(c), b = second ? c->b2 : c->b;
+        int second = cell_second(c);
+        Cell one = cell_half(c, second);
         Part p;
-        cell_part(c, b, &p);
+        cell_part(&one, &p);
         param_row(c->x, c->y, c->w, c->h, i == sel_cell[page], p.on, p.nm, p.val, p.t, p.bipolar, cell_col(c),
                   c->b2 < 0 ? 0 : 1 + second);
         /* the rows the right stick plays, on the string it plays: a mark at
@@ -522,9 +506,8 @@ static void draw_sound(void)
 static void draw_rhythm(void)
 {
     string_heads(BODY_Y, RHY_Y - BODY_Y - 3);
-    static const int heads[3] = {1, 4, 7}; /* the pluck ring (P), the bow ring (B), the timing */
     for (int h = 0; h < 3; h++)
-        slant(0, rhy_y(heads[h]) - 3, SCREEN_W, rhy_y(heads[h]) - 4, 1, gfx_mix(C_BG, C_COPPER, 0.6f));
+        slant(0, rhy_y(rhy_heads[h]) - 3, SCREEN_W, rhy_y(rhy_heads[h]) - 4, 1, gfx_mix(C_BG, C_COPPER, 0.6f));
     draw_cells();
 }
 
@@ -684,7 +667,7 @@ static void draw_mix(void)
                 uint32_t wc = hz > 0.f ? (w ? col : gfx_mix(col, C_SAND, 0.5f)) : C_LINE;
                 for (int i = 0; i <= gw; i++) {
                     float t = (float)i / gw * 6.2831853f * 3.f + (w ? drift : 0.f);
-                    int yy = gy + gh / 2 + (int)(sinf(t) * gh * 0.32f) + (w ? 0 : 0);
+                    int yy = gy + gh / 2 + (int)(sinf(t) * gh * 0.32f);
                     if (i)
                         gfx_fill(gx + i, yy < py ? yy : py, 1, abs(yy - py) + 2, wc);
                     py = yy;
@@ -704,9 +687,7 @@ static void tile_scale(int sc, int room, char *t, int n)
     const char *s = engine_scale_name(sc);
     snprintf(t, n, "%s", !strcmp(s, "JUST MAJOR") ? "JUST MAJ" : !strcmp(s, "JUST MINOR") ? "JUST MIN"
                        : !strcmp(s, "PENTA JUST") ? "PENTA" : s);
-    char *sp = strchr(t, ' ');
-    if (sp && gfx_text_w(t, FONT_SMALL) > room)
-        memmove(sp, sp + 1, strlen(sp + 1) + 1);
+    squeeze(t, room);
     for (int l = (int)strlen(t); l > 0 && gfx_text_w(t, FONT_SMALL) > room;)
         t[--l] = 0;
 }
