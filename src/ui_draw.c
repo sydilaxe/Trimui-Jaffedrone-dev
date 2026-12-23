@@ -58,16 +58,41 @@ static void diamond(float x, float y, float r, uint32_t c)
 }
 
 /* a parameter row: name left, value right, bar along the bottom */
+/* a setting's name and value on one line, never over each other: a name with no room beside its value loses
+ * its ring's letter (P PHASE: PHASE, under the ring's other rows), then the value its space (16BARS); a
+ * name with no room even then is left out whole */
+static void name_value(int x, int y, int w, const char *name, const char *val, uint32_t nc, uint32_t vc)
+{
+    const int gap = 4;
+    char n[24], v[24];
+    snprintf(n, sizeof n, "%s", name);
+    snprintf(v, sizeof v, "%s", val);
+#define ROOM (w - gap - gfx_text_w(v, FONT_SMALL))
+    if (gfx_text_w(n, FONT_SMALL) > ROOM && (n[0] == 'P' || n[0] == 'B') && n[1] == ' ')
+        memmove(n, n + 2, strlen(n + 2) + 1);
+    char *sp = strchr(v, ' ');
+    if (gfx_text_w(n, FONT_SMALL) > ROOM && sp)
+        memmove(sp, sp + 1, strlen(sp + 1) + 1);
+    if (gfx_text_w(n, FONT_SMALL) <= ROOM)
+        gfx_text(x, y, n, nc, FONT_SMALL);
+#undef ROOM
+    gfx_text(x + w - gfx_text_w(v, FONT_SMALL), y, v, vc, FONT_SMALL);
+}
+
+/* part: 0 a cell of one setting; 1 or 2: a pair, its first or its second shown (two marks at the bar's end) */
 static void param_row(int x, int y, int w, int h, int sel, int on, const char *name, const char *val,
-                      float t, int bipolar, uint32_t col)
+                      float t, int bipolar, uint32_t col, int part)
 {
     chamfer(x, y, w, h, 7, sel ? gfx_mix(C_PANEL2, col, 0.18f) : C_PANEL);
     if (sel)
         gfx_fill(x, y, 3, h, col);
-    if (gfx_text_w(name, FONT_SMALL) + gfx_text_w(val, FONT_SMALL) + 24 <= w) /* a long value hides the name */
-        gfx_text(x + 9, y + 2, name, sel ? col : C_DIM, FONT_SMALL);
-    gfx_text(x + w - 9 - gfx_text_w(val, FONT_SMALL), y + 2, val, on ? C_TEXT : C_DIM, FONT_SMALL);
-    int bx = x + 9, bw = w - 18, bh = h < 26 ? 2 : 4, by = y + h - (h < 26 ? 3 : 8); /* (a short row: a thin bar) */
+    name_value(x + 9, y + (h < 36 ? 2 : (h - 28) / 2), w - 18, name, val, sel ? col : C_DIM, on ? C_TEXT : C_DIM);
+    int bx = x + 9, bw = w - 18, bh = h < 31 ? 3 : 4, by = y + h - (h < 31 ? 5 : 8);
+    if (part) {
+        for (int k = 0; k < 2; k++)
+            gfx_fill(bx + bw - 10 + k * 6, by, 4, 4, part == k + 1 ? col : C_OFF);
+        bw -= 16;
+    }
     gfx_fill(bx, by, bw, bh, C_LINE);
     if (bipolar) {
         int mid = bx + bw / 2, end = bx + (int)(bw * t);
@@ -283,12 +308,16 @@ static void draw_footer(void)
     gfx_text(tx, FOOTER_Y + 2, tag, C_COPPER, FONT_SMALL);
     char fit[128];
     snprintf(fit, sizeof fit, "%s", help_on ? "" : h);
-    for (char *sp; gfx_text_w(fit, FONT_SMALL) > tx - 20 && (sp = strrchr(fit, ' '));) {
+    for (char *sp; gfx_text_w(fit, FONT_SMALL) > tx - 8 - 12 - 10 && (sp = strrchr(fit, ' '));) {
         *sp = 0;
         while (sp > fit && sp[-1] == ' ')
             *--sp = 0;
     }
-    gfx_text(12, FOOTER_Y + 2, fit, C_DIM, FONT_SMALL);
+    /* a message takes the hints' place while it shows: over the page it would cover the settings */
+    if (toast_ms > 0)
+        gfx_text(12, FOOTER_Y + 2, toast, C_TEXT, FONT_SMALL);
+    else
+        gfx_text(12, FOOTER_Y + 2, fit, C_DIM, FONT_SMALL);
 }
 
 static void text_c(int cx, int y, const char *t, uint32_t c, int font)
@@ -414,50 +443,6 @@ static void cell_part(const Cell *cell, int b, Part *o)
     o->on = on;
 }
 
-static void part_bar(int bx, int by, int bw, int bh, const Part *p, uint32_t col)
-{
-    gfx_fill(bx, by, bw, bh, C_LINE);
-    uint32_t c = p->on ? col : C_DIM;
-    if (p->bipolar) {
-        int mid = bx + bw / 2, end = bx + (int)(bw * p->t);
-        gfx_fill(end < mid ? end : mid, by, abs(end - mid) + 1, bh, c);
-    }
-    else
-        gfx_fill(bx, by, (int)(bw * p->t), bh, c);
-}
-
-/* a pair: the first setting (B / X) and the second (R2 + B / X), the one the buttons edit now named in
- * the cell's colour. Tall: two lines, each with its bar; wide: side by side */
-static void param_pair(const Cell *c, int sel, const Part *p1, const Part *p2, uint32_t col)
-{
-    int x = c->x, y = c->y, w = c->w, h = c->h, second = sel && held[BTN_R2];
-    chamfer(x, y, w, h, 7, sel ? gfx_mix(C_PANEL2, col, 0.18f) : C_PANEL);
-    if (sel)
-        gfx_fill(x, y, 3, h, col);
-    const Part *pp[2] = {p1, p2};
-    if (h >= 40) {
-        int ly = (h - 1) / 2; /* each line: text, then a thin bar under it */
-        for (int k = 0; k < 2; k++) {
-            const Part *p = pp[k];
-            int yy = y + 1 + k * ly, lit = sel && (k == second);
-            if (gfx_text_w(p->nm, FONT_SMALL) + gfx_text_w(p->val, FONT_SMALL) + 24 <= w)
-                gfx_text(x + 9, yy, p->nm, lit ? col : C_DIM, FONT_SMALL);
-            gfx_text(x + w - 9 - gfx_text_w(p->val, FONT_SMALL), yy, p->val, p->on ? C_TEXT : C_DIM, FONT_SMALL);
-            part_bar(x + 9, yy + ly - 3, w - 18, 2, p, col);
-        }
-        return;
-    }
-    int hw = w / 2;
-    for (int k = 0; k < 2; k++) {
-        const Part *p = pp[k];
-        int hx = x + k * hw, lit = sel && (k == second);
-        gfx_text(hx + 9, y + 2, p->nm, lit ? col : C_DIM, FONT_SMALL);
-        gfx_text(hx + hw - 9 - gfx_text_w(p->val, FONT_SMALL), y + 2, p->val, p->on ? C_TEXT : C_DIM, FONT_SMALL);
-        part_bar(hx + 9, y + h - 8, hw - 18, 4, p, col);
-    }
-    gfx_fill(x + hw, y + 6, 1, h - 12, C_LINE);
-}
-
 static void draw_cells(void)
 {
     layout(page);
@@ -465,23 +450,17 @@ static void draw_cells(void)
         const Cell *c = &cells[i];
         if (c->kind == CK_SLOT || c->kind == CK_MAP)
             continue; /* drawn as tiles by draw_song, as a list by draw_midi */
-        Part p1, p2;
-        cell_part(c, c->b, &p1);
-        if (c->b2 >= 0) {
-            cell_part(c, c->b2, &p2);
-            param_pair(c, i == sel_cell[page], &p1, &p2, cell_col(c));
-        }
-        else
-            param_row(c->x, c->y, c->w, c->h, i == sel_cell[page], p1.on, p1.nm, p1.val, p1.t, p1.bipolar, cell_col(c));
+        /* a pair shows one setting at a time: the first, and its second on the whole page while R2 is held */
+        int second = c->b2 >= 0 && held[BTN_R2], b = second ? c->b2 : c->b;
+        Part p;
+        cell_part(c, b, &p);
+        param_row(c->x, c->y, c->w, c->h, i == sel_cell[page], p.on, p.nm, p.val, p.t, p.bipolar, cell_col(c),
+                  c->b2 < 0 ? 0 : 1 + second);
         /* the rows the right stick plays, on the string it plays: a mark at
          * the right edge, lit while the stick moves them */
-        for (int k = 0; k < 2; k++) {
-            int b = k ? c->b2 : c->b;
-            if (!(sticks_on && b >= 0 && c->kind == CK_S && c->a == cur_s && (b == stick_p || b == SP_HARM)))
-                continue;
+        if (sticks_on && c->kind == CK_S && c->a == cur_s && (b == stick_p || b == SP_HARM)) {
             int moved = engine_param_played(c->a, b) != song.sp[(int)c->a][b];
-            int yy = c->b2 >= 0 && c->h >= 40 ? c->y + 4 + k * ((c->h - 1) / 2) : c->y + 4;
-            diamond(c->x + c->w - 4.f, (float)yy, moved ? 4.f : 3.f, moved ? C_SEA : C_COPPER);
+            diamond(c->x + c->w - 4.f, c->y + 4.f, moved ? 4.f : 3.f, moved ? C_SEA : C_COPPER);
         }
     }
 }
@@ -504,7 +483,11 @@ static void string_heads(int y0, int h)
         if (h > 30)
             draw_string_big(x + 12, x + w - 12, y0 + h - 9, on ? live.meter[s] : 0.f, live.phase[s], col, on, 0.6f, vkind_of(s));
         else /* a short header: the string as a line that brightens as it sounds */
-            gfx_fill(x + 70, y0 + 11, w - 80, 2, on ? gfx_mix(C_PANEL2, col, 0.3f + fminf(0.7f, live.meter[s] * 4.f)) : C_OFF);
+        {
+            int lx = x + 8 + gfx_text_w(nm, FONT_SMALL) + 8, lw = x + w - 10 - lx; /* clear of the note's name */
+            if (on && lw > 0)
+                gfx_fill(lx, y0 + 11, lw, 2, gfx_mix(C_PANEL2, col, 0.3f + fminf(0.7f, live.meter[s] * 4.f)));
+        }
     }
 }
 
@@ -514,11 +497,11 @@ static void draw_sound(void)
     /* the resonance band: one copper roofline over body and sympathetic strings */
     slant(0, BAND_Y - 2, SCREEN_W, BAND_Y - 4, 2, C_COPPER);
     draw_cells();
-    /* the sympathetic strings' meters, small posts along the bottom row */
+    /* the sympathetic strings' meters, small posts on a strip of their own under the band */
     int n = song.fx[FX_SCOUNT];
     for (int k = 0; k < n; k++) {
-        int h = (int)(fminf(1.f, engine_symp_meter(k) * 6.f) * 10.f);
-        gfx_fill(SCREEN_W - 10 - (n - k) * 5, BAND_Y + 36 + 30 - h, 3, h + 1, C_SEA);
+        int h = (int)(fminf(1.f, engine_symp_meter(k) * 6.f) * 6.f);
+        gfx_fill(SCREEN_W - 10 - (n - k) * 5, BAND_Y + 36 + 41 - h, 3, h + 1, C_SEA);
     }
 }
 
@@ -701,6 +684,20 @@ static void draw_mix(void)
     draw_cells();
 }
 
+/* a scale's name on a preset tile, in room pixels: the long ones cut to a word that still reads, and beside
+ * a chain's bars without the space, then to what fits */
+static void tile_scale(int sc, int room, char *t, int n)
+{
+    const char *s = engine_scale_name(sc);
+    snprintf(t, n, "%s", !strcmp(s, "JUST MAJOR") ? "JUST MAJ" : !strcmp(s, "JUST MINOR") ? "JUST MIN"
+                       : !strcmp(s, "PENTA JUST") ? "PENTA" : s);
+    char *sp = strchr(t, ' ');
+    if (sp && gfx_text_w(t, FONT_SMALL) > room)
+        memmove(sp, sp + 1, strlen(sp + 1) + 1);
+    for (int l = (int)strlen(t); l > 0 && gfx_text_w(t, FONT_SMALL) > room;)
+        t[--l] = 0;
+}
+
 /* SONG: ten preset tiles, the progression memory, then its controls */
 static void draw_song(void)
 {
@@ -732,16 +729,18 @@ static void draw_song(void)
         char t[32];
         snprintf(t, sizeof t, "%d", k + 1);
         gfx_text(c->x + 8, c->y + 2, t, used ? C_SAND : C_DIM, FONT_SMALL);
+        int nx = k < 9 ? 24 : 30, room = c->w - 8 - nx; /* the name's place, and its room up to a chain's bars */
         int inch = chain_bars[k] != 0, playing = chain_on && chain_cur == k;
         if (inch) { /* in the chain: its bars at the top right, the one playing in sea */
             snprintf(t, sizeof t, "x%d", chain_bar_count(k));
             gfx_text(c->x + c->w - 8 - gfx_text_w(t, FONT_SMALL), c->y + 2, t, playing ? C_SEA : C_SAND, FONT_SMALL);
+            room -= gfx_text_w(t, FONT_SMALL) + 6;
             if (playing)
                 gfx_fill(c->x + 3, c->y + c->h - 4, c->w - 14, 3, C_SEA);
         }
         if (used) {
-            snprintf(t, sizeof t, inch ? "%.6s" : "%.10s", engine_scale_name(slot_info[k].scale));
-            gfx_text(c->x + 30, c->y + 2, t, C_TEXT, FONT_SMALL);
+            tile_scale(slot_info[k].scale, room, t, sizeof t);
+            gfx_text(c->x + nx, c->y + 2, t, C_TEXT, FONT_SMALL);
             int w = slot_info[k].winds, pc = slot_info[k].percs, st_ = NS - w - pc; /* how the five voices are split */
             if (w == NS || pc == NS || st_ == NS)
                 snprintf(t, sizeof t, "%s %d", w ? "WIND" : pc ? "STRUCK" : "STRING", slot_info[k].bpm);
@@ -754,7 +753,7 @@ static void draw_song(void)
                 para(c->x + c->w - 22, c->y + 32, 12, 12, 3, col);
         }
         else
-            gfx_text(c->x + 30, c->y + 2, "-", C_DIM, FONT_SMALL);
+            gfx_text(c->x + nx, c->y + 2, "-", C_DIM, FONT_SMALL);
     }
     /* the progression memory: up to sixteen chords; the one playing ringed */
     int pm = song.gp[GP_PROG];
@@ -778,8 +777,8 @@ static void draw_midi(void)
 {
     layout(page);
     gfx_text(8, BODY_Y, "EACH VOICE'S CHANNEL IN (KEYS: THE SELECTED VOICE), AND NOTE OUT", C_DIM, FONT_SMALL);
-    gfx_text(8, MIDI_Y + 68, "HOW THE KEYS PLAY", C_DIM, FONT_SMALL);
-    gfx_text(8, CLK_Y - 18, "MIDI CLOCK  (START: START, STOP, CONTINUE, SONG POSITION)", C_DIM, FONT_SMALL);
+    gfx_text(8, KEYS_Y - 21, "HOW THE KEYS PLAY", C_DIM, FONT_SMALL);
+    gfx_text(8, CLK_Y - 21, "MIDI CLOCK  (START: START, STOP, CONTINUE, SONG POSITION)", C_DIM, FONT_SMALL);
     char hd[64];
     snprintf(hd, sizeof hd, "CC MAP  %d  (START+B ON ANY CONTROL: LEARN)", nccm);
     gfx_text(8, MAP_Y - 22, hd, learn_on ? C_RED : C_DIM, FONT_SMALL);
@@ -1213,6 +1212,5 @@ void ui_draw(uint32_t *fb)
     }
     draw_footer();
     draw_update();
-    draw_toast();
 }
 

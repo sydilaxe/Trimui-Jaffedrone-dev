@@ -238,7 +238,7 @@ void help_draw(void)
                  : c->kind == CK_SLOT ? "A ten-song memory: sound, rings, tuning and chord memory. The Wi-Fi, "
                                         "output and MIDI clock settings stay as they are when one loads."
                                       : "A CC and the setting it moves. A learns it again, R2 + Y forgets it.";
-            if (c->b2 >= 0 && (c->kind == CK_S || c->kind == CK_F)) { /* a pair: both, the second on R2 */
+            if (c->b2 >= 0 && (c->kind == CK_S || c->kind == CK_F)) { /* a pair: what both are (the page shows one at a time), the second on R2 */
                 Cell c2 = *c;
                 c2.b = c->b2, c2.b2 = -1;
                 const ParamDef *d2;

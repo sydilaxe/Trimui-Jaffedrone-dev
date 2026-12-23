@@ -397,6 +397,7 @@ int main(int argc, char **argv)
             press(BTN_DOWN), press(BTN_DOWN), press(BTN_X), press(BTN_X), press(BTN_X), press(BTN_SELECT), press(BTN_SELECT),
                 press(BTN_SELECT), press(BTN_SELECT);
         if (t >= 320 && t < 320 + PAGE_COUNT * 10 && (t - 320) % 10 == 0) {
+            toast_ms = 0; /* the footer's hints, not a message over them: these go in the manual */
             shot(out, pages[(t - 320) / 10], fb);
             next_page();
         }
@@ -4483,7 +4484,8 @@ int main(int argc, char **argv)
         int p1 = P[SP_PPULSES];
         ui_button(BTN_R2, 1);
         press(BTN_X), press(BTN_X);
-        shot(out, "rhythm_pair", fb); /* R2 held: STEPS lit */
+        ui_tick(3000); /* the message gone: the footer names both */
+        shot(out, "rhythm_pair", fb); /* R2 held: STEPS shown */
         ui_button(BTN_R2, 0);
         int second = P[SP_PSTEPS] == s0 + 2 && P[SP_PPULSES] == p1;
         ui_tick(1000);
