@@ -7,7 +7,7 @@
 #include "route.h"
 
 static int open_, src, row; /* src: 0 the drone, 1 .. the inputs, then the strings; row: into items */
-static UiRouteNow now = {8, 8, 0, 0, 1, 1, 0.f};
+static UiRouteNow now = {.in_ch = 8, .out_ch = 8, .opened = 1};
 void (*ui_route_changed)(void);
 enum { RI_MODE, RI_PRESET, RI_IN, RI_LEVEL, RI_SLOT, RI_DRY, RI_OUT, RI_ORDER, RI_STRING };
 typedef struct {
@@ -20,7 +20,8 @@ void ui_route_now(const UiRouteNow *n) { now = *n; }
 
 static int nsrc(void) { return inputs_count(&in_cfg) + 2; }
 static int is_strings(void) { return src == nsrc() - 1; }
-static InChain *chain(void) { return &in_cfg.c[src - 1]; }
+/* the input shown; NULL: the drone or the strings */
+static InChain *chain(void) { return src > 0 && !is_strings() ? &in_cfg.c[src - 1] : NULL; }
 
 static int items(Item *it)
 {
@@ -143,7 +144,7 @@ static int out_step(int v, int dir, int last, int extra)
 
 static void adjust(const Item *it, int dir, int second, int fine)
 {
-    InChain *h = src > 0 && !is_strings() ? chain() : NULL;
+    InChain *h = chain();
     switch (it->kind) {
     case RI_MODE: in_cfg.multi = dir > 0; break;
     case RI_PRESET: ui_route_preset_step(dir); return;
@@ -169,9 +170,9 @@ static void adjust(const Item *it, int dir, int second, int fine)
     case RI_DRY: h->wet = dir > 0; break;
     case RI_OUT:
         if (src)
-            h->out = (unsigned char)out_step(h->out, dir, UAR_NOUT, IN_OUT_DRONE);
+            h->out = (unsigned char)out_step(h->out, dir, UAR_NOUT, ROUTE_OUT_DRONE);
         else
-            in_cfg.drone_out = (unsigned char)out_step(in_cfg.drone_out, dir, UAR_OUT_CH, IN_OUT_OFF);
+            in_cfg.drone_out = (unsigned char)out_step(in_cfg.drone_out, dir, UAR_OUT_CH, ROUTE_OUT_OFF);
         break;
     case RI_ORDER: { /* the next effect comes here; the one that was here goes to its place */
         int v = (in_cfg.order[it->k] + dir + NDFX) % NDFX, j = 0;
@@ -220,7 +221,9 @@ void route_button(int b, int repeat)
 }
 
 /* ------------------------------------------------------------ drawing */
-static const char *const order_names[NDFX] = {"SYMP", "BODY", "BINAURAL", "DELAY", "REVERB"};
+/* the drone's effects by the inputs' names */
+static const unsigned char dfx_if[NDFX] = {[DFX_SYMP] = IF_SYMP, [DFX_BODY] = IF_BODY, [DFX_BINAURAL] = IF_BINAURAL,
+                                           [DFX_DELAY] = IF_DELAY, [DFX_REVERB] = IF_REVERB};
 static const char *const short_names[NIF] = {"", "BODY", "SYMP", "BOWL", "GONG", "GLASS", "BINAUR", "DELAY", "VERB"};
 static void src_name(int k, char *b, int n)
 {
@@ -246,9 +249,9 @@ static void out_text(int out, char *b, int n)
 {
     if (out == UAR_OUT_MAIN)
         snprintf(b, (size_t)n, "MAIN MIX");
-    else if (out == IN_OUT_DRONE)
+    else if (out == ROUTE_OUT_DRONE)
         snprintf(b, (size_t)n, "DRONE'S EFFECTS");
-    else if (out == IN_OUT_OFF)
+    else if (out == ROUTE_OUT_OFF)
         snprintf(b, (size_t)n, "OFF");
     else
         snprintf(b, (size_t)n, "%s", uar_out_name(out));
@@ -257,7 +260,7 @@ static void out_text(int out, char *b, int n)
 /* an item's name, value and bar; second: a slot's amount instead of its effect */
 static void item_text(const Item *it, int second, char *nm, char *val, float *t)
 {
-    const InChain *h = src > 0 && !is_strings() ? chain() : NULL;
+    const InChain *h = chain();
     *t = 0.f;
     switch (it->kind) {
     case RI_MODE: strcpy(nm, "MODE"), strcpy(val, in_cfg.multi ? "MULTI" : "STANDARD"), *t = in_cfg.multi; break;
@@ -273,7 +276,7 @@ static void item_text(const Item *it, int second, char *nm, char *val, float *t)
         break;
     case RI_DRY: strcpy(nm, "DRY SOUND"), strcpy(val, h->wet ? "WET ONLY" : "ON"), *t = !h->wet; break;
     case RI_OUT: strcpy(nm, "OUT"), out_text(src ? h->out : in_cfg.drone_out, val, 24); break;
-    case RI_ORDER: snprintf(nm, 24, "EFFECT %d", it->k + 1), strcpy(val, order_names[in_cfg.order[it->k]]); break;
+    case RI_ORDER: snprintf(nm, 24, "EFFECT %d", it->k + 1), strcpy(val, inputs_fx_name(dfx_if[in_cfg.order[it->k]])); break;
     case RI_STRING: snprintf(nm, 24, "STRING %d", it->k + 1), out_text(route_r.l[it->k].out, val, 24); break;
     }
 }
@@ -313,7 +316,7 @@ void route_draw(void)
         int second = it[k].kind == RI_SLOT && k == row && held[BTN_R2], quiet_ = 0;
         item_text(&it[k], second, nm, val, &f);
         uint32_t col = it[k].kind == RI_STRING ? scol[it[k].k] : it[k].kind == RI_SLOT || it[k].kind == RI_ORDER ? C_SEA : C_SAND;
-        if (src > 0 && !is_strings())
+        if (chain())
             quiet_ = (chain()->in == UAR_IN_OFF && it[k].kind != RI_IN) || (it[k].kind == RI_SLOT && !chain()->fx[it[k].k]);
         param_row(6, LIST_Y + (k - 2) * 38, LIST_W, 34, k == row, !quiet_, nm, val, f, 0, col, it[k].kind == RI_SLOT ? 1 + second : 0);
     }
@@ -326,7 +329,7 @@ void route_draw(void)
         const InChain *h = k ? &in_cfg.c[k - 1] : NULL;
         src_name(k, nm, sizeof nm);
         out_text(h ? h->out : in_cfg.drone_out, to, sizeof to);
-        if (h && h->out == IN_OUT_DRONE)
+        if (h && h->out == ROUTE_OUT_DRONE)
             strcpy(to, "DRONE FX");
         if (h && h->in == UAR_IN_OFF)
             snprintf(t, sizeof t, "%s  OFF", nm);
@@ -342,7 +345,7 @@ void route_draw(void)
         if (!on)
             continue;
         for (int j = 0; j < (h ? slots : NDFX); j++) {
-            const char *e = h ? short_names[h->fx[j]] : short_names[(int[]){IF_SYMP, IF_BODY, IF_BINAURAL, IF_DELAY, IF_REVERB}[in_cfg.order[j]]];
+            const char *e = h ? short_names[h->fx[j]] : short_names[dfx_if[in_cfg.order[j]]];
             if (*e)
                 snprintf(fx + strlen(fx), sizeof fx - strlen(fx), "%s%s", *fx ? " " : "", e);
         }
@@ -357,7 +360,7 @@ void route_draw(void)
     }
     /* what stands in the way, or what the inputs cost */
     int c0;
-    const InChain *h = src > 0 && !is_strings() ? chain() : NULL;
+    const InChain *h = chain();
     const char *warn = NULL;
     if (inputs_wanted(&in_cfg) && !now.opened)
         warn = "INPUTS OPEN AT NEXT START";

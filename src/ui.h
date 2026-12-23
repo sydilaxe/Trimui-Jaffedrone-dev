@@ -41,9 +41,9 @@ int ui_lanes(void); /* PLAY shows the lanes (START + Y) */
 int ui_page(void); /* the page shown (PAGE_PLAY ..) */
 /* the ROUTING page (ui_route.c), over whatever page shows until MENU */
 typedef struct {
-    int in_ch, out_ch, in_pair, out_pair; /* the interface now (0: none) and the pop-up's pairs */
-    int opened, seen;                     /* its input was opened at the start; sound has come in */
-    float load;                           /* the inputs' share of the audio thread's time */
+    int in_ch, out_ch, in_pair; /* the interface now (0: none) and the pop-up's IN CH pair */
+    int opened;                 /* its input was opened at the start */
+    float load;                 /* the inputs' share of the audio thread's time */
 } UiRouteNow;
 void ui_route_open(int on);
 int ui_route_is_open(void);

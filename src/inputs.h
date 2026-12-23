@@ -14,23 +14,23 @@
  * The main thread edits in_cfg and calls inputs_publish; inputs_process (audio thread) follows, a change of
  * what goes where dipping that input for 10 ms. Nothing there allocates, locks or waits. */
 #pragma once
-#include "uaroute.h" /* lib/brickio: the names of the channels */
+#include "engine.h"
+#include "route.h"
 
 #define NIN 5
 #define NSLOT 5
 #define NSLOT_MULTI 3
 /* the effects (kept in the file by number: a new one goes at the end) */
 enum { IF_NONE, IF_BODY, IF_SYMP, IF_BOWL, IF_GONG, IF_GLASS, IF_BINAURAL, IF_DELAY, IF_REVERB, NIF };
-enum { IN_OUT_DRONE = 40, IN_OUT_OFF = 41 }; /* outputs beyond brickio's: the drone's effects; (the drone's) none */
 
 typedef struct {
-    unsigned char in, out;    /* UAR_IN_* (never PREV), UAR_OUT_* (never NEXT) or IN_OUT_DRONE */
+    unsigned char in, out;    /* UAR_IN_* (never PREV), UAR_OUT_* (never NEXT) or ROUTE_OUT_DRONE */
     unsigned char level, wet; /* 0 .. 100, 80 as it comes; 1: WET ONLY */
     unsigned char fx[NSLOT], amt[NSLOT]; /* IF_*, each kind once (one AURA); 0 .. 100 */
 } InChain;
 typedef struct {
-    unsigned char multi, drone_out;  /* the drone's mix: UAR_OUT_MAIN, a pair, or IN_OUT_OFF */
-    unsigned char order[5];          /* the drone's effects (engine_set_fx_order) */
+    unsigned char multi, drone_out;  /* the drone's mix: UAR_OUT_MAIN, a pair, or ROUTE_OUT_OFF */
+    unsigned char order[NDFX];          /* the drone's effects (engine_set_fx_order) */
     InChain c[NIN];
 } InputsCfg;
 extern InputsCfg in_cfg; /* the main thread's */

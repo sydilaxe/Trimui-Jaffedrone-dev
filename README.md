@@ -698,6 +698,7 @@ most; the page offers the ones it has).
   INPUT row was: a level set there is input 1 with this OUT.
 - The interface's inputs are opened at the start, and only if one is in use: the first one turned on comes in at the
   next start (the page says INPUTS OPEN AT NEXT START). With none, the sound is exactly as without this page.
+- With OUTPUT on MONO+CLK, an input on the main mix goes to the drone's side, in mono: the clock's side is left alone.
 - The inputs are made on the audio thread's core. LOAD on the page (and in the log) says how much of its time they
   take; in red, past 60%, use fewer effects.
 

@@ -19,6 +19,9 @@
 #include "uaroute.h" /* lib/brickio: the routing page every app shares */
 
 #define ROUTE_LANES 5    /* the strings (NS) */
+#define ROUTE_DRONE 5    /* the lane after them carries the drone's own OUT (InputsCfg.drone_out) to the audio thread:
+                          * UAR_OUT_MAIN (or 0), a pair, or ROUTE_OUT_OFF */
+enum { ROUTE_OUT_DRONE = 40, ROUTE_OUT_OFF = 41 }; /* outputs beyond brickio's: the drone's effects (an input's); none (the drone's) */
 
 typedef struct {
     int mix_ch;                  /* the mix's left channel, from 0 (its right is the next); -1: not sent */
@@ -26,12 +29,10 @@ typedef struct {
     int8_t lane_n[ROUTE_LANES];  /* ... 1 channel, or 2 (a pair, the string on both) */
 } Route;
 
-/* the routing, its page (for the audio pop-up's ROUTING row) and its hand-over */
+/* the strings' routing, its file (route_page: what brickio reads and writes it by) and its hand-over */
 extern UarRouting route_r;
 extern UarPage route_page;
 extern UarBox route_box;
-extern const UarPreset ROUTE_PRESETS[];
-enum { ROUTE_MIX_ONLY, ROUTE_STEMS, ROUTE_NPRESETS };
 void route_default(UarRouting *r); /* MIX ONLY */
 
 /* the table for a routing on an interface of out_ch outputs, with the pop-up's OUT CH pair (UaStatus.out_pair) */
@@ -40,9 +41,6 @@ void route_make(Route *t, const UarRouting *r, int out_ch, int out_pair);
 /* out: out_ch channels interleaved, already zeroed (brickio does). mix: the engine's 16-bit stereo;
  * lanes: ROUTE_LANES floats a frame, or NULL (silent). Writes nothing past out_ch. Real-time safe */
 void route_apply(const Route *t, const int16_t *mix, const float *lanes, float *out, int out_ch, int frames);
-
-/* the pair the drone's mix goes to: its own (InputsCfg.drone_out), where the interface has it, or OUT CH's */
-int route_drone_pair(int drone_out, int out_ch, int out_pair);
 
 /* how many of the strings have a channel of their own */
 int route_lanes_on(const Route *t);

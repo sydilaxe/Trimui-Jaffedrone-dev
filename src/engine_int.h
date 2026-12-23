@@ -48,6 +48,7 @@ static inline float exp_neg(float x)
     return u.f;
 }
 
+static inline float midi_hz(float m) { return 440.f * exp2f((m - 69.f) / 12.f); }
 static inline int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
 static inline float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 

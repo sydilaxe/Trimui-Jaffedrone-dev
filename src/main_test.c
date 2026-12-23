@@ -405,8 +405,7 @@ static void route_press(int b, int n)
 static void test_inputs(const char *out, uint32_t *fb)
 {
     enum { ICH = 8, OCH = 8, N = RATE * 12 };
-    float *in = calloc((size_t)N * ICH, sizeof(float)), *o = malloc(sizeof(float) * (size_t)N * OCH),
-          *o2 = malloc(sizeof(float) * (size_t)N * OCH);
+    float *in = calloc((size_t)N * ICH, sizeof(float)), *o = malloc(sizeof(float) * (size_t)N * OCH);
     song_default();
     engine_init(RATE);
     for (int i = 0; i < N / 2; i++) /* a note of the drone's a quarter second, a little different on each channel */
@@ -434,12 +433,12 @@ static void test_inputs(const char *out, uint32_t *fb)
     /* every effect alone, all up, wet only: it sounds, never runs away, rings out, is silent in the end */
     int fine = 1;
     for (int f = IF_BODY; f < NIF; f++) {
-        float p1, p2;
+        float p1;
         inputs_default(&in_cfg);
         in_cfg.c[0].in = UAR_IN_MAIN, in_cfg.c[0].wet = 1, in_cfg.c[0].fx[2] = (unsigned char)f, in_cfg.c[0].amt[2] = 100;
         inputs_init(RATE);
         in_run(in, o, ICH, OCH, N, 128);
-        double on = in_rms(o, 0, OCH, RATE, N / 2, &p1), end = in_rms(o, 0, OCH, N - RATE, N, &p2);
+        double on = in_rms(o, 0, OCH, RATE, N / 2, &p1), end = in_rms(o, 0, OCH, N - RATE, N, NULL);
         int ok = on > 0.01 && on < 0.5 && p1 <= 1.f && end < on * 0.5;
         if (!ok)
             printf("input effect %s: rms %.4f peak %.2f, at the end %.5f\n", inputs_fx_name(f), on, p1, end);
@@ -471,18 +470,28 @@ static void test_inputs(const char *out, uint32_t *fb)
     for (int c = 0; c < OCH; c++)
         five &= (in_rms(o, c, OCH, RATE, RATE * 4, NULL) > 0.02) == (c < NIN);
     in_cfg.c[2].in = UAR_IN_CH + 7; /* a change while it plays: no jump past what the sound itself has */
-    float *mid = o2;
-    in_run(in + (size_t)RATE * ICH, mid, ICH, OCH, RATE / 2, 128);
-    five &= in_rms(mid, 2, OCH, RATE / 4, RATE / 2, NULL) > 0.02;
+    in_run(in + (size_t)RATE * ICH, o, ICH, OCH, RATE / 2, 128);
+    five &= in_rms(o, 2, OCH, RATE / 4, RATE / 2, NULL) > 0.02;
     /* into the drone's effects: handed over, on no output */
     inputs_default(&in_cfg);
-    in_cfg.c[0].in = UAR_IN_MAIN, in_cfg.c[0].out = IN_OUT_DRONE;
+    in_cfg.c[0].in = UAR_IN_MAIN, in_cfg.c[0].out = ROUTE_OUT_DRONE;
     inputs_init(RATE);
     in_drone_e = 0;
     in_run(in, o, ICH, OCH, RATE, 128);
     int todrone = in_drone_e > 1.f;
     for (int c = 0; c < OCH; c++)
         todrone &= in_rms(o, c, OCH, 0, RATE, NULL) == 0;
+    /* MONO+CLK: the clock's side of the main pair is left alone, whichever it is */
+    int clock_ok = 1;
+    song.gp[GP_OUTPUT] = OUT_MONO_CLOCK;
+    in_cfg.c[0].out = UAR_OUT_MAIN;
+    for (int side = 0; side < 2; side++) {
+        song.gp[GP_CLKSIDE] = side;
+        inputs_init(RATE);
+        in_run(in, o, ICH, OCH, RATE, 128);
+        clock_ok &= in_rms(o, side ? 0 : 1, OCH, 0, RATE, NULL) == 0 && in_rms(o, side ? 1 : 0, OCH, 0, RATE, NULL) > 0.01;
+    }
+    song.gp[GP_OUTPUT] = OUT_STEREO;
     /* two channels, one, none: nothing written past them; a missing output goes to the main mix */
     in_cfg.c[0].out = UAR_OUT_CH + 6, in_cfg.c[0].in = UAR_IN_CH + 5;
     int small = 1;
@@ -499,7 +508,7 @@ static void test_inputs(const char *out, uint32_t *fb)
     InputsCfg was;
     inputs_default(&in_cfg);
     in_cfg.multi = 1, in_cfg.drone_out = UAR_OUT_PAIR + 1, in_cfg.order[0] = 3, in_cfg.order[3] = 0;
-    in_cfg.c[4] = (InChain){UAR_IN_CH + 6, IN_OUT_DRONE, 33, 1, {IF_GLASS, 0, IF_DELAY, 0, 0}, {1, 2, 3, 4, 5}};
+    in_cfg.c[4] = (InChain){UAR_IN_CH + 6, ROUTE_OUT_DRONE, 33, 1, {IF_GLASS, 0, IF_DELAY, 0, 0}, {1, 2, 3, 4, 5}};
     was = in_cfg;
     char cfg[1100];
     snprintf(cfg, sizeof cfg, "%s/inputs_test.cfg", out);
@@ -516,8 +525,8 @@ static void test_inputs(const char *out, uint32_t *fb)
         one_each &= inputs_fx_free(&in_cfg.c[0], k, in_cfg.c[0].fx[k]);
     remove(cfg);
     printf("inputs: OFF adds nothing %d, plain stereo the same samples %d on its own pair only %d, every effect sounds and dies "
-           "away %d, WET ONLY %d, five at once %d, into the drone's effects %d, few channels %d, kept in the file %d (want 1s)\n",
-           off, through, alone, fine, wet, five, todrone, small, kept && one_each);
+           "away %d, WET ONLY %d, five at once %d, into the drone's effects %d, few channels %d, kept in the file %d, beside the clock %d (want 1s)\n",
+           off, through, alone, fine, wet, five, todrone, small, kept && one_each, clock_ok);
     printf("inputs: five with three effects each take %.1f%% of this machine's core\n", cost * 100);
 
     /* the drone's effects in another order: heard, back to the usual the same as ever */
@@ -549,7 +558,7 @@ static void test_inputs(const char *out, uint32_t *fb)
         press(BTN_R1);
     inputs_default(&in_cfg);
     route_default(&route_r);
-    ui_route_now(&(UiRouteNow){8, 8, 0, 0, 1, 1, 0.12f});
+    ui_route_now(&(UiRouteNow){.in_ch = 8, .out_ch = 8, .opened = 1, .load = 0.12f});
     ui_route_open(1);
     for (int i = 0; i < 5; i++)
         ui_tick(1000); /* any message has gone */
@@ -604,7 +613,7 @@ static void test_inputs(const char *out, uint32_t *fb)
     route_default(&route_r);
     song_default();
     engine_init(RATE);
-    free(in), free(o), free(o2);
+    free(in), free(o);
 }
 
 int main(int argc, char **argv)
@@ -3000,6 +3009,30 @@ int main(int argc, char **argv)
         int takeover = to.mix_ch < 0;
         for (int i = 0; i < F; i++)
             takeover &= out[4 * i] == lanes[NS * i] && out[4 * i + 1] == lanes[NS * i] && out[4 * i + 2] == 0.f;
+        /* the drone's own OUT: a pair the interface has, or OCH's; OFF on any; its change handed over behind the dip */
+        UarRouting dr = mixonly;
+        dr.l[ROUTE_DRONE].out = UAR_OUT_PAIR + 1;
+        Route d4, d2;
+        route_make(&d4, &dr, 4, 0), route_make(&d2, &dr, 2, 0);
+        int dout = d4.mix_ch == 2 && d2.mix_ch == 0;
+        UarBox bx = {0};
+        UarFollow fo = {0};
+        float g0, g1;
+        uar_box_publish(&bx, &mixonly), uar_follow(&fo, &bx, 64, RATE, &g0, &g1);
+        dr.l[ROUTE_DRONE].out = ROUTE_OUT_OFF;
+        uar_box_publish(&bx, &dr), uar_follow(&fo, &bx, 64, RATE, &g0, &g1);
+        dout &= fo.cur.l[ROUTE_DRONE].out != ROUTE_OUT_OFF && g1 < g0;
+        for (int i = 0; i < 20; i++)
+            uar_follow(&fo, &bx, 64, RATE, &g0, &g1);
+        dout &= fo.cur.l[ROUTE_DRONE].out == ROUTE_OUT_OFF && g1 == 1.f;
+        for (int och = 1; och <= 4; och++) {
+            memset(out, 0, sizeof out);
+            route_make(&d4, &fo.cur, och, 0);
+            route_apply(&d4, mix, NULL, out, och, F);
+            for (int i = 0; i < och * F; i++)
+                dout &= out[i] == 0.f;
+        }
+        printf("the drone's own output: a pair, OFF, behind a dip %d (want 1)\n", dout);
         printf("multichannel off: speaker %d, mono %d, 8 ch on 1-2 %d, OUT CH 3-4 %d, a pair past the interface on "
                "1-2 %d (want 1s: as before)\n", o_sp, o_mono, o_8, o_8p, o_4p3);
         printf("multichannel on: 2 ch %d, 4 ch %d, 7 ch %d, 8 ch %d, mono %d, OUT CH 7-8 (no mix) %d; strings with a channel "
@@ -3007,18 +3040,16 @@ int main(int argc, char **argv)
 
         /* the page: the presets, the pop-up's ROUTING row, and the file (the old setting's STEMS read back) */
         route_r = mixonly;
-        uar_page_fix(&route_page);
-        int p0 = uar_page_which(&route_page) == ROUTE_MIX_ONLY;
-        uar_row_adjust(+1, &route_page);
-        char rv[64];
-        uar_row_value(rv, sizeof rv, &route_page);
-        int p1 = uar_page_which(&route_page) == ROUTE_STEMS && !strncmp(rv, "STEMS", 5) && route_r.l[4].out == UAR_OUT_CH + 6;
+        inputs_default(&in_cfg);
+        int p0 = !strcmp(ui_route_preset_name(), "MIX ONLY");
+        ui_route_preset_step(+1);
+        int p1 = !strcmp(ui_route_preset_name(), "STEMS") && route_r.l[4].out == UAR_OUT_CH + 6;
         UarRouting was = route_r;
         int saved = uar_save(&route_page, "build/test/routing_test.cfg");
         route_default(&route_r);
         int back = uar_load(&route_page, "build/test/routing_test.cfg") && !memcmp(&was, &route_r, sizeof was);
         remove("build/test/routing_test.cfg");
-        uar_row_adjust(+1, &route_page);
+        ui_route_preset_step(-1);
         printf("routing page: MIX ONLY %d, the ROUTING row steps to STEMS %d, saved and read back %d, a string on the "
                "main pair takes it over %d (want 1s)\n", p0, p1, saved && back, takeover);
 

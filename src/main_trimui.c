@@ -229,10 +229,8 @@ static float inq[INQ];
 static unsigned inq_w, inq_r;
 static int input_open;                      /* the input opened at start */
 static volatile int in_pair_now;            /* the input pair (main thread to the audio thread) */
-static int rt_drone_out = UAR_OUT_MAIN;     /* (atomic) where the drone goes: InputsCfg.drone_out */
 static uint32_t rt_in_us, rt_all_us;        /* (atomic) the inputs' time in the callback, and the time it stands for */
 static volatile unsigned in_short, in_over; /* counted here, logged by the main thread */
-static volatile int in_seen;                /* an input has come in */
 static void input_push(const float *mono, int frames)
 {
     unsigned w = inq_w, r = __atomic_load_n(&inq_r, __ATOMIC_ACQUIRE);
@@ -274,9 +272,6 @@ static int rt_live;     /* (atomic) the strings with an output of their own, + 1
 static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, int frames, int have_input, void *ud)
 {
     (void)ud;
-    int have_in = input_open && have_input && in && in_ch > 0;
-    if (have_in)
-        in_seen = 1;
     static int16_t s[2 * BIO_MAX];
     static float lanes_buf[NS * BIO_MAX], stereo[2 * BIO_MAX];
     uint64_t t0 = now_us(), perf_t0 = perf_audio_begin(frames);
@@ -284,10 +279,8 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
     float g0, g1;
     uar_follow(&fol, &route_box, frames, rate, &g0, &g1);
     Route rt;
-    int out_pair = __atomic_load_n(&rt_out_pair, __ATOMIC_RELAXED), drone_out = __atomic_load_n(&rt_drone_out, __ATOMIC_RELAXED);
-    route_make(&rt, &fol.cur, out_ch, route_drone_pair(drone_out, out_ch, out_pair));
-    if (drone_out == IN_OUT_OFF)
-        rt.mix_ch = -1;
+    int out_pair = __atomic_load_n(&rt_out_pair, __ATOMIC_RELAXED);
+    route_make(&rt, &fol.cur, out_ch, out_pair);
     const Route *r = &rt;
     __atomic_store_n(&rt_live, route_lanes_on(r) | (r->mix_ch >= 0) << 4, __ATOMIC_RELAXED);
     if (!bio_ready || out_ch <= 0) {
@@ -328,7 +321,7 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
         }
     if (input_open) { /* the inputs, through their own effects, on top */
         uint64_t t1 = now_us();
-        inputs_process(have_in ? in : NULL, in_ch, out, out_ch, frames, in_pair_now, out_pair, input_push);
+        inputs_process(have_input && in_ch > 0 ? in : NULL, in_ch, out, out_ch, frames, in_pair_now, out_pair, input_push);
         __atomic_fetch_add(&rt_in_us, (uint32_t)(now_us() - t1), __ATOMIC_RELAXED);
         __atomic_fetch_add(&rt_all_us, (uint32_t)((uint64_t)frames * 1000000u / (uint32_t)rate), __ATOMIC_RELAXED);
     }
@@ -361,7 +354,7 @@ static void route_update(void)
             log_at = t, load_max = 0.f;
         }
     }
-    UiRouteNow n = {input_open ? st.in_ch : 0, st.out_ch, st.in_pair, st.out_pair, input_open, in_seen, load};
+    UiRouteNow n = {input_open ? st.in_ch : 0, st.out_ch, st.in_pair, input_open, load};
     ui_route_now(&n);
 }
 
@@ -385,16 +378,18 @@ static void route_log(void)
         for (int k = 0; k < inputs_slots(&in_cfg); k++)
             if (h->fx[k])
                 l += snprintf(t + l, sizeof t - (size_t)l, " > %s %d", inputs_fx_name(h->fx[k]), h->amt[k]);
-        snprintf(t + l, sizeof t - (size_t)l, " > %s%s", h->out == IN_OUT_DRONE ? "the drone's effects" : uar_out_name(h->out),
+        snprintf(t + l, sizeof t - (size_t)l, " > %s%s", h->out == ROUTE_OUT_DRONE ? "the drone's effects" : uar_out_name(h->out),
                  h->wet ? " (wet only)" : "");
         perf_log("AUDIO", "%s", t);
     }
 }
-/* the inputs and the drone's effects, to the audio threads */
-static void inputs_apply(void)
+/* all of the ROUTING page, to the audio threads: the strings' and the drone's outputs together, behind one dip */
+static void route_publish(void)
 {
+    UarRouting r = route_r;
+    r.l[ROUTE_DRONE].out = in_cfg.drone_out;
+    uar_box_publish(&route_box, &r);
     inputs_publish(&in_cfg);
-    __atomic_store_n(&rt_drone_out, in_cfg.drone_out, __ATOMIC_RELAXED);
     engine_set_fx_order(in_cfg.order);
     engine_input_gain = input_open && inputs_to_drone(&in_cfg) ? 1.f : 0.f;
 }
@@ -402,8 +397,7 @@ static int route_unsaved; /* changed: saved and logged a moment after the last p
 static Uint32 route_at;
 static void route_changed(void)
 {
-    uar_box_publish(&route_box, &route_r);
-    inputs_apply();
+    route_publish();
     route_unsaved = 1, route_at = SDL_GetTicks();
 }
 static void route_save(int at_once)
@@ -451,12 +445,11 @@ static void mc_cfg_load(void)
     }
     inputs_default(&in_cfg);
     if (!inputs_load(&in_cfg, INPUTS_CFG) && input_level) { /* the INPUT row as it was: as loud, mono, in the drone's effects */
-        in_cfg.c[0].in = UAR_IN_MAIN, in_cfg.c[0].out = IN_OUT_DRONE;
+        in_cfg.c[0].in = UAR_IN_MAIN, in_cfg.c[0].out = ROUTE_OUT_DRONE;
         in_cfg.c[0].level = (unsigned char)lrintf(80.f * sqrtf(input_level * 0.1f));
         inputs_save(&in_cfg, INPUTS_CFG);
     }
-    uar_box_publish(&route_box, &route_r);
-    inputs_apply();
+    route_publish();
 }
 static void mc_cfg_save(void)
 {
@@ -1581,7 +1574,7 @@ int main(int argc, char **argv)
         input_open = inputs_wanted(&in_cfg); /* an input in use at start: the interface's input opened */
         if (input_open) {
             engine_input = input_pull;
-            inputs_apply();
+            route_publish();
             perf_log("AUDIO", "inputs: on, the interface's input opened");
         }
         ua_start(&ac); /* silent until the render is chosen (bio_ready) */
