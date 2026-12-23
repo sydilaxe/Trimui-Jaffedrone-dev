@@ -71,12 +71,16 @@ jobs:
           done
           # the two builds differ only by the Brick Pro's sticks (a bare "! cmd" can't fail a step under set -e)
           if cmp -s build/brick/jaffedrone build/brickpro/jaffedrone; then echo "::error::the two builds are the same"; exit 1; fi
+          # the manual on its own too, the packages' own copy: beside them, so the artifact stays one flat folder
+          unzip -p build/Jaffedrone-mustardos-brick.muxapp Jaffedrone/Jaffedrone-Manual.pdf > build/Jaffedrone-Manual.pdf
+          test "$(head -c 5 build/Jaffedrone-Manual.pdf)" = "%PDF-"
       - uses: actions/upload-artifact@v4
         with:
           name: Jaffedrone-mustardos
           path: |
             build/Jaffedrone-mustardos-brick.muxapp
             build/Jaffedrone-mustardos-brickpro.muxapp
+            build/Jaffedrone-Manual.pdf
 
   test:
     name: Engine and UI tests (host)
@@ -221,12 +225,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Jaffedrone-mustardos
-      - name: Create GitHub release with the MustardOS packages
+      - name: Create GitHub release with the MustardOS packages and the manual
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
         run: |
-          files="Jaffedrone-mustardos-brick.muxapp Jaffedrone-mustardos-brickpro.muxapp"
+          files="Jaffedrone-mustardos-brick.muxapp Jaffedrone-mustardos-brickpro.muxapp Jaffedrone-Manual.pdf"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" $files --repo "$GITHUB_REPOSITORY" --clobber
           else
