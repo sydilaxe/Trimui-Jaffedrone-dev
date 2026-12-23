@@ -335,6 +335,9 @@ extern volatile int engine_hits_on;
 extern int (*engine_input)(float *mono, int frames);
 extern volatile float engine_input_gain;
 int engine_take_hit(EngineHit *h);
+/* the order the drone's effects come in, a permutation of these (anything else: the usual, as listed) */
+enum { DFX_SYMP, DFX_BODY, DFX_BINAURAL, DFX_DELAY, DFX_REVERB, NDFX };
+void engine_set_fx_order(const unsigned char *order);
 int engine_nscales(void);
 const char *engine_scale_name(int sc);
 const char *engine_chord_name(void); /* the current chord, in the scale's own names */

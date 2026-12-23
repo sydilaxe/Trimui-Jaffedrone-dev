@@ -84,7 +84,7 @@ static void name_value(int x, int y, int w, const char *name, const char *val, u
 }
 
 /* a parameter row: name left, value right, bar along the bottom. part: 0 a cell of one setting; 1 or 2: a pair, its first or its second shown (two marks at the bar's end) */
-static void param_row(int x, int y, int w, int h, int sel, int on, const char *name, const char *val,
+void param_row(int x, int y, int w, int h, int sel, int on, const char *name, const char *val,
                       float t, int bipolar, uint32_t col, int part)
 {
     chamfer(x, y, w, h, 7, sel ? gfx_mix(C_PANEL2, col, 0.18f) : C_PANEL);
@@ -286,6 +286,11 @@ static void draw_footer(void)
         h = "L2+ ^v:STEPS <>:RATE B:FEEL X/Y:ROTATE A:MUTE";
     else if (page == PAGE_PLAY && held[BTN_R2])
         h = "R2+ X/Y:RING CHANCE <>:SCALE ^v:TONE A/B:BODY";
+    footer_draw(h);
+}
+
+void footer_draw(const char *h)
+{
     gfx_fill(0, FOOTER_Y, SCREEN_W, SCREEN_H - FOOTER_Y, C_PANEL);
     gfx_fill(0, FOOTER_Y, 4, SCREEN_H - FOOTER_Y, C_COPPER);
     /* at the left the page's hints (54 characters fit), or a message while it shows: over the page it would
@@ -1189,6 +1194,11 @@ void ui_draw(uint32_t *fb)
         draw_header();
         help_draw();
         draw_toast();
+        return;
+    }
+    if (ui_route_is_open()) {
+        route_draw();
+        draw_update();
         return;
     }
     if (page == PAGE_PLAY && quiet) {

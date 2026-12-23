@@ -1,5 +1,5 @@
 /* Where the sound goes on the interface's channels (brickio's process_mc: every channel is the app's to fill),
- * set on brickio's routing page (lib/brickio/uaroute.h), the same page as in the other TrimUI apps: one lane a
+ * by brickio's routing (lib/brickio/uaroute.h), as in the other TrimUI apps, on Jaffedrone's own page: one lane a
  * string, STRING 1 .. STRING 5, each with
  *   OUT  MAIN OUT (only in the mix), or an output of its own as well: one channel, or a pair (the string,
  *        mono, on both sides)
@@ -12,8 +12,8 @@
  *
  * The main thread changes the routing (the page) and publishes it (route_box); the audio thread follows it
  * (uar_follow, a 10 ms dip around a change), and each call makes the table for the interface of the moment
- * (route_make): no waiting, allocating or locking. Jaffedrone is a synth: no input (no_input = 1), so nothing
- * here routes one. */
+ * (route_make): no waiting, allocating or locking. The inputs have a routing of their own (inputs.h); both are set on
+ * the ROUTING page (ui_route.c). */
 #pragma once
 #include <stdint.h>
 #include "uaroute.h" /* lib/brickio: the routing page every app shares */
@@ -40,6 +40,9 @@ void route_make(Route *t, const UarRouting *r, int out_ch, int out_pair);
 /* out: out_ch channels interleaved, already zeroed (brickio does). mix: the engine's 16-bit stereo;
  * lanes: ROUTE_LANES floats a frame, or NULL (silent). Writes nothing past out_ch. Real-time safe */
 void route_apply(const Route *t, const int16_t *mix, const float *lanes, float *out, int out_ch, int frames);
+
+/* the pair the drone's mix goes to: its own (InputsCfg.drone_out), where the interface has it, or OUT CH's */
+int route_drone_pair(int drone_out, int out_ch, int out_pair);
 
 /* how many of the strings have a channel of their own */
 int route_lanes_on(const Route *t);

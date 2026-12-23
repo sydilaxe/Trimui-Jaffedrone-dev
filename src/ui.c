@@ -1629,6 +1629,15 @@ void ui_button(int b, int down)
         upd_ate[b] = 0;
         return;
     }
+    if (ui_route_is_open() && b != BTN_START && b != BTN_SELECT && !(b == BTN_R2 && !down && bowing >= 0)) {
+        if (down && held[BTN_START]) { /* START + X: the help; START's other combos are the pages' */
+            start_used = 1;
+            help_on = b == BTN_X;
+        }
+        else if (down)
+            route_button(b, 0);
+        return;
+    }
     if (b == BTN_R2)
         r2_undo_s = -1;
     if (!down && harm_s >= 0 && (b == BTN_B ? !harm_both : harm_both && (b == BTN_L2 || b == BTN_R2))) {
@@ -1741,6 +1750,10 @@ void ui_tick(int ms)
         int b = r[i].button;
         if (!held[b] || !repeatable(b) || upd_open || upd_ate[b])
             continue;
+        if (ui_route_is_open()) {
+            route_button(b, 1);
+            continue;
+        }
         ui_lock();
         undo_before();
         action(b, r[i].repeat);

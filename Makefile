@@ -25,8 +25,8 @@ BIO_CLOCK := $(BIO)/aclock.c $(BIO)/perflog.c $(BIO)/link.c $(BIO)/linkpos.c $(B
           $(BIO)/midi.c $(BIO)/sync.c
 BIO_AUDIO := $(BIO)/usbaudio.c $(BIO)/duplex.c $(BIO)/aring.c $(BIO)/blinkauto.c $(BIO)/blinkio.c $(BIO)/blink.c \
           $(BIO)/tune.c $(BIO)/kdrv.c $(BIO)/uapanel.c
-SRC    := src/engine.c src/engine_params.c src/engine_harmony.c src/engine_song.c src/ui.c src/ui_midi.c src/ui_draw.c src/ui_help.c src/gfx.c src/log.c src/route.c $(BIO)/padnav.c $(BIO)/uaroute.c
-HDR    := src/engine.h src/engine_int.h src/ui_int.h src/route.h src/ui.h src/gfx.h src/log.h src/font_data.h src/logo_data.h $(wildcard $(BIO)/*.h)
+SRC    := src/engine.c src/engine_params.c src/engine_harmony.c src/engine_song.c src/ui.c src/ui_midi.c src/ui_draw.c src/ui_help.c src/gfx.c src/log.c src/route.c src/inputs.c src/ui_route.c $(BIO)/padnav.c $(BIO)/uaroute.c
+HDR    := src/engine.h src/engine_int.h src/ui_int.h src/route.h src/inputs.h src/fx.h src/ui.h src/gfx.h src/log.h src/font_data.h src/logo_data.h $(wildcard $(BIO)/*.h)
 NET    := src/net.c src/update.c # the self-updater, on the device and in build/jd_update
 PLAT   := src/power.c src/ahead.c src/midi.c src/sticks.c src/main_trimui.c $(BIO_CLOCK) $(BIO_AUDIO)
 PLATH  := src/power.h src/ahead.h src/midi.h src/sticks.h src/net.h src/update.h
@@ -147,7 +147,7 @@ build/Jaffedrone-mustardos-%.muxapp: build/%/jaffedrone $(APP)/splash.jdi $(APP)
 	cp -r $(APP)/. "build/mux-$*/$(MUX_APP)/"
 	cp -r $(MUX)/. "build/mux-$*/$(MUX_APP)/"
 	cd "build/mux-$*/$(MUX_APP)" && rm -f *.sav* *.jds log.txt jaffedrone_log.txt* jaffedrone.cfg \
-		jaffedrone_ui.cfg jaffedrone_stick.cfg jaffedrone_audio.cfg midi.cfg chain.cfg sysinfo.txt
+		jaffedrone_ui.cfg jaffedrone_stick.cfg jaffedrone_audio.cfg jaffedrone_routing.cfg jaffedrone_inputs.cfg midi.cfg chain.cfg sysinfo.txt
 	cp build/$*/jaffedrone docs/Jaffedrone-Manual.pdf "build/mux-$*/$(MUX_APP)/"
 	cp $(BIO)/kmod/snd-usb-audio-bk.ko $(BIO)/kmod/usb_f_uac2_bk.ko $(BIO)/kmod/usb_f_midi_bk.ko $(BIO)/kmod/bk-usb-audio.sh "build/mux-$*/$(MUX_APP)/" # brickio's newer USB audio driver (<APP>_DRIVER=bk in launch.sh loads it), and its script
 	echo $* > "build/mux-$*/$(MUX_APP)/DEVICE" # which build: in sysinfo.txt

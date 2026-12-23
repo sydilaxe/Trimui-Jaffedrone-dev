@@ -864,28 +864,44 @@ def build(out):
                     "Everything that keeps time (the MIDI clock out, the link, Wi-Fi sync) is timed to the "
                     "sound as heard through that interface, so Bricks on different interfaces meet at their "
                     "outputs.", P),
-          Paragraph("<b>ROUTING</b> (hold MENU for the audio pop-up; MIX ONLY at first): on an interface with "
-                    "more than two outputs, each string can have an output of its own, dry (the sympathetic "
-                    "strings, body, delay and reverb stay in the mix), lined up with the mix. LEFT / RIGHT step "
-                    "the presets: MIX ONLY, the mix on OUT CH's pair as before, and STEMS, strings 1-5 on 3-7. "
-                    "A opens the routing page, the same as in the other TrimUI apps, to give a string one "
-                    "channel or a pair of its own. The strings stay in the mix too; a string on OUT CH's pair "
-                    "takes it over. A string the interface has no output for is in the mix only.", P),
-          Paragraph("<b>INPUT</b> (the same pop-up; OFF at first): an instrument or microphone on the interface's "
-                    "input (its pair chosen in the pop-up, the two channels mixed) plays into the effects: it "
-                    "sets the sympathetic strings ringing, and goes into the delay and the reverb (at least a "
-                    "quarter of the way, more with SEND). It is never heard dry, and it never reaches the "
-                    "voices. LEFT / RIGHT set how much, 10% to 100%. The input is opened when Jaffedrone "
-                    "starts with INPUT on, so turned on from OFF it comes in at the next start; while it is "
-                    "OFF no input is opened and the sound goes out by the shortest way. The input reaches the "
-                    "effects about 11 ms behind (a cushion, so the sound made ahead never runs dry), plus the "
-                    "interface's own buffers.", P),
           Paragraph("Settings", H2),
           Paragraph("In <b>launch.sh</b> in the app folder: <b>JD_MIDI_NOTES=CHANNELS</b> gives voices 1-5 "
                     "channels 1-5 until the MIDI page sets them; <b>JD_MIDI_CLOCK=0</b> never sends clock; <b>JD_MIDI_FOLLOW=0</b> never "
                     "follows it, whatever MIDI is set to; <b>JD_MIDI_RELAY=0</b> doesn't pass on a clock it follows; "
                     "<b>JD_AUDIO=internal</b> keeps the sound on the speaker and headphones; <b>JD_BUFFER=256</b> fixes "
                     "the interface's buffer; <b>JD_AUDIO_PATH=sdl</b> plays through the system's mixer as before.", SMALL),
+          PageBreak()]
+    s += [Paragraph("Routing: the inputs and outputs", H1),
+          Paragraph("Hold MENU for the audio pop-up, choose <b>ROUTING</b> and press A: what comes into the USB "
+                    "interface, through which effects, and where everything goes. It belongs to the Brick, not to the "
+                    "song. L1 / R1 choose the source, UP / DOWN a row, B / X change it, R2 + B / X change an effect's "
+                    "amount, START + X is the help, MENU goes back.", P),
+          Spacer(1, 6), ImageFlow("routing", 300),
+          Paragraph("One stereo input through a body, sympathetic strings, gongs and binaural.", P),
+          Paragraph("<b>Presets.</b> MIX ONLY: the drone alone, as at first. STEMS: strings 1-5 on outputs 3-7 too. "
+                    "THROUGH: the input in plain stereo. SEND FX: for a mixer's send, only what the effects make comes "
+                    "back. RESONATOR: the same effects with the input heard too.", P),
+          Paragraph("<b>An input</b> has IN, LEVEL (80 is as it comes), its effects in order, DRY SOUND (ON or WET "
+                    "ONLY) and OUT: the main mix, outputs of its own, or the drone's own effects. STANDARD is one "
+                    "stereo input with up to five effects; MULTI up to five inputs, each a pair or one channel, with up "
+                    "to three effects each.", P),
+          Paragraph("<b>The effects</b> are the input's own and sound with the drone stopped. BODY is an instrument's "
+                    "wood; SYMP, sympathetic strings; AURA BOWL, GONG or GLASS ring on the drone's five notes; "
+                    "BINAURAL sets the ears a beat apart; DELAY and REVERB follow. Body type, ring, beat (5 Hz while it "
+                    "is OFF), delay and reverb times are the song's.", P),
+          PageBreak(),
+          ImageFlow("routing_multi", 300),
+          Paragraph("MULTI: every input, its effects and its output at once, and how loud each comes in.", P),
+          Paragraph("<b>On a mixer's send</b>: the send into the interface, the interface's output back into a stereo "
+                    "channel, SEND FX. While the drone plays it comes back too: leave it stopped, or give it another "
+                    "OUT, or OFF. Keep the return channel's own send down, or it feeds back.", P),
+          Paragraph("<b>The first input turned on comes in at the next start</b>: the interface's inputs are opened only "
+                    "then, and only if one is in use. LOAD is the inputs' share of the audio core's time: in red, use "
+                    "fewer effects. An input sent to the drone's effects is about 11 ms later than one with its own.", P),
+          Paragraph("<b>DRONE</b> sets the order of the drone's own effects, and its OUT: the main mix, a pair of its "
+                    "own, or OFF. <b>STRINGS</b> gives each string an output of its own, dry and lined up with the mix, "
+                    "to record or mix the five apart. They stay in the mix too; a string on the mix's pair takes it "
+                    "over. What the interface has no output for is in the main mix.", P),
           PageBreak()]
     s += [Paragraph("Brick Pro: the sticks", H1),
           side(Brick("play_bow", {"LS": 1, "RS": 2}, pro=True),

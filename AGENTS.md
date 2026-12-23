@@ -24,7 +24,7 @@ sydilaxe/Brickio-dev's `src/` at the commit in `lib/brickio/BRICKIO_VERSION`: up
 `tools/brickio-sync.sh`, never by editing it here (a change belongs in brickio, where every app gets it, and
 where the link's bytes are checked so the apps keep linking to each other). The sound goes through brickio's
 `usbaudio` (`bio_process_mc`, every channel: reading the render ahead, or rendering under `bio_mx`, then
-`src/route.c` puts the mix and the strings' lanes on the channels from brickio's routing page (`uaroute`: the
+`src/route.c` puts the mix and the strings' lanes on the channels from the strings' routing (`uaroute`, set on the ROUTING page: the
 main thread publishes it in `route_box`, the audio thread follows it with `uar_follow` and makes the table each
 call); the MIX ONLY preset is the old sound exactly); `JD_AUDIO_PATH=sdl` keeps the
 old SDL path (`audio_cb`): keep both working. MIDI is brickio's reader and its musical clock wired by `mclockio`
@@ -45,9 +45,17 @@ version has none of them and no JDS2 reader yet, so its loader rejects a song sa
 only while it moves, as ordinary edits; the engine knows nothing of it. The raw JDR20 song is `SongV20`, frozen:
 `Song` may grow. The preset chain (`ui.c`, its bars in `chain.cfg` beside the presets) loads the next
 preset in the bar's last step from `ui_tick`; `ui_keeps_time()` keeps the main loop ticking every 33 ms while it
-(or a crossfade) runs. INPUT (`engine_input`, the audio pop-up's row in `main_trimui.c`) feeds the effects stage
+(or a crossfade) runs. An input sent to the drone's effects (`engine_input`) feeds the effects stage
 only (the sympathetic strings, delay and reverb, never the voices or the dry mix); the audio thread only copies
 into its ring, and at gain 0 the sound is the same sample for sample (the harness's "input" line).
+
+The ROUTING page (`src/ui_route.c`, the app's own, opened from the pop-up's ROUTING row) sets the inputs, the drone's
+effect order and OUT (`in_cfg`, `src/inputs.h`, `jaffedrone_inputs.cfg`) and the strings' outputs (`route_r`). The
+inputs' chains (`src/inputs.c`) run in the audio callback after `route.c`, on brickio's core, not in the render ahead:
+no locks, allocation or logging there. They share only the song's settings and `src/fx.h`'s DSP with the engine, whose
+state they never touch; with every input OFF nothing is added, sample for sample, and brickio opens no input. An effect
+is kept in the file by its number (`IF_*`): a new one goes at the end. The drone's order (`engine_set_fx_order`) at its
+default is the old sound exactly. All of it is the Brick's, not the song's.
 
 The manual (`docs/Jaffedrone-Manual.pdf`, made by `tools/mkmanual.py` from the test's screenshots, on a
 drawn Brick) ships in both packages. When a function, control or screen is added or changed, add or update its

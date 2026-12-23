@@ -48,6 +48,13 @@ typedef struct {
     short kind, a, b; /* (not char: it is unsigned on the Brick, and b2 can be -1) */
     short b2; /* a pair's second setting (R2 + B / X edits it), or -1 */
 } Cell;
+/* ui_draw.c's parts the ROUTING page uses, and that page's (ui_route.c) */
+void param_row(int x, int y, int w, int h, int sel, int on, const char *name, const char *val, float t, int bipolar,
+               uint32_t col, int part);
+void footer_draw(const char *hint); /* the footer: a hint, or the message showing */
+void route_button(int b, int repeat);
+void route_draw(void);
+const char *route_help(char *name, int n);
 int cell_second(const Cell *c); /* a pair shows its second setting now (ui_draw.c) */
 Cell cell_half(const Cell *c, int second); /* the cell as one setting: a pair's first, or its second */
 const char *cell_name(const Cell *c); /* its setting's name, as the voice calls it */

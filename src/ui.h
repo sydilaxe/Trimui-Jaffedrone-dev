@@ -39,6 +39,18 @@ int ui_selected_string(void);      /* the string hand playing plays (the sticks,
 int ui_scrub_ring(int moved);
 int ui_lanes(void); /* PLAY shows the lanes (START + Y) */
 int ui_page(void); /* the page shown (PAGE_PLAY ..) */
+/* the ROUTING page (ui_route.c), over whatever page shows until MENU */
+typedef struct {
+    int in_ch, out_ch, in_pair, out_pair; /* the interface now (0: none) and the pop-up's pairs */
+    int opened, seen;                     /* its input was opened at the start; sound has come in */
+    float load;                           /* the inputs' share of the audio thread's time */
+} UiRouteNow;
+void ui_route_open(int on);
+int ui_route_is_open(void);
+void ui_route_now(const UiRouteNow *n);
+const char *ui_route_preset_name(void); /* or CUSTOM */
+void ui_route_preset_step(int dir);
+extern void (*ui_route_changed)(void); /* after every change: publish and save */
 int ui_help_open(void); /* START + X: the help is up */
 void ui_notice(const char *msg);
 void ui_set_battery(int pct, int charging); /* the header's gauge (-1: no battery); a word at 15% and 5% */
