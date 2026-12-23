@@ -1,6 +1,7 @@
 /* The MIDI page: each voice's channel, the keys, the clock settings, and the CC map (the defaults, learning
  * and midi.cfg). */
 #include "ui_int.h"
+#include "safefile.h" /* lib/brickio: saved whole, or the old file kept */
 
 /* ------------------------------------------------------------- MIDI page
  * Which channel each voice listens on, the keys' channel, velocity,
@@ -215,7 +216,8 @@ void midi_save(void)
 {
     char p[512];
     midi_cfg_path(p, sizeof p);
-    FILE *f = fopen(p, "w");
+    SafeFile sf;
+    FILE *f = safe_open(&sf, p);
     if (!f)
         return;
     ccm_ready();
@@ -231,7 +233,8 @@ void midi_save(void)
             midi_cfg.shift, midi_cfg.snap, midi_cfg.poly, midi_cfg.start_out, midi_cfg.in_div, midi_cfg.out_div, nccm);
     for (int i = 0; i < nccm; i++)
         fprintf(f, "map %d %d %d %d\n", ccm[i].cc, ccm[i].kind, ccm[i].a, ccm[i].b);
-    fclose(f);
+    if (!safe_close(&sf, 0))
+        say("MIDI SETTINGS NOT SAVED: CARD FULL?");
 }
 
 void ui_midi_load(void)

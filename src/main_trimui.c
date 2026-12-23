@@ -35,6 +35,7 @@
 #include "log.h"
 #include "perflog.h"
 #include "power.h"
+#include "safefile.h"
 #include "usbaudio.h"
 #include "uapanel.h"
 #include "inputs.h"
@@ -453,11 +454,11 @@ static void mc_cfg_load(void)
 }
 static void mc_cfg_save(void)
 {
-    FILE *f = fopen(AUDIO_CFG, "w");
-    if (f) {
+    SafeFile sf;
+    FILE *f = safe_open(&sf, AUDIO_CFG);
+    if (f)
         fprintf(f, "multichannel=%d\ninput=%d\n", any_own(), inputs_to_drone(&in_cfg) ? 10 : 0);
-        fclose(f);
-    }
+    safe_close(&sf, 0);
 }
 static void rt_row_value(char *b, int n, void *ud)
 {
@@ -898,7 +899,7 @@ static void pop_draw(uint32_t *frame)
 {
     /* Jaffedrone's colours (ui.c): panel, line, copper, text, dim, panel 2, sea, red */
     const UapDraw d = {pop_fill, pop_text, gfx_text_w("M", FONT_SMALL), gfx_font_h(FONT_SMALL), 0, 0x1c1f27, 0x3a3f4c,
-                       0xb3875c, 0xf2ebdd, 0x7d7f8a, 0x282c37, 0x7fd1a8, 0xff5a50, NULL};
+                       0xb3875c, 0xf2ebdd, 0x9294a0, 0x282c37, 0x7fd1a8, 0xff5a50, NULL};
     gfx_target(frame);
     gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
     uap_draw(&d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
@@ -1083,11 +1084,11 @@ static void stick_cfg_save(void)
     if (p == saved)
         return;
     if (saved >= 0) {
-        FILE *f = fopen(STICK_CFG, "w");
-        if (f) {
+        SafeFile sf;
+        FILE *f = safe_open(&sf, STICK_CFG);
+        if (f)
             fprintf(f, "right=%d\n", p);
-            fclose(f);
-        }
+        safe_close(&sf, 0);
     }
     saved = p;
 }

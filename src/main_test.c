@@ -4409,6 +4409,39 @@ int main(int argc, char **argv)
         ui_set_dir(out);
         shot(out, "song", fb);
     }
+    { /* the presets ask before they are lost: X on a used one and R2 + Y take the same press twice (a held button
+       * isn't one, nor is a press after the question has gone), and a cleared one comes back on R2 + Y */
+        char p1[512], old[512];
+        snprintf(p1, sizeof p1, "%s/preset_01.jds", out);
+        snprintf(old, sizeof old, "%s/preset_01.old", out);
+        remove(old);
+        for (int i = 0; i < ncell; i++)
+            if (cells[i].kind == CK_SLOT && cells[i].a == 0)
+                sel_cell[PAGE_SONG] = i;
+        Song kept, now;
+        song_peek(p1, &kept);
+        int bpm0 = song.gp[GP_BPM];
+        song.gp[GP_BPM] = bpm0 == 70 ? 71 : 70;
+        toast_ms = 0;
+        ui_button(BTN_X, 1), ui_tick(900), ui_button(BTN_X, 0); /* held: asks, and only asks */
+        int asks = song_peek(p1, &now) && now.gp[GP_BPM] == kept.gp[GP_BPM];
+        ui_tick(2000); /* the question gone: asked again */
+        press(BTN_X);
+        asks &= song_peek(p1, &now) && now.gp[GP_BPM] == kept.gp[GP_BPM];
+        press(BTN_X);
+        int saves = song_peek(p1, &now) && now.gp[GP_BPM] == song.gp[GP_BPM];
+        toast_ms = 0;
+        ui_button(BTN_R2, 1), press(BTN_Y);
+        int clears = song_peek(p1, &now);
+        press(BTN_Y);
+        clears &= !song_peek(p1, &now);
+        press(BTN_Y), ui_button(BTN_R2, 0);
+        int back = song_peek(p1, &now) && now.gp[GP_BPM] == song.gp[GP_BPM];
+        printf("preset asks: X asks first %d, again saves %d; R2+Y twice clears %d, once more brings it back %d: %d\n", asks, saves,
+               clears, back, asks && saves && clears && back);
+        song.gp[GP_BPM] = bpm0;
+        song_save(p1);
+    }
     while (ui_page() != PAGE_PLAY)
         next_page(); /* back to PLAY */
     snprintf(path, sizeof path, "%s/wind.wav", out);
