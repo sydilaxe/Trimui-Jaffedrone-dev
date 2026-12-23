@@ -50,7 +50,8 @@ only (the sympathetic strings, delay and reverb, never the voices or the dry mix
 into its ring, and at gain 0 the sound is the same sample for sample (the harness's "input" line).
 
 The ROUTING page (`src/ui_route.c`, the app's own, opened from the pop-up's ROUTING row) sets the inputs, the drone's
-effect order and OUT (`in_cfg`, `src/inputs.h`, `jaffedrone_inputs.cfg`) and the strings' outputs (`route_r`). The
+effect order and OUT (`in_cfg`, `src/inputs.h`, `jaffedrone_inputs.cfg`) and the strings' outputs (`route_r`). The drone's OUT goes
+to the audio thread in the strings' routing (`ROUTE_DRONE`, the lane after them), so both change behind one dip. The
 inputs' chains (`src/inputs.c`) run in the audio callback after `route.c`, on brickio's core, not in the render ahead:
 no locks, allocation or logging there. They share only the song's settings and `src/fx.h`'s DSP with the engine, whose
 state they never touch; with every input OFF nothing is added, sample for sample, and brickio opens no input. An effect

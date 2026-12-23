@@ -32,7 +32,7 @@ int inputs_wanted(const InputsCfg *c)
 int inputs_to_drone(const InputsCfg *c)
 {
     for (int i = 0; i < inputs_count(c); i++)
-        if (c->c[i].in != UAR_IN_OFF && c->c[i].out == IN_OUT_DRONE)
+        if (c->c[i].in != UAR_IN_OFF && c->c[i].out == ROUTE_OUT_DRONE)
             return 1;
     return 0;
 }
@@ -55,18 +55,16 @@ int inputs_fx_free(const InChain *c, int slot, int fx)
 static void fix(InputsCfg *c)
 {
     c->multi = c->multi != 0;
-    if (c->drone_out != IN_OUT_OFF && c->drone_out != UAR_OUT_MAIN && (c->drone_out < UAR_OUT_PAIR || c->drone_out >= UAR_OUT_CH))
+    if (c->drone_out != ROUTE_OUT_OFF && c->drone_out != UAR_OUT_MAIN && (c->drone_out < UAR_OUT_PAIR || c->drone_out >= UAR_OUT_CH))
         c->drone_out = UAR_OUT_MAIN;
-    int seen = 0;
-    for (int k = 0; k < NDFX; k++)
-        seen |= c->order[k] < NDFX ? 1 << c->order[k] : 0;
-    for (int k = 0; seen != (1 << NDFX) - 1 && k < NDFX; k++)
-        c->order[k] = (unsigned char)k;
+    if (!engine_fx_order_ok(c->order))
+        for (int k = 0; k < NDFX; k++)
+            c->order[k] = (unsigned char)k;
     for (int i = 0; i < NIN; i++) {
         InChain *h = &c->c[i];
         if (h->in >= UAR_NIN || h->in == UAR_IN_PREV)
             h->in = UAR_IN_OFF;
-        if (h->out != IN_OUT_DRONE && (h->out >= UAR_NOUT || h->out == UAR_OUT_NEXT))
+        if (h->out != ROUTE_OUT_DRONE && (h->out >= UAR_NOUT || h->out == UAR_OUT_NEXT))
             h->out = UAR_OUT_MAIN;
         h->level = (unsigned char)clampi(h->level, 0, 100), h->wet = h->wet != 0;
         for (int k = 0; k < NSLOT; k++) {
@@ -77,6 +75,7 @@ static void fix(InputsCfg *c)
     }
 }
 
+_Static_assert(NSLOT == 5 && NDFX == 5, "the file's lines spell out five of each");
 int inputs_save(const InputsCfg *c, const char *path)
 {
     FILE *f = fopen(path, "w");
@@ -163,26 +162,33 @@ static int box_take(InputsCfg *into)
 #define SYB 2048
 #define NOTES 5
 #define NMODES 5    /* a bowl, gong or glass: its modes, for each of the five notes */
+typedef float v4 __attribute__((vector_size(16))); /* they are made four at a time */
+#define NV4 ((NOTES * NMODES + 3) / 4)
+typedef union {
+    v4 v[NV4];
+    float f[4 * NV4]; /* note k's mode m at NMODES * k + m; the last three stay 0 */
+} Modes;
 #define DLN (1 << 18)
 #define AURA_TOP 0.4f
 typedef struct {
     float body[2][NBODYMODE][2];
-    float sy[NSY][SYB], sy_lp[NSY], sy_d[NSY];
+    float sy_lp[NSY], sy_d[NSY];
     int sy_w;
-    float zr[NOTES][NMODES], zi[NOTES][NMODES]; /* AURA: each mode a turning, dying vector */
+    Modes zr, zi; /* AURA: each mode a turning, dying vector */
     float aura_env;
     Shift shift;
     float bc, bs; /* binaural's phasor */
     float dly_t, dly_lp[2];
     unsigned dly_w, dly_n; /* written since the delay came in: nothing older is heard */
+    /* the big ones, cleared only for a chain that has them */
+    float sy[NSY][SYB];
     Verb verb;
 } FxState;
 typedef struct {
     InChain cur;
     float gain;  /* the dip around a change */
     float lev, amt[NSLOT];
-    unsigned quiet; /* frames with nothing in or out: the chain rests */
-    int resting;
+    unsigned quiet; /* frames with nothing in or out: past DLN, longer than the longest echo, the chain rests */
     FxState fx;
 } Strip;
 static Strip strip[NIN];
@@ -196,14 +202,13 @@ static struct {
     float notes[NOTES];
     float a1[NBODYMODE], a2[NBODYMODE], a3[NBODYMODE], g[NBODYMODE];
     float sy_d[NSY], sy_rho;
-    float mr[3][NOTES][NMODES], mi[3][NOTES][NMODES], mg[3][NOTES][NMODES];
+    Modes mr[3], mi[3], mg[3];
     float bin_dc, bin_ds, bin_lk;
     int ombak;
     float dly_t, dly_fb;
     float vg[FDN], vdamp;
 } P;
 
-static float hz_of(float midi) { return 440.f * exp2f((midi - 69.f) / 12.f); }
 /* the drone's note, moved by octaves to lo .. lo + 12 */
 static float fold_note(float n, float lo)
 {
@@ -230,16 +235,17 @@ static void shared(void)
         static const float low[3] = {57.f, 50.f, 69.f};
         for (int b = 0; b < 3; b++)
             for (int k = 0; k < NOTES; k++) {
-                float f0 = hz_of(fold_note(P.notes[k], low[b]));
+                float f0 = midi_hz(fold_note(P.notes[k], low[b]));
                 for (int m = 0; m < NMODES; m++) {
                     float f = f0 * ratio[b][m], r = expf(-6.9f / (ring[b][m] * rate)), w = 6.2831853f * f / rate;
-                    P.mr[b][k][m] = r * cosf(w), P.mi[b][k][m] = r * sinf(w);
+                    int j = NMODES * k + m;
+                    P.mr[b].f[j] = r * cosf(w), P.mi[b].f[j] = r * sinf(w);
                     /* between as loud on a held note and as loud on noise, however long it rings (aura_run levels the rest) */
-                    P.mg[b][k][m] = f < 0.45f * rate ? loud[b][m] * powf(1.f - r, 0.85f) : 0.f;
+                    P.mg[b].f[j] = f < 0.45f * rate ? loud[b][m] * powf(1.f - r, 0.85f) : 0.f;
                 }
             }
         for (int k = 0; k < NSY; k++) /* the five notes, then three an octave up */
-            P.sy_d[k] = fminf(rate / hz_of(fold_note(P.notes[k % NOTES], k < NOTES ? 50.f : 62.f)) - 1.f, SYB - 3.f);
+            P.sy_d[k] = fminf(rate / midi_hz(fold_note(P.notes[k % NOTES], k < NOTES ? 50.f : 62.f)) - 1.f, SYB - 3.f);
     }
     float hz = live.bin_hz > 0.f ? live.bin_hz : 5.f; /* the song's BEAT; theta while it is OFF */
     P.bin_dc = cosf(3.14159265f * hz / rate), P.bin_ds = sinf(3.14159265f * hz / rate);
@@ -250,12 +256,17 @@ static void shared(void)
     P.vdamp = verb_set(P.vg, song.fx[FX_VTIME], song.fx[FX_VTONE], rate);
 }
 
+static int has(const InChain *h, int fx) { return memchr(h->fx, fx, NSLOT) != NULL; }
+/* a chain starting afresh: nothing left of what its effects held before */
 static void fx_clear(Strip *s)
 {
     FxState *f = &s->fx;
-    memset(f, 0, offsetof(FxState, verb));
+    memset(f, 0, offsetof(FxState, sy));
     f->bc = 1.f;
-    verb_reset(&f->verb, rate);
+    if (has(&s->cur, IF_SYMP))
+        memset(f->sy, 0, sizeof f->sy);
+    if (has(&s->cur, IF_REVERB))
+        verb_reset(&f->verb, rate);
 }
 
 /* One effect over a block. d: the sound still as it came in; w: what the effects have made of it. Each effect
@@ -264,16 +275,7 @@ static void body_run(FxState *f, float (*d)[BLK], float (*w)[BLK], int n, float 
 {
     for (int ch = 0; ch < 2; ch++)
         for (int i = 0; i < n; i++) {
-            float x = d[ch][i] + w[ch][i], bo = 0.f, a = a0 + da * i;
-            for (int m = 0; m < NBODYMODE; m++) {
-                float *ic = f->body[ch][m];
-                float v3 = x - ic[1];
-                float v1 = P.a1[m] * ic[0] + P.a2[m] * v3;
-                float v2 = ic[1] + P.a2[m] * ic[0] + P.a3[m] * v3;
-                ic[0] = 2.f * v1 - ic[0];
-                ic[1] = 2.f * v2 - ic[1];
-                bo += v1 * P.g[m];
-            }
+            float a = a0 + da * i, bo = body_tick(f->body[ch], d[ch][i] + w[ch][i], P.a1, P.a2, P.a3, P.g);
             float keep = 1.f - 0.6f * a;
             d[ch][i] *= keep;
             w[ch][i] = w[ch][i] * keep + bo * a;
@@ -292,9 +294,7 @@ static void symp_run(FxState *f, float (*d)[BLK], float (*w)[BLK], int n, float 
         for (int i = 0; i < n; i++) {
             int wi = (f->sy_w + i) & (SYB - 1);
             D += dD;
-            float rp = wi - D;
-            if (rp < 0.f)
-                rp += SYB;
+            float rp = ring_back(wi - D, SYB);
             int ri = (int)rp;
             float y0 = b[ri & (SYB - 1)], y = y0 + (b[(ri + 1) & (SYB - 1)] - y0) * (rp - ri);
             lp += (y - lp) * 0.5f;
@@ -312,23 +312,30 @@ static void symp_run(FxState *f, float (*d)[BLK], float (*w)[BLK], int n, float 
 static void aura_run(FxState *f, int b, float (*d)[BLK], float (*w)[BLK], int n, float a0, float da)
 {
     static const float lift[3] = {26.f, 20.f, 22.f};
-    float x[BLK], l[BLK] = {0}, r[BLK] = {0};
-    for (int i = 0; i < n; i++)
-        x[i] = 0.5f * (d[0][i] + w[0][i] + d[1][i] + w[1][i]);
-    for (int k = 0; k < NOTES; k++) {
-        float pan = (k - 2) * 0.35f;
-        for (int m = 0; m < NMODES; m++) {
-            float zr = f->zr[k][m], zi = f->zi[k][m], c = P.mr[b][k][m], s = P.mi[b][k][m], g = P.mg[b][k][m];
-            if (g <= 0.f)
-                continue;
-            for (int i = 0; i < n; i++) {
-                float t = zr * c - zi * s + x[i] * g;
-                zi = zr * s + zi * c;
-                zr = t;
-                l[i] += zi * (1.f - pan), r[i] += zi * (1.f + pan);
-            }
-            f->zr[k][m] = zr, f->zi[k][m] = zi;
+    float l[BLK], r[BLK];
+    v4 x[BLK], lv[BLK] = {{0}}, rv[BLK] = {{0}};
+    for (int i = 0; i < n; i++) {
+        float m = 0.5f * (d[0][i] + w[0][i] + d[1][i] + w[1][i]);
+        x[i] = (v4){m, m, m, m};
+    }
+    for (int j = 0; j < NV4; j++) {
+        v4 zr = f->zr.v[j], zi = f->zi.v[j], pl, pr;
+        const v4 c = P.mr[b].v[j], s = P.mi[b].v[j], g = P.mg[b].v[j];
+        for (int q = 0; q < 4; q++) { /* the notes from left to right */
+            float pan = ((4 * j + q) / NMODES - 2) * 0.35f;
+            pl[q] = 1.f - pan, pr[q] = 1.f + pan;
         }
+        for (int i = 0; i < n; i++) {
+            v4 t = zr * c - zi * s + x[i] * g;
+            zi = zr * s + zi * c;
+            zr = t;
+            lv[i] += zi * pl, rv[i] += zi * pr;
+        }
+        f->zr.v[j] = zr, f->zi.v[j] = zi;
+    }
+    for (int i = 0; i < n; i++) {
+        l[i] = lv[i][0] + lv[i][1] + lv[i][2] + lv[i][3];
+        r[i] = rv[i][0] + rv[i][1] + rv[i][2] + rv[i][3];
     }
     /* a note one of them is tuned to rings them many times louder than anything else: turned down smoothly past
      * about AURA_TOP, so it blooms instead of blaring */
@@ -407,7 +414,7 @@ void inputs_init(int r)
     for (int i = 0; i < NIN; i++) {
         Strip *s = &strip[i];
         s->cur = (InChain){.in = UAR_IN_OFF, .out = UAR_OUT_MAIN};
-        s->gain = 0.f, s->quiet = 0, s->resting = 0;
+        s->gain = 0.f, s->quiet = 0;
         fx_clear(s);
     }
 }
@@ -450,31 +457,37 @@ void inputs_process(const float *in, int in_ch, float *out, int out_ch, int fram
     have |= box_take(&want);
     if (!have || out_ch <= 0)
         return;
+    InChain to[NIN];
     int busy = 0;
     for (int i = 0; i < NIN; i++) {
-        InChain h = playing(&want, i);
-        busy |= h.in != UAR_IN_OFF || strip[i].cur.in != UAR_IN_OFF;
+        to[i] = playing(&want, i);
+        busy |= to[i].in != UAR_IN_OFF || strip[i].cur.in != UAR_IN_OFF;
     }
     if (!busy)
         return;
     flush_denormals();
     int to_drone = inputs_to_drone(&want);
+    /* the main pairs, by the same rule as the strings' (an interface without the pop-up's pair: its first) */
+    UarPlan pl;
+    uar_resolve(&pl, &(UarRouting){0}, 0, NULL, in ? in_ch : 0, out_ch, in_pair, out_pair);
+    /* MONO+CLK: the drone's pair has the clock's pulses on one side; an input there goes on the other, mono */
+    int clk = song.gp[GP_OUTPUT] == OUT_MONO_CLOCK && pl.main_out_n > 1;
     unsigned touched = 0; /* the output channels an input went onto */
     for (int t0 = 0; t0 < frames; t0 += BLK) {
         int n = frames - t0 < BLK ? frames - t0 : BLK;
         if (P.left < (unsigned)n)
             shared(), P.left = 256;
-        P.left -= P.left < (unsigned)n ? P.left : (unsigned)n;
+        P.left -= (unsigned)n;
         const float *ip = in && in_ch > 0 ? in + (size_t)t0 * (size_t)in_ch : NULL;
         float *op = out + (size_t)t0 * (size_t)out_ch;
         float dr[BLK] = {0};
         for (int i = 0; i < NIN; i++) {
             Strip *s = &strip[i];
-            InChain h = playing(&want, i);
+            const InChain h = to[i];
             float g0 = s->gain, step = n / (0.01f * rate);
             if (!same_path(&s->cur, &h)) { /* out over 10 ms, changed in the silence */
                 if (s->cur.in == UAR_IN_OFF || g0 <= 0.f) {
-                    s->cur = h, s->gain = g0 = 0.f, s->quiet = 0, s->resting = 0;
+                    s->cur = h, g0 = 0.f, s->quiet = 0;
                     s->lev = h.level / 80.f, s->lev *= s->lev;
                     for (int k = 0; k < NSLOT; k++)
                         s->amt[k] = h.amt[k] / 100.f;
@@ -495,7 +508,7 @@ void inputs_process(const float *in, int in_ch, float *out, int out_ch, int fram
             float d[2][BLK] = {{0}}, w[2][BLK] = {{0}}, pk = 0.f;
             int c0 = 0, nc = 0;
             if (ip && s->cur.in == UAR_IN_MAIN)
-                c0 = 2 * in_pair < in_ch ? 2 * in_pair : 0, nc = c0 + 1 < in_ch ? 2 : 1;
+                c0 = pl.main_in_c, nc = pl.main_in_n;
             else if (ip)
                 nc = uar_in_chans(s->cur.in, in_ch, &c0);
             float lt = s->cur.level / 80.f, dl_ = (lt * lt - s->lev) / n;
@@ -509,8 +522,8 @@ void inputs_process(const float *in, int in_ch, float *out, int out_ch, int fram
             if (pk > meter[i])
                 meter[i] = pk;
             if (pk > 1e-5f)
-                s->quiet = 0, s->resting = 0;
-            else if (s->resting)
+                s->quiet = 0;
+            else if (s->quiet > DLN)
                 continue; /* rung out, nothing coming in: it costs nothing */
 
             int made = 0; /* an effect so far makes sound of its own */
@@ -531,17 +544,12 @@ void inputs_process(const float *in, int in_ch, float *out, int out_ch, int fram
             }
             /* WET ONLY: what the effects made. Binaural alone makes nothing beside the sound: it is the effect.
              * No effect at all: nothing comes back */
-            int shifted = 0;
-            for (int k = 0; k < NSLOT; k++)
-                shifted |= s->cur.fx[k] == IF_BINAURAL;
-            float dry = !s->cur.wet || (!made && shifted) ? 1.f : 0.f, dg = (s->gain - g0) / n, opk = 0.f;
+            float dry = !s->cur.wet || (!made && has(&s->cur, IF_BINAURAL)) ? 1.f : 0.f, dg = (s->gain - g0) / n, opk = 0.f;
             int o0 = 0, on = 0;
-            if (s->cur.out == UAR_OUT_MAIN)
-                o0 = 2 * out_pair + 1 < out_ch ? 2 * out_pair : 0, on = out_ch > 1 ? 2 : 1;
-            else if (s->cur.out != IN_OUT_DRONE) {
+            if (s->cur.out != ROUTE_OUT_DRONE) {
                 on = uar_out_chans(s->cur.out, out_ch, &o0);
-                if (on <= 0) /* not on this interface: the main mix, as for the strings */
-                    o0 = 2 * out_pair + 1 < out_ch ? 2 * out_pair : 0, on = out_ch > 1 ? 2 : 1;
+                if (on <= 0) /* the main mix, or not on this interface: the main mix, as for the strings */
+                    o0 = pl.main_out_c + (clk && song.gp[GP_CLKSIDE]), on = clk ? 1 : pl.main_out_n;
             }
             for (int k = 0; k < n; k++) {
                 float g = g0 + dg * k, l = (d[0][k] * dry + w[0][k]) * g, r = (d[1][k] * dry + w[1][k]) * g;
@@ -555,12 +563,7 @@ void inputs_process(const float *in, int in_ch, float *out, int out_ch, int fram
             }
             for (int c = o0; c < o0 + on && c < 32; c++)
                 touched |= 1u << c;
-            if (pk <= 1e-5f && opk < 1e-5f) { /* longer than the longest echo: nothing left to come */
-                s->quiet += (unsigned)n;
-                s->resting = s->quiet > DLN;
-            }
-            else
-                s->quiet = 0;
+            s->quiet = pk <= 1e-5f && opk < 1e-5f ? s->quiet + (unsigned)n : 0; /* nothing left to come? */
         }
         if (to_drone && drone)
             drone(dr, n);

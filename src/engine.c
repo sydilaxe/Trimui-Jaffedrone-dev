@@ -174,8 +174,7 @@ float engine_vout_pk[NS]; /* each voice's loudest sound (after its level), for t
 static float air_hist[NS][AIRN];
 static int air_w;
 /* body: five resonant modes per channel */
-#define NMODE 5
-static float body_ic[2][NMODE][2];
+static float body_ic[2][NBODYMODE][2];
 /* sympathetic strings: plain loops, never plucked or bowed, fed only by
  * the bridge; they ring when the played strings hit their pitches */
 #define SB 2048
@@ -217,8 +216,6 @@ static Shift shift; /* binaural's filters, a channel each */
 static double bin_journey_t;
 static int bin_mode_was = -1;
 static float bin_c = 1.f, bin_s;
-
-static float midi_hz(float m) { return 440.f * exp2f((m - 69.f) / 12.f); }
 
 /* a pluck is a short burst of noise into the loop, about one period long
  * (at most 6 ms), shaped by a raised cosine so it has no hard edges */
@@ -930,7 +927,7 @@ static const float jet_lpfac = 0.4f, lip_gain = 10.f, lip_rest = 0.3f, jet_ratio
                    jet_pmax = 1.5f, jet_cap = JET_CAP, jet_air = 0.5f, jet_damp = 3.f, dbl_damp = 3.f, dbl_loop = 1.04f;
 typedef struct {
     float lp_scale, rho, disp;
-    float f[NMODE], q[NMODE];
+    float f[NBODYMODE], q[NBODYMODE];
     int root_rel; /* body modes as ratios of the root */
 } Material;
 static const Material materials[NMATERIAL] = {
@@ -1616,7 +1613,6 @@ float engine_voice_pitch(int v)
 
 #define SUB 64
 
-
 /* The sound is made in two stages. The voices (strings, winds, struck
  * bodies, the bridge between them, AURA and the undertones) are tied to each
  * other sample by sample, so they are made together. Everything after them
@@ -2272,28 +2268,32 @@ static void fx_take(int word)
     }
     fx_have = word;
 }
-void engine_set_fx_order(const unsigned char *o)
+int engine_fx_order_ok(const unsigned char *o)
 {
     int seen = 0;
     for (int k = 0; k < NDFX; k++)
         seen |= o[k] < NDFX ? 1 << o[k] : 0;
-    __atomic_store_n(&fx_want, seen == (1 << NDFX) - 1 ? FX_WORD(o[0], o[1], o[2], o[3], o[4]) : FX_USUAL, __ATOMIC_RELAXED);
+    return seen == (1 << NDFX) - 1;
+}
+void engine_set_fx_order(const unsigned char *o)
+{
+    __atomic_store_n(&fx_want, engine_fx_order_ok(o) ? FX_WORD(o[0], o[1], o[2], o[3], o[4]) : FX_USUAL, __ATOMIC_RELAXED);
 }
 
 /* BODY: the five modes of the song's body TYPE as state-variable filters. WOOD and GOURD are fixed boxes, BRONZE
  * rings inharmonically and HARMONIC on the overtones, both tuned to the root (the inputs' BODY uses them too) */
 void body_modes(float *bm_a1, float *bm_a2, float *bm_a3, float *bm_g)
 {
-    static const float wood_f[NMODE] = {105, 210, 330, 480, 1100}, wood_q[NMODE] = {12, 10, 10, 8, 6};
-    static const float gourd_f[NMODE] = {140, 290, 520, 960, 2400}, gourd_q[NMODE] = {8, 9, 10, 8, 5};
-    static const float bronze_r[NMODE] = {1.f, 2.76f, 5.40f, 8.93f, 13.34f};
-    static const float gain[NMODE] = {1.f, 0.8f, 0.65f, 0.5f, 0.35f};
+    static const float wood_f[NBODYMODE] = {105, 210, 330, 480, 1100}, wood_q[NBODYMODE] = {12, 10, 10, 8, 6};
+    static const float gourd_f[NBODYMODE] = {140, 290, 520, 960, 2400}, gourd_q[NBODYMODE] = {8, 9, 10, 8, 5};
+    static const float bronze_r[NBODYMODE] = {1.f, 2.76f, 5.40f, 8.93f, 13.34f};
+    static const float gain[NBODYMODE] = {1.f, 0.8f, 0.65f, 0.5f, 0.35f};
     float root_hz = midi_hz((float)song.gp[GP_ROOT]);
     while (root_hz < 90.f)
         root_hz *= 2.f;
     int bt = song.fx[FX_BTYPE];
     const Material *mt = &materials[bt >= BODY_METAL ? MAT_METAL + bt - BODY_METAL : MAT_WOOD];
-    for (int i = 0; i < NMODE; i++) {
+    for (int i = 0; i < NBODYMODE; i++) {
         float f, q;
         if (bt >= BODY_METAL) { /* a body of the bore materials */
             f = mt->root_rel ? root_hz * mt->f[i] : mt->f[i];
@@ -2363,7 +2363,7 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
     if (dly_time_cur <= 0.f)
         dly_time_cur = dly_target;
     int agc_hold = b->agc_hold;
-    float body_amt = song.fx[FX_BODY] / 100.f, bm_a1[NMODE], bm_a2[NMODE], bm_a3[NMODE], bm_g[NMODE];
+    float body_amt = song.fx[FX_BODY] / 100.f, bm_a1[NBODYMODE], bm_a2[NBODYMODE], bm_a3[NBODYMODE], bm_g[NBODYMODE];
     if (body_amt > 0.f)
         body_modes(bm_a1, bm_a2, bm_a3, bm_g);
     /* binaural: the beat in hertz; LOCK puts it on the nearest power-of-two
@@ -2453,8 +2453,7 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
             float xin = in_g > 0.f ? in_buf[n] * in_g : 0.f; /* INPUT: to the effects only */
 
             /* the effects, in the drone's order (engine_set_fx_order) */
-            int fed = 0;     /* the delay just before: what the reverb hears of it is worked out there */
-            float feed = 0.f;
+            float feed = 0.f; /* what the reverb hears of a delay just before it */
             for (int k_ = 0; k_ < NDFX + 1; k_++)
                 switch (fx_now[k_]) {
                 case DFX_SYMP: {
@@ -2481,30 +2480,19 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
                         L += sl * sy_gain * play_n;
                         R += sr_ * sy_gain * play_n;
                     }
-                    fed = 0;
                     break;
                 }
                 case DFX_BODY: {
                     /* the body resonates under the strings */
                     if (body_amt > 0.f)
                         for (int ch = 0; ch < 2; ch++) {
-                            float x = ch ? R : L, bo = 0.f;
-                            for (int i = 0; i < NMODE; i++) {
-                                float *ic = body_ic[ch][i];
-                                float v3 = x - ic[1];
-                                float v1 = bm_a1[i] * ic[0] + bm_a2[i] * v3;
-                                float v2 = ic[1] + bm_a2[i] * ic[0] + bm_a3[i] * v3;
-                                ic[0] = 2.f * v1 - ic[0];
-                                ic[1] = 2.f * v2 - ic[1];
-                                bo += v1 * bm_g[i];
-                            }
+                            float x = ch ? R : L, bo = body_tick(body_ic[ch], x, bm_a1, bm_a2, bm_a3, bm_g);
                             x = x * (1.f - 0.6f * body_amt) + bo * body_amt;
                             if (ch)
                                 R = x;
                             else
                                 L = x;
                         }
-                    fed = 0;
                     break;
                 }
                 case DFX_BINAURAL: {
@@ -2522,7 +2510,6 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
                                 L = x;
                         }
                     }
-                    fed = 0;
                     break;
                 }
                 case DFX_DELAY: {
@@ -2531,9 +2518,7 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
                     dly_time_cur += (dly_target - dly_time_cur) * 0.0005f;
                     /* the write position wrapped to the buffer first: a float can't
                      * hold a sample count past 2^24 (5.8 minutes) to the sample */
-                    float rp = (float)(dly_w & (DLY_MAX - 1)) - dly_time_cur;
-                    if (rp < 0.f)
-                        rp += DLY_MAX;
+                    float rp = ring_back((float)(dly_w & (DLY_MAX - 1)) - dly_time_cur, DLY_MAX);
                     uint32_t ri = (uint32_t)rp;
                     float fr = rp - ri;
                     float dl0 = dly[0][ri & (DLY_MAX - 1)] + (dly[0][(ri + 1) & (DLY_MAX - 1)] - dly[0][ri & (DLY_MAX - 1)]) * fr;
@@ -2551,7 +2536,7 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
                     dly_w++;
                     L += dl0 * dly_mix;
                     R += dr0 * dly_mix;
-                    fed = 1, feed = post + (dl0 + dr0) * 0.5f * dly_mix;
+                    feed = post + (dl0 + dr0) * 0.5f * dly_mix;
                     break;
                 }
                 case DFX_REVERB: {
@@ -2560,7 +2545,7 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
                     if (verb.mod > 6.2831853f)
                         verb.mod -= 6.2831853f;
                     /* the reverb hears the sound after TONE, so a dark tone has dark echoes */
-                    float rin = (fed ? feed : 0.5f * (L + R)) * vsend * VERB_IN * 1.4f;
+                    float rin = (k_ && fx_now[k_ - 1] == DFX_DELAY ? feed : 0.5f * (L + R)) * vsend * VERB_IN * 1.4f;
                     if (in_g > 0.f) /* the input into the reverb, at least a quarter send */
                         rin += xin * fmaxf(vsend, 0.25f) * VERB_IN * 1.4f;
                     verb_tick(&verb, rin, &wl, &wr, fdn_g, fdn_damp, fdn_mv);
@@ -2582,7 +2567,6 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
                         else
                             L = v2;
                     }
-                    fed = 0;
                     break;
                 }
                 }

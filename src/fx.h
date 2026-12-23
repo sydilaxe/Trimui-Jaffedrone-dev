@@ -50,7 +50,9 @@ static inline void flush_denormals(void)
 #define NPRE 4
 static const int fdn_len48[FDN] = {1123, 1361, 1597, 1801, 2063, 2311, 2621, 2903};
 typedef struct {
-    float buf[FDN][FDN_MAX], lp[FDN];
+    /* the lines are written at the same place each sample: 144 more apart than FDN_MAX, or they would all fall in
+     * the same few lines of the processor's first cache and push each other out */
+    float buf[FDN][FDN_MAX + 144], lp[FDN];
     float lenf[FDN]; /* the lines' lengths at this sample rate */
     int leni[FDN], w;
     float pre[NPRE][1024];
@@ -153,3 +155,17 @@ static inline float shift_tick(ShiftCh *h, float x, float lk, float c, float s, 
 /* the song's body TYPE as five filters (engine.c) */
 #define NBODYMODE 5
 void body_modes(float *a1, float *a2, float *a3, float *g);
+/* what the body makes of one channel's sample; ic: the filters' state */
+static inline float body_tick(float (*ic)[2], float x, const float *a1, const float *a2, const float *a3, const float *g)
+{
+    float bo = 0.f;
+    for (int i = 0; i < NBODYMODE; i++) {
+        float v3 = x - ic[i][1];
+        float v1 = a1[i] * ic[i][0] + a2[i] * v3;
+        float v2 = ic[i][1] + a2[i] * ic[i][0] + a3[i] * v3;
+        ic[i][0] = 2.f * v1 - ic[i][0];
+        ic[i][1] = 2.f * v2 - ic[i][1];
+        bo += v1 * g[i];
+    }
+    return bo;
+}
