@@ -149,7 +149,6 @@ static uint32_t rng_k = 0x6c8e9cf5u;
 /* AIR, LISTEN: a listening voice is never played (no bow, breath, strikes or
  * plucks); it sounds only from the others' sound reaching it through the air */
 int engine_listen;   /* one bit a voice */
-int engine_air_mode; /* AIR_LISTEN or AIR_FLOW */
 #define LISTENING(st) ((engine_listen >> (int)((st) - str)) & 1)
 static double beat_phase, sync_rate = 1.0;
 static uint32_t beat;
@@ -158,20 +157,26 @@ static float acc_dec;        /* an accent's push, per sample */
 static float flash[NS][NRING];
 /* sympathetic coupling: every string hears the others through the bridge */
 static float bridge, bridge_x1, bridge_hp;
-/* AURA: the listening voices (LISTEN) hear the voices being
+/* AURA: the listening voices (LISTEN, and BOTH, which play as well) hear the voices being
  * played through the air of a shared room. Each voice stands where its PAN
  * puts it across a small stage; what a listener hears is the players' sound,
  * later and fainter with distance (343 m/s), pushing on its string, reed or
- * body. The players are untouched, and a listener passes nothing on (into
- * the air or onto the bridge), so the sound only flows from players to
- * listeners and can never feed back.
- * Two ways the sound may go, both one way only, so nothing feeds back:
- *   LISTEN  the players are untouched; listeners hear the players and the
- *           listeners before them (by voice number)
- *   FLOW    every voice hears the voices before it: 1 is heard by 2-5, 2 by
- *           3-5 ... all five interact, nothing comes back round */
+ * body. The sound goes one way through the air, so it never comes back round:
+ *   SEND    hears nothing
+ *   BOTH    hears the SEND voices, and the BOTH voices before it (by number)
+ *   LISTEN  hears all of those, and the LISTEN voices before it
+ * A LISTEN voice passes nothing onto the bridge. A BOTH voice does, being played: with COUPLE up a little
+ * of what it hears reaches the others, far too little to build up (tools/proto/air_sweep.c), and what
+ * the air carries to a voice is limited besides */
+int engine_air_hears(int a, int b)
+{
+    static const int rank[4] = {[AIR_SENDS] = 1, [AIR_BOTH] = 2, [AIR_LISTENS] = 3, [AIR_OUT] = 0};
+    int ra = rank[song.sp[a][SP_LISTEN]], rb = rank[song.sp[b][SP_LISTEN]];
+    return ra > 1 && rb && (rb < ra || (rb == ra && b < a));
+}
 float engine_air = 0.f; /* 0 .. 1, off by default */
 float air_k[3] = {1.f, 2.f, 2.f}; /* how strongly each family hears the air: string, wind, struck */
+float air_kb[3] = {0.1f, 1.f, 1.f}; /* the same for a voice that plays too (BOTH): gentler, or played strings pile up */
 float air_send[3] = {1.f, 1.f, 0.3f}; /* how loudly each sends (a struck body less: it would smother a player) */
 float engine_vout_pk[NS]; /* each voice's loudest sound (after its level), for the tests and the AIR sweep */
 #define AIRN 1024                           /* up to 21 ms of travel: about 7 m */
@@ -1813,12 +1818,12 @@ void engine_voices(EngineBlock *b, int frames)
     /* from the song: AIR's amount, and which voices listen */
     engine_air = song.fx[FX_AIR] / 100.f;
     engine_listen = 0;
-    int air_out = 0; /* voices out of the air: neither heard nor hearing */
+    int hearing = 0; /* anyone who hears */
     for (int a = 0; a < NS; a++) {
         engine_listen |= (song.sp[a][SP_LISTEN] == AIR_LISTENS) << a;
-        air_out |= (song.sp[a][SP_LISTEN] == AIR_OUT) << a;
+        hearing |= song.sp[a][SP_LISTEN] == AIR_LISTENS || song.sp[a][SP_LISTEN] == AIR_BOTH;
     }
-    int air_on = engine_air > 0.f && (engine_listen || engine_air_mode == AIR_FLOW);
+    int air_on = engine_air > 0.f && hearing;
     int air_d[NS][NS];
     float air_g[NS][NS];
     if (air_on)
@@ -1829,11 +1834,7 @@ void engine_voices(EngineBlock *b, int frames)
                 air_d[a][b_] = (int)(d / 343.f * sr) + 1;
                 if (air_d[a][b_] > AIRN - 1)
                     air_d[a][b_] = AIRN - 1;
-                /* who hears whom: one way only */
-                int hears = engine_air_mode == AIR_FLOW ? b_ < a
-                          : ((engine_listen >> a) & 1) && (!((engine_listen >> b_) & 1) || b_ < a);
-                hears = hears && !((air_out >> a) & 1) && !((air_out >> b_) & 1);
-                air_g[a][b_] = hears ? engine_air * 0.4f / d : 0.f;
+                air_g[a][b_] = engine_air_hears(a, b_) ? engine_air * 0.4f / d : 0.f;
             }
 
     /* static per-string settings for this block */
@@ -2098,6 +2099,7 @@ void engine_voices(EngineBlock *b, int frames)
                 pg_most = fmaxf(pg_most, pg);
                 float air = 0.f;
                 int listening = LISTENING(st);
+                const float *hk = listening ? air_k : air_kb;
                 if (air_on && !key) { /* the voices it hears, as their sound reaches it */
                     for (int j = 0; j < NS; j++)
                         air += air_g[s][j] * air_hist[j][(air_w - air_d[s][j]) & (AIRN - 1)];
@@ -2111,7 +2113,7 @@ void engine_voices(EngineBlock *b, int frames)
                         perc_strike(st, amp, HM_HARD);
                 }
                 if (pv_on[s]) { /* a struck body barely hears the bridge */
-                    perc_tick(st, &pv[s], 0.2f * couple * (bridge - st->last_y) + air_k[2] * air, &y, &o);
+                    perc_tick(st, &pv[s], 0.2f * couple * (bridge - st->last_y) + hk[2] * air, &y, &o);
                     if (fold_g[s] > 0.f) {
                         float g = 1.f + fold_g[s] * 5.f, xf = o * g, dx = xf - st->fold_x1, f;
                         f = fabsf(dx) > 1e-4f ? (fold_F(xf) - fold_F(st->fold_x1)) / dx : fold_f(0.5f * (xf + st->fold_x1));
@@ -2123,7 +2125,7 @@ void engine_voices(EngineBlock *b, int frames)
                     goto voice_out;
                 }
                 if (wv_on[s]) { /* air couples more gently than a bridge */
-                    wind_tick(st, &wv[s], 0.3f * couple * (bridge - st->last_y) + air_k[1] * air, &y, &o);
+                    wind_tick(st, &wv[s], 0.3f * couple * (bridge - st->last_y) + hk[1] * air, &y, &o);
                     if (fold_g[s] > 0.f) {
                         float g = 1.f + fold_g[s] * 5.f, xf = o * g, dx = xf - st->fold_x1, f;
                         f = fabsf(dx) > 1e-4f ? (fold_F(xf) - fold_F(st->fold_x1)) / dx : fold_f(0.5f * (xf + st->fold_x1));
@@ -2214,7 +2216,7 @@ void engine_voices(EngineBlock *b, int frames)
                 float lift = st->acc_env > 0.f ? 1.f - 0.85f * st->acc * st->acc_env : 1.f; /* ACCENT: the bow lifts */
                 float ex = st->bow_lp * pg * lift * (bow_amp[s] * m_bow * open * (headroom + (hr - headroom) * h) + 0.09f * h * hr);
                 /* the other strings, heard through the bridge */
-                ex += couple * (bridge - st->last_y) + air_k[0] * air;
+                ex += couple * (bridge - st->last_y) + hk[0] * air;
                 st->last_y = y * st->gain;
                 br += listening ? 0.f : st->last_y; /* a listener passes nothing on */
                 if (st->bounce_n > 0) { /* the dropped hammer lands again */

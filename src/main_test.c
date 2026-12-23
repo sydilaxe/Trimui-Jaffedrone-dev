@@ -4021,6 +4021,49 @@ int main(int argc, char **argv)
                sing[0], sing[1], sing[1] > 0.02f && sing[0] < 1e-4f, refused == 2);
     }
 
+    /* AURA, BOTH: whatever the voices are set to, the sound never comes back round through the air; a voice
+     * that plays and hears changes, the SEND voice it hears doesn't, and at AMOUNT 0 it plays as on SEND */
+    {
+        extern float engine_vout_pk[NS];
+        int round = 0, same0 = 1, changed = 0;
+        float pk[3][NS];
+        song_default();
+        for (int k = 0; k < 1024; k++) { /* every setting of the five voices */
+            int h[NS][NS];
+            for (int v = 0; v < NS; v++)
+                song.sp[v][SP_LISTEN] = k >> (2 * v) & 3;
+            for (int i = 0; i < NS; i++)
+                for (int j = 0; j < NS; j++)
+                    h[i][j] = engine_air_hears(i, j);
+            for (int m = 0; m < NS; m++)
+                for (int i = 0; i < NS; i++)
+                    for (int j = 0; j < NS; j++)
+                        h[i][j] |= h[i][m] && h[m][j];
+            for (int i = 0; i < NS; i++)
+                round += h[i][i];
+        }
+        static int16_t a[3][RATE * 4 * 2];
+        for (int k = 0; k < 3; k++) { /* all on SEND; BOTH at AMOUNT 0; BOTH at 100 */
+            song_default();
+            song.gp[GP_CHANGES] = 0;
+            song.sp[0][SP_VOICE] = 1 + EX_FLUTE;
+            for (int v = 0; v < NS; v++)
+                song.on[v] = 1, song.sp[v][SP_LISTEN] = v && k ? AIR_BOTH : AIR_SENDS;
+            song.fx[FX_AIR] = k == 2 ? 100 : 0;
+            song.fx[FX_SYMP] = 0; /* COUPLE off: only the air joins them */
+            engine_init(RATE);
+            engine_set_playing(1);
+            memset(engine_vout_pk, 0, sizeof engine_vout_pk);
+            engine_render(a[k], RATE * 4);
+            memcpy(pk[k], engine_vout_pk, sizeof pk[k]);
+        }
+        same0 = !memcmp(a[0], a[1], sizeof a[0]);
+        for (int v = 1; v < NS; v++)
+            changed += pk[2][v] != pk[1][v];
+        printf("aura both: comes back round %d, at amount 0 as on SEND %d, the SEND voice untouched %d, voices changed %d of 4\n",
+               round, same0, pk[2][0] == pk[1][0], changed);
+    }
+
     /* skipping silent struck modes: the same sound with and without, and
      * cheaper once a struck body has rung down (no bow, struck now and then,
      * strings ringing beside it into the sympathetic strings) */
@@ -4241,6 +4284,22 @@ int main(int argc, char **argv)
             next_page();
         printf("help: START + X opens it %d over the page %d, a press closes it and does nothing else %d: %d\n", open,
                page_kept, closed, open && page_kept && closed);
+    }
+    /* AURA on MIX, a voice on each setting: the stage draws who hears whom */
+    {
+        song_default();
+        static const int how[NS] = {AIR_SENDS, AIR_BOTH, AIR_LISTENS, AIR_OUT, AIR_LISTENS};
+        for (int v = 0; v < NS; v++)
+            song.sp[v][SP_LISTEN] = how[v];
+        song.fx[FX_AIR] = 60;
+        while (ui_page() != PAGE_MIX)
+            next_page();
+        for (int i = 0; i < 5; i++)
+            ui_tick(1000); /* any message has gone */
+        shot(out, "mix_aura", fb);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        song_default();
     }
     /* sound snapshots (MIX): START + L2 stores A, START + R2 B; MORPH between them moves a level
      * smoothly and a voice at halfway; A on MORPH crossfades over FADE (1 bar); a hand edit stays while

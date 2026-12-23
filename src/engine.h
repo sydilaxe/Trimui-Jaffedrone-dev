@@ -221,9 +221,9 @@ int engine_perc_count(const Song *g);  /* how many voices are struck */
 extern int engine_perc_skip;  /* skip struck modes that have died away (on; off only in tests) */
 extern float engine_air; /* AIR: how strongly listeners hear (0 .. 1, from FX_AIR) */
 extern int engine_listen;           /* AIR: a bit for each listening voice (from SP_LISTEN) */
-enum { AIR_LISTEN, AIR_FLOW };
-enum { AIR_SENDS, AIR_LISTENS, AIR_OUT }; /* SP_LISTEN: a voice plays into the air, only listens, or stays out */
-extern int engine_air_mode;         /* AIR: AIR_LISTEN (used) or AIR_FLOW (kept for later, not exposed) */
+/* SP_LISTEN: a voice plays into the air, only listens, stays out, or plays and hears the others too */
+enum { AIR_SENDS, AIR_LISTENS, AIR_OUT, AIR_BOTH };
+int engine_air_hears(int a, int b); /* AURA: voice a hears voice b (by their settings; one way only) */
 extern int engine_perc_cache; /* keep struck modes between sub-blocks (on; off only in tests) */
 int engine_wind_count(const Song *g);  /* how many voices are winds */
 const char *engine_voice_name(int v);  /* an SP_VOICE value: STRING, LIP .. */

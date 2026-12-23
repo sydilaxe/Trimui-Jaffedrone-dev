@@ -583,18 +583,23 @@ def build(out):
     s += [PageBreak()]
 
     s += [Paragraph("AURA: voices that listen", H1),
-          Paragraph("AURA lets some voices sound only from the others, as if they stood beside them in one "
-                    "room: a gong humming along with a flute, bowls singing when a reed plays. On MIX, set "
+          Paragraph("AURA lets voices hear each other, and some sound only from the others, as if they "
+                    "stood side by side in one room: a gong humming along with a flute, bowls singing when a reed plays. On MIX, set "
                     "each voice's <b>AURA</b> to <b>SEND</b> (it plays, and its sound goes into the air), "
                     "<b>LISTEN</b> (it is never bowed, blown, struck or plucked; it sounds only from what "
-                    "reaches it) or <b>OFF</b> (it plays, out of the air). Then raise <b>AMOUNT</b> under "
-                    "AURA, from OFF to 100.", P),
+                    "reaches it), <b>BOTH</b> (it plays, and hears the others too) or <b>OFF</b> (it "
+                    "plays, out of the air). Then raise <b>AMOUNT</b> under AURA, from OFF to 100.", P),
           Paragraph("Each voice stands where its PAN puts it: the players' sound reaches a listener later and "
                     "fainter the further it stands. A listener rings where its own notes meet the players': "
-                    "struck bodies with a long RING sing most. The sound only goes one way, from players to "
-                    "listeners (and from one listener to the next), so it can never feed back. With every "
-                    "voice on SEND, AURA does nothing: at least one must listen. Delay, reverb and binaural "
+                    "struck bodies with a long RING sing most. BOTH is gentler: with all five voices on it, a "
+                    "drone thickens and its quiet voices come forward. The sound goes one way through the air, "
+                    "so it never comes back round: a BOTH voice hears the SEND voices and the BOTH voices before "
+                    "it (by number); a LISTEN voice hears all of those, and the LISTEN voices before it. The "
+                    "stage above AMOUNT draws who hears whom. With every voice on SEND, AURA does nothing: at "
+                    "least one must be on LISTEN or BOTH. Delay, reverb and binaural "
                     "come after, on everything.", P),
+          Spacer(1, 6), ImageFlow("mix_aura", 300),
+          Paragraph("Voice 1 sends; 2 plays and hears it; 3 and 5 only listen; 4 is out of the air.", P),
           PageBreak()]
 
     # -------------------------------------------------- sound snapshots

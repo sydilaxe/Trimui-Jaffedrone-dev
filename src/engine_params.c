@@ -49,7 +49,7 @@ const ParamDef sparams[NSP] = {
     {"PLUCK", 0, 1},    {"P STEPS", 1, 16}, {"P PULSES", 1, 16}, {"P ROTATE", 0, 15},
     {"BOW RING", 0, 1}, {"B STEPS", 1, 16}, {"B PULSES", 1, 16}, {"B ROTATE", 0, 15}, {"RATE", 0, NRATE - 1},
     {"PAN", -50, 50},   {"P CHANCE", 0, 100}, {"B CHANCE", 0, 100}, {"HARM", 0, 4}, {"GATE", 0, 100},
-    {"VOICE", 0, NEXCITE + NPERC}, {"RELEASE", 0, 100}, {"ATTACK", 0, 100}, {"AURA", 0, 2},
+    {"VOICE", 0, NEXCITE + NPERC}, {"RELEASE", 0, 100}, {"ATTACK", 0, 100}, {"AURA", 0, 3},
     {"ACCENT", 0, 100}, {"P PHASE", 0, NPHASE - 1}, {"B PHASE", 0, NPHASE - 1}, {"SWING", 0, 100},
     {"FEEL", 0, NFEEL - 1}, {"LOOSE", 0, 100}, {"COMP", 0, NCOMP - 1}, {"B RATE", 0, NRATE},
     {"B LEN", 0, NBLEN - 1}};
@@ -330,7 +330,7 @@ void sparam_format(int s, int p, char *b, int n)
     case SP_BON: snprintf(b, n, "%s", x ? "ON" : "OFF"); return;
     case SP_VOICE: snprintf(b, n, "%s", engine_voice_name(x)); return;
     case SP_RELEASE: snprintf(b, n, "%.*f s", rel_secs(x) < 10.f ? 1 : 0, rel_secs(x)); return;
-    case SP_LISTEN: snprintf(b, n, "%s", x == AIR_LISTENS ? "LISTEN" : x == AIR_OUT ? "OFF" : "SEND"); return;
+    case SP_LISTEN: snprintf(b, n, "%s", x == AIR_LISTENS ? "LISTEN" : x == AIR_OUT ? "OFF" : x == AIR_BOTH ? "BOTH" : "SEND"); return;
     case SP_LATK: snprintf(b, n, "%.*f s", atk_secs(x) < 10.f ? (atk_secs(x) < 0.1f ? 2 : 1) : 0, atk_secs(x)); return;
     case SP_FOLD:
     case SP_STIFF:

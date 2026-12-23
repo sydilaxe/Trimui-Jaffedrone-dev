@@ -189,21 +189,24 @@ strikes and the bow ring bows; LATCH, RELEASE and ATTACK work as for strings.
 
 ## AURA: voices that listen
 
-AURA lets some voices sound only from the others, as if they stood side by side in one room: a gong humming
+AURA lets voices hear each other, and some sound only from the others, as if they stood side by side in one room: a gong humming
 along with a flute, bowls singing when a reed plays, a string ringing in sympathy. On the MIX page each
 voice has an **AURA** setting:
 
 - **SEND**: it plays, and its sound goes into the air (the default).
 - **LISTEN**: it is never bowed, blown, struck or plucked (its rhythms, the shoulders and LATCH leave it
   alone); it sounds only from what reaches it.
+- **BOTH**: it plays, and hears the others too: their sound moves its string, reed or body while it plays.
 - **OFF**: it plays, out of the air.
 
 **AMOUNT**, under AURA at the left of the effects, sets how strongly the listeners respond (OFF to 100).
 Each voice stands where its PAN puts it, across a stage of about 3 m: a player's sound reaches a listener
 later (343 m/s) and fainter the further apart they are. A listener rings where its own modes meet the
 players' notes, so struck bodies with a long RING (bowls, gongs, glass) sing most; a wind makes a faint
-listener. The sound goes one way only: listeners hear the senders and the listeners before them (by voice
-number), never the other way, and a listener passes nothing onto the bridge, so nothing can feed back.
+listener. BOTH is gentler than LISTEN: with all five voices on it, a drone thickens and its quiet voices come
+forward. The sound goes one way through the air, so it never comes back round: a BOTH voice hears the SEND voices and
+the BOTH voices before it (by voice number); a LISTEN voice hears all of those and the LISTEN voices before
+it. Voice 1 on BOTH therefore hears only voices on SEND. The stage above AMOUNT draws who hears whom.
 With every voice on SEND, AURA does nothing. Delay, reverb and binaural come after, on everything.
 `tools/proto/air_sweep.c` checks hundreds of random combinations for runaway; `air_requested.c` renders
 example ensembles.

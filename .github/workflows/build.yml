@@ -177,6 +177,7 @@ jobs:
           grep -q "clock out: 2 PPQN at 120 BPM on the left -> 16 pulses .* other values 0" $r
           grep -q "clock out stopped: pulses 0 (want 0)" $r
           grep -q "air in latch: .*(want them singing: 1), a listener refuses the latch 1" $r
+          grep -q "aura both: comes back round 0, at amount 0 as on SEND 1, the SEND voice untouched 1, voices changed 4 of 4" $r
           grep -q "latch attack: .*: 1)" $r
           grep -q "latch harmonic: .*(x2.0" $r
           grep -q "buttons: L2 -> PLUCK, START + L2 -> STRIKE" $r
