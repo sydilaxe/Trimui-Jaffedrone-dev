@@ -53,13 +53,11 @@ const Cell *sel_part(void); /* the selected cell as the buttons edit it: a pair'
 #define MAXC 96
 #define NRHY 9 /* RATE, P PATTERN, P TURN, COMP, B TIME, B PATTERN, B TURN, GROOVE, LOOSE */
 #define RHY_Y (BODY_Y + 24)
-#define RHY_RH 28  /* a row of one setting */
-#define RHY_RH2 46 /* a pair: two lines */
+#define RHY_RH 41
 #define SOUND_Y (BODY_Y + 60)
-#define SOUND_RH 34
-#define SOUND_RH2 58
+#define SOUND_RH 46
 #define ENGINE_Y (BODY_Y + 26)
-#define BAND_Y (SOUND_Y + 283)
+#define BAND_Y (SOUND_Y + 277)
 #define COMP_X 268
 #define COMP_CW 184
 #define LFO_Y (BODY_Y + 260)
@@ -75,8 +73,10 @@ typedef struct {
 enum { M_VCH, M_KEYS = M_VCH + NS, M_VEL, M_AT, M_MOD, M_BEND, M_PLAY, M_HOLD, M_SHIFT, M_SNAP, M_POLY,
        M_CLKIN, M_STARTIN, M_INDIV, M_CLKOUT, M_STARTOUT, M_OUTDIV, M_OCH, NM = M_OCH + NS };
 #define MIDI_Y (BODY_Y + 20)
+#define MIDI_RH 33 /* a row of MIDI settings; a heading has a whole line of text over its rows */
+#define KEYS_Y (MIDI_Y + 86)
 #define CLK_Y (MIDI_Y + 172) /* the MIDI CLOCK rows */
-#define MAP_Y (BODY_Y + 286)
+#define MAP_Y (BODY_Y + 280)
 #define MAP_COLS 3
 #define MAP_ROWS ((FOOTER_Y - MAP_Y) / MAP_RH)
 #define MAP_CW 213
@@ -108,7 +108,6 @@ extern Cell cells[MAXC];
 extern int ncell, sel_cell[PAGE_COUNT];
 int row_ring(int p);
 int rhy_y(int r);
-int rhy_h(int r);
 extern char preset_dir[400];
 extern SlotInfo slot_info[NPRESET];
 extern int slots_read;

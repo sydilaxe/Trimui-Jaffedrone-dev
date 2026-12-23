@@ -274,15 +274,11 @@ int row_ring(int p)
         return RING_BOW;
     return -1;
 }
-/* the rows' places: RATE, a gap, the pluck ring, a gap, the bow ring, a gap, the timing; a pair is taller */
+/* the rows' places: RATE, a gap, the pluck ring, a gap, the bow ring, a gap, the timing */
 int rhy_y(int r)
 {
-    int y = RHY_Y;
-    for (int i = 0; i < r && i < NRHY; i++)
-        y += rhythm_rows[i][1] >= 0 ? RHY_RH2 : RHY_RH;
-    return y + (r >= 1) * 4 + (r >= 4) * 4 + (r >= 7) * 4;
+    return RHY_Y + r * RHY_RH + (r >= 1) * 5 + (r >= 4) * 5 + (r >= 7) * 5;
 }
-int rhy_h(int r) { return (rhythm_rows[r][1] >= 0 ? RHY_RH2 : RHY_RH) - 3; }
 /* COMPOSE: the progression on the left, its controls on the right */
 static const int comp_a[7] = {GP_SCALE, GP_ROOT, GP_MODE, GP_CHANGES, GP_CHANCE, GP_GLIDE, GP_BPM};
 static const int comp_b[7] = {GP_MOTION, GP_HOME, GP_COLOR, GP_EVOLVE, GP_RELATE, GP_DRIFT, GP_SYNC};
@@ -768,26 +764,23 @@ void layout(int pg)
     case PAGE_SOUND:
         for (int s = 0; s < NS; s++) /* each voice: a string, or one of the winds */
             cell(s * cw + 3, ENGINE_Y, cw - 6, 30, CK_S, s, SP_VOICE);
-        for (int r = 0, y = SOUND_Y; r < NSOUNDR; r++) {
-            int h = sound_rows[r][1] >= 0 ? SOUND_RH2 : SOUND_RH;
+        for (int r = 0; r < NSOUNDR; r++)
             for (int s = 0; s < NS; s++)
-                cell2(s * cw + 3, y, cw - 6, h - 3, CK_S, s, sound_rows[r][0], sound_rows[r][1]);
-            y += h;
-        }
+                cell2(s * cw + 3, SOUND_Y + r * SOUND_RH, cw - 6, SOUND_RH - 3, CK_S, s, sound_rows[r][0], sound_rows[r][1]);
         /* the band: COUPLE, BODY and its TYPE, the winds' BORE, CUTOFF; the sympathetic strings: how many
          * and their tuning, their octave, their level and ring */
-        cell(3, BAND_Y, cw - 6, 32, CK_F, 0, FX_SYMP);
-        cell2(cw + 3, BAND_Y, 2 * cw - 6, 32, CK_F, 0, FX_BODY, FX_BTYPE);
-        cell(3 * cw + 3, BAND_Y, cw - 6, 32, CK_G, 0, GP_MATERIAL);
-        cell(4 * cw + 3, BAND_Y, cw - 6, 32, CK_G, 0, GP_CUTOFF);
-        cell2(3, BAND_Y + 36, 2 * cw - 6, 34, CK_F, 0, FX_SCOUNT, FX_STUNE);
-        cell(2 * cw + 3, BAND_Y + 36, cw - 6, 34, CK_F, 0, FX_SOCT);
-        cell2(3 * cw + 3, BAND_Y + 36, 2 * cw - 6, 34, CK_F, 0, FX_SLEVEL, FX_SRING);
+        cell(3, BAND_Y, 154, 33, CK_F, 0, FX_SYMP);
+        cell2(163, BAND_Y, 154, 33, CK_F, 0, FX_BODY, FX_BTYPE);
+        cell(323, BAND_Y, 154, 33, CK_G, 0, GP_MATERIAL);
+        cell(483, BAND_Y, 154, 33, CK_G, 0, GP_CUTOFF);
+        cell2(3, BAND_Y + 36, 207, 33, CK_F, 0, FX_SCOUNT, FX_STUNE);
+        cell(216, BAND_Y + 36, 207, 33, CK_F, 0, FX_SOCT);
+        cell2(429, BAND_Y + 36, 207, 33, CK_F, 0, FX_SLEVEL, FX_SRING);
         break;
     case PAGE_RHYTHM:
         for (int r = 0; r < NRHY; r++)
             for (int s = 0; s < NS; s++)
-                cell2(s * cw + 2, rhy_y(r), cw - 4, rhy_h(r), CK_S, s, rhythm_rows[r][0], rhythm_rows[r][1]);
+                cell2(s * cw + 2, rhy_y(r), cw - 4, RHY_RH - 3, CK_S, s, rhythm_rows[r][0], rhythm_rows[r][1]);
         break;
     case PAGE_COMPOSE:
         for (int r = 0; r < 7; r++) {
@@ -815,15 +808,15 @@ void layout(int pg)
         break;
     case PAGE_MIDI:
         for (int s = 0; s < NS; s++)
-            cell(s * cw + 3, MIDI_Y, cw - 6, 31, CK_M, 0, M_VCH + s);
+            cell(s * cw + 3, MIDI_Y, cw - 6, MIDI_RH - 3, CK_M, 0, M_VCH + s);
         for (int s = 0; s < NS; s++)
-            cell(s * cw + 3, MIDI_Y + 34, cw - 6, 31, CK_M, 0, M_OCH + s);
+            cell(s * cw + 3, MIDI_Y + MIDI_RH, cw - 6, MIDI_RH - 3, CK_M, 0, M_OCH + s);
         for (int i = 0; i < 5; i++)
-            cell(i * cw + 3, MIDI_Y + 86, cw - 6, 31, CK_M, 0, M_KEYS + i);
+            cell(i * cw + 3, KEYS_Y, cw - 6, MIDI_RH - 3, CK_M, 0, M_KEYS + i);
         for (int i = 0; i < 5; i++)
-            cell(i * cw + 3, MIDI_Y + 120, cw - 6, 31, CK_M, 0, M_PLAY + i);
+            cell(i * cw + 3, KEYS_Y + MIDI_RH, cw - 6, MIDI_RH - 3, CK_M, 0, M_PLAY + i);
         for (int i = 0; i < 6; i++)
-            cell(3 + (i % 3) * 213, CLK_Y + (i / 3) * 34, 207, 31, CK_M, 0, M_CLKIN + i);
+            cell(3 + (i % 3) * 213, CLK_Y + (i / 3) * MIDI_RH, 207, MIDI_RH - 3, CK_M, 0, M_CLKIN + i);
         ccm_ready();
         if (map_top > 0 && map_top * MAP_COLS >= nccm)
             map_top = nccm > 0 ? (nccm - 1) / MAP_COLS : 0;

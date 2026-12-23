@@ -429,14 +429,15 @@ def build(out):
           Paragraph("Every ring setting of every string on one page, to the number, and the ones that make the "
                     "rings move, as AmbleLite's percussion lanes move. " + B("B") + " / " + B("X") + " lower or "
                     "raise a row (hold " + B("L2") + ": one step at a time), " + B("Y") + " rolls the dice on it; " + B("A") + " on a ring's rows switches that ring on or off.", P),
-          Paragraph("Settings that belong together share a cell, one above the other: nine rows in place of "
-                    "sixteen. " + B("B") + " / " + B("X") + " move the upper one; hold " + B("R2") + " and "
-                    + B("B") + " / " + B("X") + " (or " + B("Y") + ", the dice) move the lower one, which lights "
-                    "up while " + B("R2") + " is held. The footer names both.", P),
+          Paragraph("Settings that belong together share a cell, which shows one of them at a time: nine rows "
+                    "in place of sixteen. Two small marks at the end of its bar say there is a second. " + B("B") + " / " + B("X") + " move the first; hold " + B("R2") + " and "
+                    + B("B") + " / " + B("X") + " (or " + B("Y") + ", the dice) move the second: while "
+                    + B("R2") + " is held the page shows every pair's second. The footer names both; a message "
+                    "takes its place for a moment.", P),
           Table([[ImageFlow("rhythm", 240), ImageFlow("rhythm_pair", 240)],
                  [Paragraph("RHYTHM: RATE, then each ring's PATTERN and TURN, COMP, the bow ring's TIME, "
                             "the GROOVE and LOOSE.", SMALL),
-                  Paragraph(B("R2") + " held on string 1's pattern: STEPS lit, the footer says what each "
+                  Paragraph(B("R2") + " held on string 1's pattern: STEPS shown, the footer says what each "
                             "button moves.", SMALL)]], colWidths=(250, 250)), Spacer(1, 6),
           table([("RATE", "the pluck ring's step (the bow ring's too, unless it has its own): a note value in "
                           "a feel, as on PLAY"),
@@ -566,8 +567,8 @@ def build(out):
                          "Struck voices). " + B("R2") + " + " + B("B") + " / " + B("X") + " on VOICE jumps to "
                          "the previous / next family; " + B("B") + " / " + B("X") + " alone step one at a time. "
                          "The rows below follow the voice. Six rows hold its ten settings: two of them share a "
-                         "cell, the upper on " + B("B") + " / " + B("X") + ", the lower on " + B("R2") + " + " +
-                         B("B") + " / " + B("X") + " (and " + B("R2") + " + " + B("Y") + " for its dice), lit "
+                         "cell, one shown at a time: the first on " + B("B") + " / " + B("X") + ", the second on " + B("R2") + " + " +
+                         B("B") + " / " + B("X") + " (and " + B("R2") + " + " + B("Y") + " for its dice), shown "
                          "while " + B("R2") + " is held. A string: NOTE · HARM, BOW, DECAY, BRIGHT, STIFF · POS, "
                          "FOLD · BUZZ; a wind: NOTE · REG, BREATH, AIR, BRIGHT, EMBOUCH · VIBRATO, FOLD · GROWL; a "
                          "struck voice: NOTE · SING, BOW, RING, MALLET, STRETCH · SPOT, FOLD · SIZZLE. The shared "

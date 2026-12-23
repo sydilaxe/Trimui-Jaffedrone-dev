@@ -17,7 +17,7 @@ first.
 - The preset chain (SONG: L2 + X / Y a preset's bars, L2 + A starts it), on the bar line.
 - Audio input through the effects (INPUT in the audio pop-up).
 - Paired cells: RHYTHM's 16 rows down to 9 and SOUND's 9 voice rows to 6, settings that belong together in
-  one cell (B / X the first, R2 + B / X / Y the second); START+X:HELP on every page's footer.
+  one cell that shows one at a time (B / X the first; R2 held shows the second, + B / X / Y moves it); START+X:HELP on every page's footer.
 
 ## 1. Code
 
