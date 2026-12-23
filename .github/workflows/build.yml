@@ -172,11 +172,15 @@ jobs:
           grep -q "^snapshots: .*: 1$" $r
           grep -q "^preset chain: .*: 1$" $r
           grep -q "^input: .*: 1$" $r
+          grep -q "inputs: OFF adds nothing 1, plain stereo the same samples 1 on its own pair only 1, every effect sounds and dies away 1, WET ONLY 1, five at once 1, into the drone's effects 1, few channels 1, kept in the file 1 " $r
+          grep -q "drone's effects: turned round it changes 1, turned back the same 1, never clipping 1 " $r
+          grep -q "routing page of its own: .*: 1$" $r
           grep -q "clock out: 2 PPQN at 120 BPM on the right -> 16 pulses in 4 s, mean gap 250.00 ms, width 5.00 ms, other values 0" $r
           grep -q "clock out: 24 PPQN at 120 BPM on the right -> 192 pulses in 4 s, mean gap 20.83 ms, width 5.00 ms, other values 0" $r
           grep -q "clock out: 2 PPQN at 120 BPM on the left -> 16 pulses .* other values 0" $r
           grep -q "clock out stopped: pulses 0 (want 0)" $r
           grep -q "air in latch: .*(want them singing: 1), a listener refuses the latch 1" $r
+          grep -q "aura both: comes back round 0, at amount 0 as on SEND 1, the SEND voice untouched 1, voices changed 4 of 4" $r
           grep -q "latch attack: .*: 1)" $r
           grep -q "latch harmonic: .*(x2.0" $r
           grep -q "buttons: L2 -> PLUCK, START + L2 -> STRIKE" $r

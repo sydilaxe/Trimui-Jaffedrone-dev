@@ -2,7 +2,7 @@
  * Each: 20 s of play, then every exciter stops (players muted, bows and
  * breath to zero, rhythms off) and 20 s more. Judged on the voices' own
  * levels (the meters), which the leveller does not touch:
- *   no runaway: after the stop, the voices never pass 1.5 times their level
+ *   no runaway: after the stop, the voices never pass 1.5 times their loudest
  *            while playing (a runaway ends louder than anything played), and
  *            never NaN. Listeners singing louder than a quiet player, or a
  *            long-ringing listener still filling from a struck player's ring,
@@ -13,13 +13,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include "engine.h"
-extern float air_k[3], air_send[3], engine_vout_pk[NS];
-extern int engine_listen, engine_air_mode;
+extern float air_k[3], air_kb[3], air_send[3], engine_vout_pk[NS];
 #define R 48000
 static int16_t pcm[R / 4 * 2];
 static unsigned rs = 1;
 static int rnd(int n) { rs = rs * 1103515245u + 12345u; return (int)((rs >> 16) % (unsigned)n); }
-typedef struct { int v[NS], player[NS], pan_same, unison, symp, decay_top, room; float air; } Cfg;
+typedef struct { int v[NS], player[NS], both[NS], pan_same, unison, symp, decay_top, room; float air; } Cfg;
 static void setup(const Cfg *c)
 {
     song_default();
@@ -34,16 +33,18 @@ static void setup(const Cfg *c)
     if (c->symp) { song.fx[FX_SYMP] = fparam_def(FX_SYMP)->max; song.fx[FX_SCOUNT] = fparam_def(FX_SCOUNT)->max; }
 }
 /* returns: max voice meter while playing; fills the totals after the stop */
+static float loudest; /* the loudest quarter second of the last run while playing */
 static float run(const Cfg *c, float air, float room, float *after3, float *after10, float *after_max, int *nan)
 {
     setup(c);
     (void)room;
     song.fx[FX_AIR] = (int)(air * 100.f + 0.5f);
     for (int s = 0; s < NS; s++)
-        song.sp[s][SP_LISTEN] = !c->player[s]; /* the rest only listen */
+        song.sp[s][SP_LISTEN] = !c->player[s] ? AIR_LISTENS : c->both[s] ? AIR_BOTH : AIR_SENDS; /* the rest only listen */
     engine_init(R);
     engine_set_playing(1);
     float mx = 0;
+    loudest = 0;
     *nan = 0;
     for (int q = 0; q < 80; q++) { /* 20 s in quarter seconds */
         memset(engine_vout_pk, 0, sizeof engine_vout_pk);
@@ -53,6 +54,7 @@ static float run(const Cfg *c, float air, float room, float *after3, float *afte
             if (!(engine_vout_pk[s] == engine_vout_pk[s])) *nan = 1;
             t += engine_vout_pk[s];
         }
+        if (t > loudest) loudest = t;
         if (q >= 20) mx += t / 60; /* the voices' level, all together, averaged over 5-20 s (a held wall counts, not only peaks) */
     }
     for (int s = 0; s < NS; s++) { /* everything stops being played */
@@ -94,6 +96,9 @@ int main(int argc, char **argv)
             c.player[s] = kind == 1 ? s == 0 : rnd(2);
         }
         c.player[rnd(NS)] = 1;
+        if (rnd(3)) /* two in three: some, or all, of the players hear the others too */
+            for (int s = 0, all = rnd(2); s < NS; s++)
+                c.both[s] = all || rnd(2);
         c.pan_same = rnd(3) == 0;
         c.unison = rnd(3) == 0;
         c.symp = rnd(2);
@@ -107,19 +112,19 @@ int main(int argc, char **argv)
         /* growth after the stop counts only beyond what the same voices do without AIR */
         int grows = a3 > 0.003f && growth > 1.02 && growth > growth_off * 1.02;
         /* a runaway ends louder than anything heard while playing: after the
-         * stop nothing may pass 1.5 times the level while playing (with AIR) */
-        int runaway = amax > 1.5f * on + 0.01f;
+         * stop nothing may pass 1.5 times the loudest while playing (with AIR) */
+        int runaway = amax > 1.5f * loudest + 0.01f;
         (void)grows; (void)RATIO;
         int bad = nan1 || runaway;
         if (ratio > worst_ratio) worst_ratio = ratio;
         if (a3 > 0.003f && growth / (growth_off > 1 ? growth_off : 1) > worst_growth) worst_growth = growth / (growth_off > 1 ? growth_off : 1);
         if (bad) {
             fails++;
-            printf("FAIL %3d: voices %s %s %s %s %s players %d%d%d%d%d pan_same %d unison %d symp %d decay %d air %.1f room %.0f: "
+            printf("FAIL %3d: voices %s %s %s %s %s players %d%d%d%d%d both %d%d%d%d%d pan_same %d unison %d symp %d decay %d air %.1f room %.0f: "
                    "level off %.3f on %.3f (x%.1f), after stop %.3f -> %.3f, loudest after stop %.3f%s\n",
                    i, engine_voice_name(c.v[0]), engine_voice_name(c.v[1]), engine_voice_name(c.v[2]),
                    engine_voice_name(c.v[3]), engine_voice_name(c.v[4]), c.player[0], c.player[1], c.player[2],
-                   c.player[3], c.player[4], c.pan_same, c.unison, c.symp, c.decay_top, air, room, off, on, ratio, a3,
+                   c.player[3], c.player[4], c.both[0], c.both[1], c.both[2], c.both[3], c.both[4], c.pan_same, c.unison, c.symp, c.decay_top, air, room, off, on, ratio, a3,
                    a10, amax, nan1 ? " NaN" : "");
         }
         fflush(stdout);

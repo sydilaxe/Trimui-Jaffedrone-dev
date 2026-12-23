@@ -44,7 +44,7 @@ static inline float exp_neg(float x)
     float f = y - fi; /* 0 .. 1 */
     float p = 1.f + f * (0.69314718f + f * (0.24022650f + f * (0.05550411f + f * (0.00961813f + f * 0.00133336f))));
     union { float f; int32_t i; } u = {p};
-    u.i += (int32_t)fi << 23;
+    u.i += (int32_t)fi * (1 << 23);
     return u.f;
 }
 

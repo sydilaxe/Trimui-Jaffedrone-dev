@@ -35,7 +35,7 @@ static const char *const help_sp[NSP] = {
     [SP_VOICE] = "What the voice is: a string, a wind (lip, reed, flute ...) or a struck body (gong, bowl ...).",
     [SP_RELEASE] = "LATCH: how long the string takes to fade when you let it go.",
     [SP_LATK] = "LATCH: how long a bowed or blown string takes to swell in.",
-    [SP_LISTEN] = "AURA: the voice plays into the air, only listens to the others, or stays out.",
+    [SP_LISTEN] = "AURA: plays into the air, LISTEN only hears the others, BOTH plays and hears, OFF stays out.",
     [SP_ACCENT] = "How hard each pluck ring hit stands out: the bow lifts for a moment and the hit is louder.",
     [SP_PPHASE] = "The pluck ring turns on a step every 16 to 1 bars, drifting against the others (Reich).",
     [SP_BPHASE] = "The bow ring turns on a step every 16 to 1 bars.",
@@ -153,6 +153,8 @@ static const char *const help_midi[] = {"D-PAD|move", "X B|more / less", "A on t
                                         NULL};
 static const char *const *const help_page[PAGE_COUNT] = {help_play, help_rhythm, help_edit, help_compose, help_mix,
                                                          help_song, help_midi};
+static const char *const help_route[] = {"D-PAD|move", "X B|more / less", "R2+X B|an effect's amount", "L1 R1|drone, inputs, strings",
+                                         "L2+X B|one step", "MENU|back", "START|start / stop", "SELECT|next chord", NULL};
 static const char *const help_any[] = {"START|start / stop", "L1 R1|page", "SELECT|next chord", "START+A|RINGS/LATCH",
                                        "START+LEFT|undo", "START+RIGHT|redo", "START+UP|copy", "START+DOWN|paste",
                                        "START+B|MIDI learn", "START+X|this help", "START+SEL|the log",
@@ -215,14 +217,16 @@ void help_draw(void)
     gfx_fill(0, BODY_Y - 4, SCREEN_W, SCREEN_H - BODY_Y + 4, C_BG);
     int y = BODY_Y + 2;
     char hd[64];
-    snprintf(hd, sizeof hd, "HELP: %s", page_names[page]);
+    snprintf(hd, sizeof hd, "HELP: %s", ui_route_is_open() ? "ROUTING" : page_names[page]);
     gfx_text(12, y, hd, C_COPPER, FONT_SMALL);
     gfx_text(SCREEN_W - 12 - gfx_text_w("ANY BUTTON CLOSES", FONT_SMALL), y, "ANY BUTTON CLOSES", C_DIM, FONT_SMALL);
     y += 30;
     /* the control under the cursor */
     const char *what = NULL;
     char name[64] = "";
-    if (page == PAGE_PLAY) {
+    if (ui_route_is_open())
+        what = route_help(name, sizeof name);
+    else if (page == PAGE_PLAY) {
         snprintf(name, sizeof name, "STRING %d, %s RING", cur_s + 1, ring ? "BOW" : "PLUCK");
         what = ring ? help_sp[SP_BON] : help_sp[SP_PON];
     }
@@ -259,7 +263,9 @@ void help_draw(void)
         y = wrap_text(16, y, what, 66, C_TEXT);
     y += 6;
     gfx_text(12, y, "BUTTONS HERE", C_COPPER, FONT_SMALL);
-    y = key_list(y + 22, page == PAGE_PLAY && latch_on() ? help_latch : help_page[page], 2) + 6;
+    y = key_list(y + 22, ui_route_is_open() ? help_route : page == PAGE_PLAY && latch_on() ? help_latch : help_page[page], 2) + 6;
+    if (ui_route_is_open())
+        return;
     gfx_text(12, y, "ANYWHERE", C_COPPER, FONT_SMALL);
     key_list(y + 22, help_any, 3);
 }

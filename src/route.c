@@ -75,6 +75,12 @@ void route_apply(const Route *t, const int16_t *mix, const float *lanes, float *
     }
 }
 
+int route_drone_pair(int drone_out, int out_ch, int out_pair)
+{
+    int c0;
+    return drone_out < UAR_OUT_CH && uar_out_chans(drone_out, out_ch, &c0) == 2 ? c0 / 2 : out_pair;
+}
+
 int route_lanes_on(const Route *t)
 {
     int n = 0;

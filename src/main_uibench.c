@@ -9,6 +9,8 @@
 
 #include "engine.h"
 #include "gfx.h"
+#include "inputs.h"
+#include "route.h"
 #include "ui.h"
 
 #define RATE 48000
@@ -76,6 +78,11 @@ int main(int argc, char **argv)
         }
         press(BTN_R1);
     }
+    route_default(&route_r);
+    inputs_default(&in_cfg);
+    ui_route_open(1), ui_route_preset_step(-1); /* the ROUTING page, on RESONATOR */
+    printf("%-12s %7.0f us a frame\n", "ROUTING", run(frames));
+    ui_route_open(0);
     printf("%-12s %7.0f us a frame (the pages' mean)\n", "ALL", sum / PAGE_COUNT);
     return 0;
 }

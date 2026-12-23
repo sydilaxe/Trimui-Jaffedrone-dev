@@ -189,21 +189,24 @@ strikes and the bow ring bows; LATCH, RELEASE and ATTACK work as for strings.
 
 ## AURA: voices that listen
 
-AURA lets some voices sound only from the others, as if they stood side by side in one room: a gong humming
+AURA lets voices hear each other, and some sound only from the others, as if they stood side by side in one room: a gong humming
 along with a flute, bowls singing when a reed plays, a string ringing in sympathy. On the MIX page each
 voice has an **AURA** setting:
 
 - **SEND**: it plays, and its sound goes into the air (the default).
 - **LISTEN**: it is never bowed, blown, struck or plucked (its rhythms, the shoulders and LATCH leave it
   alone); it sounds only from what reaches it.
+- **BOTH**: it plays, and hears the others too: their sound moves its string, reed or body while it plays.
 - **OFF**: it plays, out of the air.
 
 **AMOUNT**, under AURA at the left of the effects, sets how strongly the listeners respond (OFF to 100).
 Each voice stands where its PAN puts it, across a stage of about 3 m: a player's sound reaches a listener
 later (343 m/s) and fainter the further apart they are. A listener rings where its own modes meet the
 players' notes, so struck bodies with a long RING (bowls, gongs, glass) sing most; a wind makes a faint
-listener. The sound goes one way only: listeners hear the senders and the listeners before them (by voice
-number), never the other way, and a listener passes nothing onto the bridge, so nothing can feed back.
+listener. BOTH is gentler than LISTEN: with all five voices on it, a drone thickens and its quiet voices come
+forward. The sound goes one way through the air, so it never comes back round: a BOTH voice hears the SEND voices and
+the BOTH voices before it (by voice number); a LISTEN voice hears all of those and the LISTEN voices before
+it. Voice 1 on BOTH therefore hears only voices on SEND. The stage above AMOUNT draws who hears whom.
 With every voice on SEND, AURA does nothing. Delay, reverb and binaural come after, on everything.
 `tools/proto/air_sweep.c` checks hundreds of random combinations for runaway; `air_requested.c` renders
 example ensembles.
@@ -543,8 +546,8 @@ start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the n
 interface with more than one clock source, the MCHStreamer: its own or its ADAT input's; NOT LOCKED when the
 source has no signal); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
 `JD_DRIVER` and `JD_BUFFER` in `launch.sh` still win. Under JAFFEDRONE, Jaffedrone's own row:
-**ROUTING** (left / right step its presets, A opens the routing page), kept in `jaffedrone_routing.cfg`; see
-*Routing* below.
+**ROUTING** (left / right step its presets, A opens the ROUTING page: the inputs, their effects, and where
+everything goes); see *Routing* below.
 
 **Combos:** holding R2 (or L2) and pressing another button is an edit, as listed above. On PLAY, R2 held alone
 bows; once R2 is used for an edit the bow lifts (in LATCH, the string goes back as it was).
@@ -653,30 +656,65 @@ can use USB audio and MIDI gear on the same hub, and one that follows a drum mac
 take it back when it is unplugged. `JD_AUDIO=internal` keeps the speaker; `JD_AUDIO=<name>` picks a device
 by name (the log lists what was opened).
 
-**Routing:** on an interface with more outputs than two (the MCHStreamer's 8 over ADAT, a MixPre), each string
-can have an output of its own, to record or mix the five apart. It is brickio's routing page, the same page as in
-the other TrimUI apps: hold MENU for the audio pop-up, choose **ROUTING** and press A (left / right on the row
-step the presets without opening it). On the page, up / down choose a row, left / right change it, A steps it on,
-B closes it. Kept in `jaffedrone_routing.cfg`; an older Jaffedrone's MULTICHANNEL ON becomes STEMS the first time.
+**Routing:** what comes in, through which effects, and where it all goes, on a page of its own: hold MENU for the
+audio pop-up, choose **ROUTING** and press A (left / right on the row step the presets without opening it). It
+belongs to the Brick, not to the song, and is kept in `jaffedrone_routing.cfg` and `jaffedrone_inputs.cfg`.
 
-| Preset | outputs |
+L1 / R1 (or left / right) choose the source: the **DRONE**, the **INPUTS**, the **STRINGS**. Up / down choose a
+row, B / X change it (hold L2 for one step at a time), R2 + B / X change an effect's amount, START + X is the
+help, MENU goes back. START still starts and stops the drone. Beside the list: every source, its effects and its
+output at once, how loud each input comes in, and the inputs' load.
+
+| Preset | |
 |---|---|
-| **MIX ONLY** | the mix on OUT CH's pair (1-2 at first), exactly as before (the default) |
-| **STEMS** | the mix on OUT CH's pair; 3, 4, 5, 6, 7 strings 1-5, each mono; 8 silent |
+| **MIX ONLY** | the drone alone, the mix on OUT CH's pair (1-2 at first): the default, exactly as before |
+| **STEMS** | the same, and strings 1-5 on outputs 3-7, each mono |
+| **THROUGH** | the interface's input in plain stereo, with the drone |
+| **SEND FX** | the input through BODY, SYMP, AURA GONG and BINAURAL, WET ONLY: for a mixer's send and return |
+| **RESONATOR** | the same effects with the input itself heard too |
 
-Or each string's **OUT** on its own: MAIN OUT (the mix only), one channel (1-8), or a pair (the string, mono, on
-both sides).
+**An input:** IN (MAIN is the pop-up's IN CH pair, or a pair of its own), LEVEL (80 is as it comes), its effects in
+order, DRY SOUND (ON, or WET ONLY) and OUT (the main mix, a pair or channel of its own, or the drone's own
+effects). With no effect it is plain stereo. **STANDARD** is one stereo input with up to five effects; **MULTI** up
+to five inputs, each a pair or one channel, with up to three effects each, for an interface with many inputs (8 at
+most; the page offers the ones it has).
+
+| Effect | what it does | from the song |
+|---|---|---|
+| BODY | the wood of an instrument's body | its TYPE |
+| SYMP | sympathetic strings, tuned to the drone's notes | their RING |
+| AURA BOWL, GONG, GLASS | singing bowls, gongs or glass on the drone's five notes, set ringing by the sound | the notes |
+| BINAURAL | the two ears a beat apart (headphones) | BEAT (5 Hz while it is OFF) and MODE |
+| DELAY | echoes from side to side | TIME and FEEDBK |
+| REVERB | the room | TIME and TONE |
+
+- An input's effects are its own: they sound with the drone stopped, and never reach the drone. Each hears all that
+  comes before it, so the order matters. SYMP and AURA follow the chords.
+- On a mixer's send (a Bluebox, say): its send into the interface, the interface's output back into a stereo channel,
+  SEND FX. The drone is in what comes back too, while it plays: leave it stopped, or put the DRONE's OUT on another pair
+  or OFF. Keep that return channel's own send down, or it feeds back.
+- An input comes back after the interface's own latency, without the drone's render ahead. OUT to the drone's effects
+  (its sympathetic strings, delay and reverb, mono, never heard dry) is about 11 ms later. That is what the pop-up's old
+  INPUT row was: a level set there is input 1 with this OUT.
+- The interface's inputs are opened at the start, and only if one is in use: the first one turned on comes in at the
+  next start (the page says INPUTS OPEN AT NEXT START). With none, the sound is exactly as without this page.
+- The inputs are made on the audio thread's core. LOAD on the page (and in the log) says how much of its time they
+  take; in red, past 60%, use fewer effects.
+
+**The drone:** the order of its own effects (SYMP, BODY, BINAURAL, DELAY, REVERB at first; how much of each is on
+SOUND and MIX) and its OUT: the main mix, a pair of its own, or OFF.
+
+**The strings:** each string's OUT on its own: MAIN MIX (the mix only), one channel (1-8), or a pair (the string,
+mono, on both sides).
 
 - Each string's output is the string alone, dry: its sound as it goes into the mix (pan in the middle), without
   the sympathetic strings, body, delay and reverb, which stay in the mix. It goes through the same loudness,
   leveller and MASTER as the mix and lines up with it sample for sample, so the outputs sum and record
   together cleanly. The MIDI keys' voices stay in the mix only.
 - The strings stay in the mix too: OUT CH sounds the same with any routing. But where a string's own output is
-  on OUT CH's pair, it takes it over and the mix isn't sent.
-- On an interface with fewer outputs a string whose channel it hasn't is in the mix only (the page says NOT HERE:
-  INTO MAIN). Swapping interfaces while it plays is followed at once; a change of routing dips the sound for
-  10 ms instead of clicking.
-- Jaffedrone has no input, so there is nothing to choose for one.
+  on the mix's pair, it takes it over and the mix isn't sent.
+- On an interface with fewer outputs, a string or an input whose channel it hasn't is in the main mix. Swapping
+  interfaces while it plays is followed at once; a change of routing dips the sound for 10 ms instead of clicking.
 - Only on brickio's path (not `JD_AUDIO_PATH=sdl`).
 
 ## Brick Pro: the sticks
@@ -727,6 +765,7 @@ The A133P has four Cortex-A53 cores and 1 GB of memory. Jaffedrone uses them thi
 - **The effects** that only hear the voices (sympathetic strings, body, binaural, TONE, delay, reverb,
   leveller, master) are made on core 3, one block behind. The busiest core does about 40% less than one
   core making everything, and the sound is the same, sample for sample (the harness checks it).
+- **The inputs' effects** (ROUTING) are made on the audio thread itself, after the drone, so an input isn't held up.
 - **The screen, the system and MIDI** share cores 0 and 1, below the sound.
 - **Memory** is locked, so the sound never waits for a page to be read back in.
 

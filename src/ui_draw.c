@@ -84,7 +84,7 @@ static void name_value(int x, int y, int w, const char *name, const char *val, u
 }
 
 /* a parameter row: name left, value right, bar along the bottom. part: 0 a cell of one setting; 1 or 2: a pair, its first or its second shown (two marks at the bar's end) */
-static void param_row(int x, int y, int w, int h, int sel, int on, const char *name, const char *val,
+void param_row(int x, int y, int w, int h, int sel, int on, const char *name, const char *val,
                       float t, int bipolar, uint32_t col, int part)
 {
     chamfer(x, y, w, h, 7, sel ? gfx_mix(C_PANEL2, col, 0.18f) : C_PANEL);
@@ -286,6 +286,11 @@ static void draw_footer(void)
         h = "L2+ ^v:STEPS <>:RATE B:FEEL X/Y:ROTATE A:MUTE";
     else if (page == PAGE_PLAY && held[BTN_R2])
         h = "R2+ X/Y:RING CHANCE <>:SCALE ^v:TONE A/B:BODY";
+    footer_draw(h);
+}
+
+void footer_draw(const char *h)
+{
     gfx_fill(0, FOOTER_Y, SCREEN_W, SCREEN_H - FOOTER_Y, C_PANEL);
     gfx_fill(0, FOOTER_Y, 4, SCREEN_H - FOOTER_Y, C_COPPER);
     /* at the left the page's hints (54 characters fit), or a message while it shows: over the page it would
@@ -627,23 +632,26 @@ static void draw_mix(void)
         roof(x, MIX_FX_Y + k * 3, w, MIX_FXC_Y - 4 - MIX_FX_Y - k * 3, 6, C_PANEL);
         gfx_text(x + 10, MIX_FX_Y + k * 3 + 3, names[c], col, FONT_SMALL);
         int gx = x + 12, gy = MIX_FX_Y + 32, gw = w - 24, gh = 26;
-        if (c == 3) { /* the stage: players (discs) sounding to listeners (rings) */
-            float a = song.fx[FX_AIR] / 100.f;
+        if (c == 3) { /* the stage: players (discs), listeners (rings) and those that do both, who hears whom joined */
+            static const float at[4] = {[AIR_SENDS] = 0.15f, [AIR_BOTH] = 0.5f, [AIR_LISTENS] = 0.85f, [AIR_OUT] = 0.15f};
+            float a = song.fx[FX_AIR] / 100.f, sx[NS], sy[NS];
+            for (int s = 0; s < NS; s++)
+                sx[s] = gx + gw * (0.5f + song.sp[s][SP_PAN] / 100.f), sy[s] = gy + gh * at[song.sp[s][SP_LISTEN]];
             for (int s = 0; s < NS; s++)
                 for (int l = 0; l < NS; l++)
-                    if (a > 0.f && song.sp[s][SP_LISTEN] == AIR_SENDS && song.sp[l][SP_LISTEN] == AIR_LISTENS && song.on[s] &&
-                        song.on[l]) {
-                        float x0 = gx + gw * (0.5f + song.sp[s][SP_PAN] / 100.f), x1 = gx + gw * (0.5f + song.sp[l][SP_PAN] / 100.f);
-                        gfx_line(x0, gy + gh * 0.3f, x1, gy + gh * 0.75f, 1.f, gfx_mix(C_PANEL2, scol[s], 0.3f + 0.6f * a));
-                    }
+                    if (a > 0.f && song.on[s] && song.on[l] && engine_air_hears(l, s))
+                        gfx_line(sx[s], sy[s], sx[l], sy[l], 1.f, gfx_mix(C_PANEL2, scol[s], 0.3f + 0.6f * a));
             for (int s = 0; s < NS; s++) {
-                float px = gx + gw * (0.5f + song.sp[s][SP_PAN] / 100.f);
-                if (song.sp[s][SP_LISTEN] == AIR_LISTENS)
-                    gfx_ring(px, gy + gh * 0.75f, 4.5f, 1.6f, song.on[s] ? scol[s] : C_DIM);
-                else if (song.sp[s][SP_LISTEN] == AIR_SENDS)
-                    gfx_disc(px, gy + gh * 0.3f, 4.5f, song.on[s] ? scol[s] : C_DIM);
-                else /* out of the air */
-                    gfx_fill((int)px - 4, (int)(gy + gh * 0.3f), 8, 2, C_DIM);
+                int how = song.sp[s][SP_LISTEN];
+                uint32_t vc = song.on[s] ? scol[s] : C_DIM;
+                if (how == AIR_OUT) { /* out of the air */
+                    gfx_fill((int)sx[s] - 4, (int)sy[s], 8, 2, C_DIM);
+                    continue;
+                }
+                if (how != AIR_LISTENS)
+                    gfx_disc(sx[s], sy[s], how == AIR_BOTH ? 2.5f : 4.5f, vc);
+                if (how != AIR_SENDS)
+                    gfx_ring(sx[s], sy[s], how == AIR_BOTH ? 5.5f : 4.5f, 1.6f, vc);
             }
             continue;
         }
@@ -1186,6 +1194,11 @@ void ui_draw(uint32_t *fb)
         draw_header();
         help_draw();
         draw_toast();
+        return;
+    }
+    if (ui_route_is_open()) {
+        route_draw();
+        draw_update();
         return;
     }
     if (page == PAGE_PLAY && quiet) {

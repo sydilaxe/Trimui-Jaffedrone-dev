@@ -15,6 +15,7 @@
 #include "ahead.h"
 #include "midi.h"
 #include "route.h"
+#include "inputs.h"
 #include "sticks.h"
 #include "engine.h"
 #include "gfx.h"
@@ -364,6 +365,244 @@ static void sim_sync(int echo, double *mean_ms, double *worst_ms, float *delay)
     *delay = sync_status()->delay_ms;
     engine_set_rate(1.0);
     sync_core_init(wifi_clock(), 1);
+}
+
+/* the inputs' chains: secs of a test sound (plucked notes, the first half only) through in_cfg, in blocks of an odd size */
+static float in_drone_e;
+static void in_drone(const float *mono, int frames)
+{
+    for (int i = 0; i < frames; i++)
+        in_drone_e += mono[i] * mono[i];
+}
+static void in_run(const float *in, float *o, int ich, int och, int frames, int blk)
+{
+    memset(o, 0, sizeof(float) * (size_t)och * (size_t)frames);
+    inputs_publish(&in_cfg);
+    for (int i = 0; i < frames; i += blk) {
+        int n = frames - i < blk ? frames - i : blk;
+        inputs_process(in + (size_t)i * ich, ich, o + (size_t)i * och, och, n, 0, 0, in_drone);
+    }
+}
+static double in_rms(const float *x, int ch, int nch, int a, int b, float *peak)
+{
+    double e = 0;
+    float p = 0;
+    for (int i = a; i < b; i++) {
+        float v = x[(size_t)i * nch + ch];
+        if (!isfinite(v))
+            v = 1e6f; /* fails whatever is wanted */
+        e += v * v, p = fmaxf(p, fabsf(v));
+    }
+    if (peak)
+        *peak = p;
+    return sqrt(e / (b - a));
+}
+static void route_press(int b, int n)
+{
+    while (n-- > 0)
+        press(b);
+}
+static void test_inputs(const char *out, uint32_t *fb)
+{
+    enum { ICH = 8, OCH = 8, N = RATE * 12 };
+    float *in = calloc((size_t)N * ICH, sizeof(float)), *o = malloc(sizeof(float) * (size_t)N * OCH),
+          *o2 = malloc(sizeof(float) * (size_t)N * OCH);
+    song_default();
+    engine_init(RATE);
+    for (int i = 0; i < N / 2; i++) /* a note of the drone's a quarter second, a little different on each channel */
+        for (int c = 0; c < ICH; c++) {
+            static const int nt[4] = {45, 52, 57, 64};
+            float t = (i % (RATE / 4)) / (float)RATE, w = 6.2831853f * 440.f * exp2f((nt[i / (RATE / 4) % 4] + c - 69) / 12.f) * t;
+            in[(size_t)i * ICH + c] = 0.3f * expf(-6.f * t) * (sinf(w) + 0.5f * sinf(2.f * w) + 0.3f * sinf(3.f * w));
+        }
+    /* plain stereo: the input's own samples; its pair and no other; all OFF: nothing touched */
+    inputs_default(&in_cfg);
+    inputs_init(RATE);
+    in_run(in, o, ICH, OCH, RATE, 100);
+    int off = in_rms(o, 0, OCH, 0, RATE, NULL) == 0;
+    in_cfg.c[0].in = UAR_IN_PAIR + 1, in_cfg.c[0].out = UAR_OUT_PAIR + 2;
+    in_run(in, o, ICH, OCH, RATE * 2, 100);
+    int through = 1, alone = 1;
+    for (int i = RATE; i < RATE * 2; i++)
+        for (int c = 0; c < OCH; c++) {
+            float v = o[(size_t)i * OCH + c];
+            if (c == 4 || c == 5)
+                through &= v == in[(size_t)i * ICH + c - 2];
+            else
+                alone &= v == 0.f;
+        }
+    /* every effect alone, all up, wet only: it sounds, never runs away, rings out, is silent in the end */
+    int fine = 1;
+    for (int f = IF_BODY; f < NIF; f++) {
+        float p1, p2;
+        inputs_default(&in_cfg);
+        in_cfg.c[0].in = UAR_IN_MAIN, in_cfg.c[0].wet = 1, in_cfg.c[0].fx[2] = (unsigned char)f, in_cfg.c[0].amt[2] = 100;
+        inputs_init(RATE);
+        in_run(in, o, ICH, OCH, N, 128);
+        double on = in_rms(o, 0, OCH, RATE, N / 2, &p1), end = in_rms(o, 0, OCH, N - RATE, N, &p2);
+        int ok = on > 0.01 && on < 0.5 && p1 <= 1.f && end < on * 0.5;
+        if (!ok)
+            printf("input effect %s: rms %.4f peak %.2f, at the end %.5f\n", inputs_fx_name(f), on, p1, end);
+        fine &= ok;
+    }
+    /* WET ONLY: an echo without the sound itself, and with no effect silence; ON: both */
+    inputs_default(&in_cfg);
+    in_cfg.c[0].in = UAR_IN_MAIN, in_cfg.c[0].wet = 1, in_cfg.c[0].fx[0] = IF_DELAY, in_cfg.c[0].amt[0] = 100;
+    inputs_init(RATE);
+    in_run(in, o, ICH, OCH, RATE / 4, 64); /* before the first echo */
+    int wet = in_rms(o, 0, OCH, 0, RATE / 4, NULL) == 0;
+    in_cfg.c[0].fx[0] = IF_NONE;
+    inputs_init(RATE);
+    in_run(in, o, ICH, OCH, RATE, 64);
+    wet &= in_rms(o, 0, OCH, 0, RATE, NULL) == 0;
+    /* MULTI: five inputs, one channel each, to a channel each; three effects each; the block's size changes nothing */
+    inputs_default(&in_cfg);
+    in_cfg.multi = 1;
+    for (int i = 0; i < NIN; i++) {
+        InChain *h = &in_cfg.c[i];
+        h->in = (unsigned char)(UAR_IN_CH + i), h->out = (unsigned char)(UAR_OUT_CH + i);
+        h->fx[0] = IF_SYMP, h->fx[1] = IF_GONG, h->fx[2] = IF_REVERB, h->fx[3] = IF_BODY;
+    }
+    inputs_init(RATE);
+    clock_t t0 = clock();
+    in_run(in, o, ICH, OCH, RATE * 4, 128);
+    double cost = (double)(clock() - t0) / CLOCKS_PER_SEC / 4;
+    int five = 1;
+    for (int c = 0; c < OCH; c++)
+        five &= (in_rms(o, c, OCH, RATE, RATE * 4, NULL) > 0.02) == (c < NIN);
+    in_cfg.c[2].in = UAR_IN_CH + 7; /* a change while it plays: no jump past what the sound itself has */
+    float *mid = o2;
+    in_run(in + (size_t)RATE * ICH, mid, ICH, OCH, RATE / 2, 128);
+    five &= in_rms(mid, 2, OCH, RATE / 4, RATE / 2, NULL) > 0.02;
+    /* into the drone's effects: handed over, on no output */
+    inputs_default(&in_cfg);
+    in_cfg.c[0].in = UAR_IN_MAIN, in_cfg.c[0].out = IN_OUT_DRONE;
+    inputs_init(RATE);
+    in_drone_e = 0;
+    in_run(in, o, ICH, OCH, RATE, 128);
+    int todrone = in_drone_e > 1.f;
+    for (int c = 0; c < OCH; c++)
+        todrone &= in_rms(o, c, OCH, 0, RATE, NULL) == 0;
+    /* two channels, one, none: nothing written past them; a missing output goes to the main mix */
+    in_cfg.c[0].out = UAR_OUT_CH + 6, in_cfg.c[0].in = UAR_IN_CH + 5;
+    int small = 1;
+    for (int och = 1; och <= 2; och++) {
+        inputs_init(RATE);
+        o[och * 512] = 77.f;
+        inputs_publish(&in_cfg);
+        memset(o, 0, sizeof(float) * (size_t)och * 512);
+        inputs_process(in, 1, o, och, 512, 3, 3, NULL);
+        inputs_process(NULL, 0, o, och, 512, 0, 0, NULL);
+        small &= o[och * 512] == 77.f;
+    }
+    /* kept in the file; nonsense in it put right */
+    InputsCfg was;
+    inputs_default(&in_cfg);
+    in_cfg.multi = 1, in_cfg.drone_out = UAR_OUT_PAIR + 1, in_cfg.order[0] = 3, in_cfg.order[3] = 0;
+    in_cfg.c[4] = (InChain){UAR_IN_CH + 6, IN_OUT_DRONE, 33, 1, {IF_GLASS, 0, IF_DELAY, 0, 0}, {1, 2, 3, 4, 5}};
+    was = in_cfg;
+    int kept = inputs_save(&in_cfg, "build/test/inputs_test.cfg");
+    inputs_default(&in_cfg);
+    kept &= inputs_load(&in_cfg, "build/test/inputs_test.cfg") && !memcmp(&was, &in_cfg, sizeof was);
+    FILE *bad = fopen("build/test/inputs_test.cfg", "w");
+    fprintf(bad, "jdinputs 1\ndrone=99 1 1 1 1 1\ninput=1 200 900 7 5:50 4:50 99:50 2:50 2:50\n");
+    fclose(bad);
+    kept &= inputs_load(&in_cfg, "build/test/inputs_test.cfg") && in_cfg.drone_out == UAR_OUT_MAIN && in_cfg.order[4] == 4 &&
+            in_cfg.c[0].in == UAR_IN_OFF && in_cfg.c[0].out == UAR_OUT_MAIN && in_cfg.c[0].level == 100;
+    int one_each = 1;
+    for (int k = 0; k < NSLOT; k++)
+        one_each &= inputs_fx_free(&in_cfg.c[0], k, in_cfg.c[0].fx[k]);
+    remove("build/test/inputs_test.cfg");
+    printf("inputs: OFF adds nothing %d, plain stereo the same samples %d on its own pair only %d, every effect sounds and dies "
+           "away %d, WET ONLY %d, five at once %d, into the drone's effects %d, few channels %d, kept in the file %d (want 1s)\n",
+           off, through, alone, fine, wet, five, todrone, small, kept && one_each);
+    printf("inputs: five with three effects each take %.1f%% of this machine's core\n", cost * 100);
+
+    /* the drone's effects in another order: heard, back to the usual the same as ever */
+    static int16_t a[3][RATE * 2 * 2], pcm[2 * 480];
+    static const unsigned char usual[NDFX] = {0, 1, 2, 3, 4}, turned[NDFX] = {4, 3, 2, 1, 0};
+    int loud = 0;
+    for (int k = 0; k < 3; k++) {
+        song_default();
+        song.fx[FX_DMIX] = 60, song.fx[FX_VSEND] = 60, song.fx[FX_BODY] = 60, song.fx[FX_SCOUNT] = 8;
+        engine_set_fx_order(k == 1 ? turned : usual);
+        engine_init(RATE);
+        engine_set_playing(1);
+        for (int i = 0; i < RATE; i += 480) /* the change's dip, and time to settle */
+            engine_render(pcm, 480);
+        engine_init(RATE);
+        engine_set_playing(1);
+        for (int i = 0; i < RATE * 2; i += 480)
+            engine_render(a[k] + 2 * i, 480);
+        for (int i = 0; i < RATE * 4; i++)
+            loud |= abs(a[k][i]) > 32700;
+    }
+    printf("drone's effects: turned round it changes %d, turned back the same %d, never clipping %d (want 1s)\n",
+           memcmp(a[0], a[1], sizeof a[0]) != 0, memcmp(a[0], a[2], sizeof a[0]) == 0, !loud);
+    engine_set_fx_order(usual);
+
+    /* the page: the presets, a chain made by hand, MULTI, back */
+    song_default();
+    while (ui_page() != PAGE_PLAY)
+        press(BTN_R1);
+    inputs_default(&in_cfg);
+    route_default(&route_r);
+    ui_route_now(&(UiRouteNow){8, 8, 0, 0, 1, 1, 0.12f});
+    ui_route_open(1);
+    for (int i = 0; i < 5; i++)
+        ui_tick(1000); /* any message has gone */
+    int pg = !strcmp(ui_route_preset_name(), "MIX ONLY");
+    press(BTN_RIGHT); /* PRESET */
+    route_press(BTN_X, 4);
+    pg &= !strcmp(ui_route_preset_name(), "RESONATOR") && in_cfg.c[0].fx[0] == IF_BODY && in_cfg.c[0].in == UAR_IN_MAIN;
+    press(BTN_R1);
+    route_press(BTN_DOWN, 3); /* IN, LEVEL, EFFECT 1 */
+    in_run(in, o, ICH, OCH, RATE, 128);
+    shot(out, "routing", fb);
+    ui_button(BTN_R2, 1);
+    press(BTN_X);
+    shot(out, "routing_amount", fb);
+    ui_button(BTN_R2, 0);
+    pg &= in_cfg.c[0].amt[0] == 45 && in_cfg.c[0].fx[0] == IF_BODY && !strcmp(ui_route_preset_name(), "CUSTOM");
+    press(BTN_X); /* the next effect no other slot has */
+    pg &= in_cfg.c[0].fx[0] == IF_DELAY;
+    ui_button(BTN_START, 1), press(BTN_X), ui_button(BTN_START, 0);
+    pg &= ui_help_open();
+    shot(out, "routing_help", fb);
+    press(BTN_A);
+    pg &= !ui_help_open() && ui_route_is_open() && in_cfg.c[0].fx[0] == IF_DELAY;
+    ui_route_preset_step(1), ui_route_preset_step(-1);
+    pg &= !strcmp(ui_route_preset_name(), "CUSTOM") && in_cfg.c[0].fx[0] == IF_DELAY; /* made by hand: not lost */
+    press(BTN_L1);
+    shot(out, "routing_drone", fb);
+    press(BTN_UP);
+    press(BTN_X); /* EFFECT 2: BODY to BINAURAL, which takes the third place */
+    pg &= in_cfg.order[1] == DFX_BINAURAL && in_cfg.order[2] == DFX_BODY;
+    in_cfg = was;
+    in_cfg.order[0] = 0, in_cfg.order[3] = 3;
+    for (int i = 0; i < 4; i++) {
+        in_cfg.c[i].in = (unsigned char)(i == 1 ? UAR_IN_PAIR + 1 : UAR_IN_CH + (i ? i + 2 : 0));
+        in_cfg.c[i].fx[0] = (unsigned char)(IF_SYMP + i), in_cfg.c[i].fx[1] = IF_BINAURAL, in_cfg.c[i].fx[2] = IF_REVERB;
+    }
+    route_press(BTN_R1, 2);
+    in_run(in, o, ICH, OCH, RATE, 128);
+    shot(out, "routing_multi", fb);
+    route_press(BTN_R1, 9);
+    shot(out, "routing_strings", fb);
+    press(BTN_X);
+    pg &= route_r.l[1].out == UAR_OUT_PAIR || route_r.l[0].out == UAR_OUT_PAIR || route_r.l[2].out == UAR_OUT_PAIR ||
+          route_r.l[3].out == UAR_OUT_PAIR || route_r.l[4].out == UAR_OUT_PAIR;
+    route_press(BTN_UP, 9);
+    press(BTN_LEFT), press(BTN_B);
+    pg &= !in_cfg.multi;
+    press(BTN_MENU);
+    pg &= !ui_route_is_open() && !ui_quit_requested() && ui_page() == PAGE_PLAY;
+    printf("routing page of its own: presets, effects and amounts, help, a routing by hand kept, the drone's order, MULTI, back: %d\n", pg);
+    inputs_default(&in_cfg);
+    route_default(&route_r);
+    song_default();
+    engine_init(RATE);
+    free(in), free(o), free(o2);
 }
 
 int main(int argc, char **argv)
@@ -4021,6 +4260,49 @@ int main(int argc, char **argv)
                sing[0], sing[1], sing[1] > 0.02f && sing[0] < 1e-4f, refused == 2);
     }
 
+    /* AURA, BOTH: whatever the voices are set to, the sound never comes back round through the air; a voice
+     * that plays and hears changes, the SEND voice it hears doesn't, and at AMOUNT 0 it plays as on SEND */
+    {
+        extern float engine_vout_pk[NS];
+        int round = 0, same0 = 1, changed = 0;
+        float pk[3][NS];
+        song_default();
+        for (int k = 0; k < 1024; k++) { /* every setting of the five voices */
+            int h[NS][NS];
+            for (int v = 0; v < NS; v++)
+                song.sp[v][SP_LISTEN] = k >> (2 * v) & 3;
+            for (int i = 0; i < NS; i++)
+                for (int j = 0; j < NS; j++)
+                    h[i][j] = engine_air_hears(i, j);
+            for (int m = 0; m < NS; m++)
+                for (int i = 0; i < NS; i++)
+                    for (int j = 0; j < NS; j++)
+                        h[i][j] |= h[i][m] && h[m][j];
+            for (int i = 0; i < NS; i++)
+                round += h[i][i];
+        }
+        static int16_t a[3][RATE * 4 * 2];
+        for (int k = 0; k < 3; k++) { /* all on SEND; BOTH at AMOUNT 0; BOTH at 100 */
+            song_default();
+            song.gp[GP_CHANGES] = 0;
+            song.sp[0][SP_VOICE] = 1 + EX_FLUTE;
+            for (int v = 0; v < NS; v++)
+                song.on[v] = 1, song.sp[v][SP_LISTEN] = v && k ? AIR_BOTH : AIR_SENDS;
+            song.fx[FX_AIR] = k == 2 ? 100 : 0;
+            song.fx[FX_SYMP] = 0; /* COUPLE off: only the air joins them */
+            engine_init(RATE);
+            engine_set_playing(1);
+            memset(engine_vout_pk, 0, sizeof engine_vout_pk);
+            engine_render(a[k], RATE * 4);
+            memcpy(pk[k], engine_vout_pk, sizeof pk[k]);
+        }
+        same0 = !memcmp(a[0], a[1], sizeof a[0]);
+        for (int v = 1; v < NS; v++)
+            changed += pk[2][v] != pk[1][v];
+        printf("aura both: comes back round %d, at amount 0 as on SEND %d, the SEND voice untouched %d, voices changed %d of 4\n",
+               round, same0, pk[2][0] == pk[1][0], changed);
+    }
+
     /* skipping silent struck modes: the same sound with and without, and
      * cheaper once a struck body has rung down (no bow, struck now and then,
      * strings ringing beside it into the sympathetic strings) */
@@ -4242,6 +4524,22 @@ int main(int argc, char **argv)
         printf("help: START + X opens it %d over the page %d, a press closes it and does nothing else %d: %d\n", open,
                page_kept, closed, open && page_kept && closed);
     }
+    /* AURA on MIX, a voice on each setting: the stage draws who hears whom */
+    {
+        song_default();
+        static const int how[NS] = {AIR_SENDS, AIR_BOTH, AIR_LISTENS, AIR_OUT, AIR_LISTENS};
+        for (int v = 0; v < NS; v++)
+            song.sp[v][SP_LISTEN] = how[v];
+        song.fx[FX_AIR] = 60;
+        while (ui_page() != PAGE_MIX)
+            next_page();
+        for (int i = 0; i < 5; i++)
+            ui_tick(1000); /* any message has gone */
+        shot(out, "mix_aura", fb);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        song_default();
+    }
     /* sound snapshots (MIX): START + L2 stores A, START + R2 B; MORPH between them moves a level
      * smoothly and a voice at halfway; A on MORPH crossfades over FADE (1 bar); a hand edit stays while
      * MORPH stands still; they go into the song file and come back; the notes and rings are not in them */
@@ -4427,6 +4725,7 @@ int main(int argc, char **argv)
                "the same %d; drone stopped: heard %.4f, a tail %.4f, then %.5f (1: %d): %d\n",
                same0, differs, meters_same, e_on, e_tail, e_late, effects, same0 && differs && meters_same && effects);
     }
+    test_inputs(out, fb);
     /* NOTE OUT (midi.c): string 1's ring hits as notes on channel 3, each sent
      * when it is heard, each let go before it comes again; the rest stay
      * silent, nothing is left sounding at STOP, and with it off nothing is

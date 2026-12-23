@@ -221,9 +221,9 @@ int engine_perc_count(const Song *g);  /* how many voices are struck */
 extern int engine_perc_skip;  /* skip struck modes that have died away (on; off only in tests) */
 extern float engine_air; /* AIR: how strongly listeners hear (0 .. 1, from FX_AIR) */
 extern int engine_listen;           /* AIR: a bit for each listening voice (from SP_LISTEN) */
-enum { AIR_LISTEN, AIR_FLOW };
-enum { AIR_SENDS, AIR_LISTENS, AIR_OUT }; /* SP_LISTEN: a voice plays into the air, only listens, or stays out */
-extern int engine_air_mode;         /* AIR: AIR_LISTEN (used) or AIR_FLOW (kept for later, not exposed) */
+/* SP_LISTEN: a voice plays into the air, only listens, stays out, or plays and hears the others too */
+enum { AIR_SENDS, AIR_LISTENS, AIR_OUT, AIR_BOTH };
+int engine_air_hears(int a, int b); /* AURA: voice a hears voice b (by their settings; one way only) */
 extern int engine_perc_cache; /* keep struck modes between sub-blocks (on; off only in tests) */
 int engine_wind_count(const Song *g);  /* how many voices are winds */
 const char *engine_voice_name(int v);  /* an SP_VOICE value: STRING, LIP .. */
@@ -335,6 +335,9 @@ extern volatile int engine_hits_on;
 extern int (*engine_input)(float *mono, int frames);
 extern volatile float engine_input_gain;
 int engine_take_hit(EngineHit *h);
+/* the order the drone's effects come in, a permutation of these (anything else: the usual, as listed) */
+enum { DFX_SYMP, DFX_BODY, DFX_BINAURAL, DFX_DELAY, DFX_REVERB, NDFX };
+void engine_set_fx_order(const unsigned char *order);
 int engine_nscales(void);
 const char *engine_scale_name(int sc);
 const char *engine_chord_name(void); /* the current chord, in the scale's own names */
