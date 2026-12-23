@@ -60,7 +60,7 @@ jobs:
             ls -l $z
             # the self-updater needs cacert.pem for HTTPS; the binary carries Mbed TLS, so its licence goes along
             for f in jaffedrone mux_launch.sh wake_screen.sh sysinfo.sh launch.sh glyph/jaffedrone.svg Jaffedrone-Manual.pdf \
-                cacert.pem LICENSE-mbedtls.txt; do
+                cacert.pem LICENSE-mbedtls.txt LICENSES.txt LICENSE.txt LICENSE-GPL-3.0.txt LICENSE-GPL-2.0.txt; do
               unzip -l $z | grep -q "Jaffedrone/$f$" || { echo "::error::$z has no $f"; exit 1; }
             done
             test "$(unzip -p $z Jaffedrone/DEVICE)" = $d

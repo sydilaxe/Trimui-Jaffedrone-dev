@@ -149,6 +149,7 @@ build/Jaffedrone-mustardos-%.muxapp: build/%/jaffedrone $(APP)/splash.jdi $(APP)
 	cd "build/mux-$*/$(MUX_APP)" && rm -f *.sav* *.jds log.txt jaffedrone_log.txt* jaffedrone.cfg \
 		jaffedrone_ui.cfg jaffedrone_stick.cfg jaffedrone_audio.cfg jaffedrone_routing.cfg jaffedrone_inputs.cfg midi.cfg chain.cfg sysinfo.txt
 	cp build/$*/jaffedrone docs/Jaffedrone-Manual.pdf "build/mux-$*/$(MUX_APP)/"
+	cp LICENSE "build/mux-$*/$(MUX_APP)/LICENSE.txt" # the app's own code: MIT (LICENSES.txt has the rest)
 	cp $(BIO)/kmod/snd-usb-audio-bk.ko $(BIO)/kmod/usb_f_uac2_bk.ko $(BIO)/kmod/usb_f_midi_bk.ko $(BIO)/kmod/bk-usb-audio.sh "build/mux-$*/$(MUX_APP)/" # brickio's newer USB audio driver (<APP>_DRIVER=bk in launch.sh loads it), and its script
 	echo $* > "build/mux-$*/$(MUX_APP)/DEVICE" # which build: in sysinfo.txt
 	chmod +x "build/mux-$*/$(MUX_APP)/launch.sh" "build/mux-$*/$(MUX_APP)/sysinfo.sh" \
@@ -167,6 +168,7 @@ install: build/$(DEVICE)/jaffedrone $(APP)/splash.jdi $(APP)/LICENSE-mbedtls.txt
 	cp -r $(APP)/. "$(INSTALL_DIR)/"
 	cp -r $(MUX)/. "$(INSTALL_DIR)/"
 	cp build/$(DEVICE)/jaffedrone "$(INSTALL_DIR)/"
+	cp LICENSE "$(INSTALL_DIR)/LICENSE.txt"
 	echo $(DEVICE) > "$(INSTALL_DIR)/DEVICE"
 	sync
 

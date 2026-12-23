@@ -910,3 +910,16 @@ time. The tag sets the version: CI builds the app and the manual with it
 (`make package JD_VERSION=0.11.0`, `make manual JD_VERSION=0.11.0`), so the info screen, the log and the
 manual in the packages show the tag's version, with nothing to change in the source first. A local build
 without `JD_VERSION` shows the one in `src/engine.h`.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The SDL2 headers in `third_party/` are under the zlib licence; see
+`third_party/SDL2-2.30.9-headers/LICENSE.txt`. The font is Noto Sans Mono (SIL OFL 1.1). Mbed TLS and
+`cacert.pem`: see [Build](#build).
+
+**The app you download is under the GPL.** Jaffedrone's own code is MIT, but the program is built with
+[brickio](https://github.com/sydilaxe/Brickio-dev) (`lib/brickio/`), which is under the GNU General Public License,
+version 3 or later, so the built program as a whole is under
+[that licence](dist/Jaffedrone/LICENSE-GPL-3.0.txt). The USB drivers beside it (`.ko`) are Linux kernel modules, under
+[GPL version 2](dist/Jaffedrone/LICENSE-GPL-2.0.txt); their source is in brickio's `kmod/`. The app folder carries the
+licences, and `LICENSES.txt` says what each one covers.
