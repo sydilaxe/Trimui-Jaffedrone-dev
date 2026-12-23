@@ -670,8 +670,8 @@ def build(out):
           side(Brick("song", {"DPAD": 1, "A": 2, "X": 3, "R2": 4, "Y": 4}),
                table([(num(1), "d-pad", "choose a preset slot or a setting"),
                       (num(2), B("A"), "load the preset (your Wi-Fi and output settings stay)"),
-                      (num(3), B("X"), "save the sound and rhythms to the slot"),
-                      (num(4), B("R2") + " + " + B("Y"), "clear the slot, or the chord memory")],
+                      (num(3), B("X"), "save the sound and rhythms to the slot (over a used slot: twice)"),
+                      (num(4), B("R2") + " + " + B("Y"), "clear the slot (twice; once more on the empty slot brings it back), or the chord memory")],
                      widths=(9 * mm, 20 * mm, None)),
                Paragraph("Ten preset slots keep everything: voices, rhythms, scale, effects, the chord memory "
                          "and PLAY MODE.", P),
