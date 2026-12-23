@@ -8,7 +8,8 @@ adds the analog sticks). `make package` zips both as MustardOS application archi
 (`Jaffedrone-mustardos-brick.muxapp` and `-brickpro.muxapp`: the app folder in `Jaffedrone/`, plus
 `dist/mustardos/`: `mux_launch.sh`, `wake_screen.sh`, run through `JD_SCREEN_WAKE` once the window is up as
 the Brick Pro's screen can stay dark on MustardOS, and the list glyph). `make test` renders screenshots and
-audio on the host into `build/test`. Without zig on the path, `pip install ziglang==0.14.1`.
+audio on the host into `build/test`, built with `-funsigned-char` as plain `char` is unsigned on the device: never
+keep a negative number in one. Without zig on the path, `pip install ziglang==0.14.1`.
 
 The engine is `src/engine.c` (the voices, rings and effects), `src/engine_params.c` (the scales and the
 settings' names, ranges and defaults), `src/engine_harmony.c` (the chords) and `src/engine_song.c` (the song file),

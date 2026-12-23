@@ -6,8 +6,6 @@
 #define LOGO_NLETTER 10
 #define LOGO_VALLEY_X 1325
 #define LOGO_VALLEY_Y 104
-#define LOGO_ROOF_L 0
-#define LOGO_ROOF_R 40
 #define LOGO_MAXPT 41
 static const uint16_t logo_start[LOGO_NLETTER + 1] = {0, 31, 38, 48, 58, 70, 90, 111, 152, 162, 174};
 static const int16_t logo_pt[][2] = {

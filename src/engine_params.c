@@ -92,8 +92,6 @@ static const int rate_grid[NRATEFEEL][NRATEVAL] = {
     {-1, 16, 10, 12, 17, -1, -1}, /* dotted: half again */
     {-1, -1, 18, 11, 13, -1, -1}, /* quintuple: five quarters */
 };
-static const char *const feel_names[NRATEFEEL] = {"STRAIGHT", "TRIPLET", "DOTTED", "QUINTUPLE"};
-const char *engine_rate_feel_name(int f) { return feel_names[f < 0 || f >= NRATEFEEL ? 0 : f]; }
 void engine_rate_cell(int r, int *value, int *feel)
 {
     for (int f = 0; f < NRATEFEEL; f++)
@@ -229,7 +227,6 @@ const char *sparam_name(int s, int p)
 const ParamDef *gparam_def(int p) { return &gparams[p]; }
 const ParamDef *lparam_def(int p) { return &lparams[p]; }
 const ParamDef *fparam_def(int p) { return &fparams[p]; }
-const char *sync_mode_name(int m) { return sync_names[m]; }
 const int ppqn_values[NPPQN] = {1, 2, 4, 8, 16, 24, 32};
 int clk_ppqn_value(int i) { return ppqn_values[i]; }
 int engine_nscales(void) { return NSCALE; }

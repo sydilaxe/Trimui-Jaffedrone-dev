@@ -170,14 +170,13 @@ static float bridge, bridge_x1, bridge_hp;
  *           listeners before them (by voice number)
  *   FLOW    every voice hears the voices before it: 1 is heard by 2-5, 2 by
  *           3-5 ... all five interact, nothing comes back round */
-float engine_air = 0.f, engine_room = 0.f; /* 0 .. 1, off by default (room: unused) */
+float engine_air = 0.f; /* 0 .. 1, off by default */
 float air_k[3] = {1.f, 2.f, 2.f}; /* how strongly each family hears the air: string, wind, struck */
 float air_send[3] = {1.f, 1.f, 0.3f}; /* how loudly each sends (a struck body less: it would smother a player) */
 float engine_vout_pk[NS]; /* each voice's loudest sound (after its level), for the tests and the AIR sweep */
 #define AIRN 1024                           /* up to 21 ms of travel: about 7 m */
 static float air_hist[NS][AIRN];
 static int air_w;
-static float room_prev;
 /* body: five resonant modes per channel */
 #define NMODE 5
 static float body_ic[2][NMODE][2];
@@ -1309,7 +1308,6 @@ static int perc_gen; /* a new start: every body works its modes out afresh */
  * four at a time, until the mallet or bow wakes the body again. (Off only
  * to test that skipping changes nothing that can be heard.) */
 int engine_perc_skip = 1;
-unsigned engine_perc_clamps; /* samples a struck voice's limiter clamped (diagnostics) */
 int engine_perc_cache = 1; /* the modes kept between sub-blocks (off only to test it changes nothing) */
 #define PERC_REST 1e-10f /* a mode's energy at rest (|z| 1e-5) */
 
@@ -1512,7 +1510,6 @@ static void perc_tick(String *st, const PercVoice *v, float inj, float *py, floa
     else
         st->lim_g += (1.f - st->lim_g) * (12.5f / sr); /* back up over about 80 ms */
     if (a > PERC_CEIL) {
-        engine_perc_clamps++;
         for (int k = 0; k < cnt; k++)
             st->zr[k] *= 0.998f, st->zi[k] *= 0.998f;
     }
@@ -1640,10 +1637,10 @@ static void wind_setup(WindVoice *v, String *st, const int *P, float hz, float s
     if (ex == EX_LIP)
         loop /= v->reg;
     v->target_period = sound > 0.f ? sr / sound : 0.f;
-    st->f_sound = (ex >= EX_FLUTE && ex != EX_FREE ? f : f) * v->reg;
+    st->f_sound = f * v->reg;
     /* the loss filter's and the wall allpasses' delay at the note itself,
      * so high notes stay in tune */
-    float fs = ex >= EX_FLUTE && ex != EX_FREE ? f * v->reg : ex == EX_LIP ? f * v->reg : f * v->reg;
+    float fs = st->f_sound;
     float w = 6.2831853f * fminf(fs, 0.45f * sr) / sr, c1 = 1.f - v->lpk;
     float lp_delay = atan2f(c1 * sinf(w), 1.f - c1 * cosf(w)) / w, ap_delay = 0.f;
     if (ex >= EX_FLUTE && ex != EX_FREE)
@@ -1772,8 +1769,6 @@ void engine_block_free(EngineBlock *b)
     free(b->m);
     free(b);
 }
-
-int engine_block_frames(const EngineBlock *b) { return b->frames; }
 
 void engine_voices(EngineBlock *b, int frames)
 {
@@ -2655,7 +2650,6 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
             else
                 reverb_tick((post + (dl0 + dr0) * 0.5f * dly_mix) * vsend * VERB_IN * 1.4f, &wl, &wr, fdn_g, fdn_damp,
                             fdn_mv);
-            room_prev = 0.5f * (wl + wr);
             L += wl;
             R += wr;
 
@@ -2810,7 +2804,6 @@ void engine_init(int sample_rate)
     master_g = play_g = 0.f;
     memset(air_hist, 0, sizeof air_hist);
     air_w = 0;
-    room_prev = 0.f;
     perc_gen++;
     fdn_mod = 0.f;
     fdn_w = la_w = 0;

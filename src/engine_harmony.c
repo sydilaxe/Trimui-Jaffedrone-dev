@@ -10,7 +10,6 @@ static char chord_nm[48] = "";
 static char chord_hist[NHIST][48];
 const char *engine_chord_name(void) { return chord_nm; }
 const char *engine_chord_history(int i) { return i == 0 ? chord_nm : i < NHIST ? chord_hist[i] : ""; }
-void name_standing(void);
 
 /* each string keeps to its own register (cents from the root) */
 static const float reg_center[NS] = {-1200.f, 0.f, 700.f, 1200.f, 1900.f};

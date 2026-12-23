@@ -69,7 +69,6 @@ enum { FEEL_SWING, FEEL_LILT, FEEL_DRAG, FEEL_LIMP, NFEEL };
  * SP_LATK: in LATCH, how long a bowed (or blown) string takes to swell in. */
 enum { RING_PLUCK, RING_BOW, NRING };
 #define RING_P(ring, field) (SP_PON + (ring) * 4 + (field)) /* field 0 on, 1 steps, 2 pulses, 3 rotate */
-#define NSOUND SP_PON /* sound params come first */
 /* MOTION: small steps .. bold leaps; HOME: pull back to the tonic; COLOR:
  * sevenths and suspensions; EVOLVE: chance a chord change also nudges a
  * string's rhythm */
@@ -219,9 +218,8 @@ int engine_voice_wind(int s);          /* 1 if voice s is a wind voice */
 int engine_voice_perc(int s);          /* 1 if voice s is a struck voice */
 extern int engine_mallet_lands; /* the dropped mallets' landings after the strike (tests) */
 int engine_perc_count(const Song *g);  /* how many voices are struck */
-extern unsigned engine_perc_clamps; /* samples a struck voice's limiter engaged (diagnostics) */
 extern int engine_perc_skip;  /* skip struck modes that have died away (on; off only in tests) */
-extern float engine_air, engine_room; /* AIR: how strongly listeners hear (0 .. 1, from FX_AIR); room unused */
+extern float engine_air; /* AIR: how strongly listeners hear (0 .. 1, from FX_AIR) */
 extern int engine_listen;           /* AIR: a bit for each listening voice (from SP_LISTEN) */
 enum { AIR_LISTEN, AIR_FLOW };
 enum { AIR_SENDS, AIR_LISTENS, AIR_OUT }; /* SP_LISTEN: a voice plays into the air, only listens, or stays out */
@@ -238,7 +236,6 @@ int clk_ppqn_value(int i); /* GP_PPQN index -> pulses per quarter note */
 void lparam_format(int l, int p, char *b, int n);
 void fparam_format(int p, char *b, int n);
 void note_name(int midi, char *b, int n);
-const char *sync_mode_name(int m);
 
 void engine_init(int sample_rate);
 void engine_render(int16_t *out, int frames);
@@ -251,7 +248,6 @@ void engine_render(int16_t *out, int frames);
 typedef struct EngineBlock EngineBlock;
 EngineBlock *engine_block_new(int max_frames);
 void engine_block_free(EngineBlock *b);
-int engine_block_frames(const EngineBlock *b);
 void engine_voices(EngineBlock *b, int frames);
 void engine_effects(const EngineBlock *b, int16_t *out);
 /* Each string on its own as well (a multichannel interface's outputs 3-7): lanes gets NS floats a frame,
@@ -295,7 +291,7 @@ void engine_unlatch_all(void); /* every string lets go */
 void engine_key_voice(int v, int src, float note);
 int engine_key_sounding(int v);
 void engine_key_vibrato(int v, float semitones); /* MIDI vibrato on key voice v, this deep */
-void engine_hammer_amp(int s, float amp);
+void engine_hammer_amp(int s, float amp); /* engine_hammer this hard (0 .. 1), strings and key voices */
 /* SP_RATE values from shortest to longest: the one dir steps on from r */
 int engine_rate_step(int r, int dir);
 int engine_rate_t24(int r); /* a step of rate r, in 24ths of a beat */
@@ -307,8 +303,7 @@ int engine_rate_at(int rank); /* the rate at that place */
 #define NRATEFEEL 4
 void engine_rate_cell(int r, int *value, int *feel);
 int engine_rate_of(int value, int feel);
-const char *engine_rate_feel_name(int f);
-#define NRATE 19 /* engine_hammer this hard (0 .. 1), strings and key voices */
+#define NRATE 19
 float engine_scale_snap(float note);      /* the nearest note of the song's scale (root and tuning) */
 int engine_latch_state(int v); /* LATCH: how voice v (a string or a key voice) drones now */
 void engine_next_chord(void);  /* the next chord of the progression */

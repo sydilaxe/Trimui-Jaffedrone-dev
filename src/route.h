@@ -19,7 +19,6 @@
 #include "uaroute.h" /* lib/brickio: the routing page every app shares */
 
 #define ROUTE_LANES 5    /* the strings (NS) */
-#define ROUTE_MAXCH 32   /* the most channels brickio hands an app (direct path) */
 
 typedef struct {
     int mix_ch;                  /* the mix's left channel, from 0 (its right is the next); -1: not sent */

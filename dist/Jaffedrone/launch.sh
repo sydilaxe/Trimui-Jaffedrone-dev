@@ -42,7 +42,7 @@ export LD_LIBRARY_PATH="/usr/lib:$LD_LIBRARY_PATH"
 #   JD_AUDIO=internal  always the speaker and headphones (default: a USB audio device when one is plugged in)
 #   JD_AUDIO=<name>    the output device whose name contains <name> (see the log)
 #   JD_MIDI=0          no USB MIDI
-#   JD_MIDI_NOTES=CHANNELS   MIDI channels 1-5 play strings 1-5 (default: notes spread over the strings)
+#   JD_MIDI_NOTES=CHANNELS   MIDI channels 1-5 play strings 1-5 (default: the selected string)
 #   JD_MIDI_CLOCK=0    send no MIDI clock;  JD_MIDI_FOLLOW=0  ignore MIDI clock coming in
 #   JD_LINK=0          leave the bottom USB port alone (no clock link from a leading Brick)
 #   JD_BEND=7          Brick Pro: the left stick bends up to 7 semitones (2 by default)
