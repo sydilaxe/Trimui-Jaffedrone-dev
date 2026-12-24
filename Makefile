@@ -27,9 +27,9 @@ BIO_AUDIO := $(BIO)/usbaudio.c $(BIO)/duplex.c $(BIO)/aring.c $(BIO)/blinkauto.c
           $(BIO)/tune.c $(BIO)/kdrv.c $(BIO)/uapanel.c
 SRC    := src/engine.c src/engine_params.c src/engine_harmony.c src/engine_song.c src/ui.c src/ui_midi.c src/ui_draw.c src/ui_help.c src/gfx.c src/log.c src/route.c src/inputs.c src/ui_route.c $(BIO)/padnav.c $(BIO)/uaroute.c $(BIO)/namepop.c
 HDR    := src/engine.h src/engine_int.h src/ui_int.h src/route.h src/inputs.h src/fx.h src/ui.h src/gfx.h src/log.h src/font_data.h src/logo_data.h $(wildcard $(BIO)/*.h)
-NET    := src/net.c src/update.c # the self-updater, on the device and in build/jd_update
+NET    := lib/brickio/https.c lib/brickio/appupdate.c src/update.c # the self-updater, on the device and in build/jd_update
 PLAT   := src/power.c src/ahead.c src/midi.c src/sticks.c src/main_trimui.c $(BIO_CLOCK) $(BIO_AUDIO)
-PLATH  := src/power.h src/ahead.h src/midi.h src/sticks.h src/net.h src/update.h
+PLATH  := src/power.h src/ahead.h src/midi.h src/sticks.h src/update.h
 # (-funsigned-char: plain char is unsigned on the Brick's aarch64; the host's tests run the same way)
 CFLAGS := -O2 -std=gnu11 -funsigned-char -Wall -Wextra -Wno-missing-field-initializers -fno-math-errno -I$(BIO) \
           -DJD_BRICKIO='"$(shell cat $(BIO)/BRICKIO_VERSION)"' 
@@ -55,38 +55,27 @@ $(APP)/splash.jdi: tools/mksplash.py art/roofline.jpg src/logo_data.h src/ui_dra
 	python3 tools/mksplash.py art/roofline.jpg $@
 
 # a stand-in for the device's libSDL2-2.0.so.0, to link against (the device has the real one)
-build/sdl2/libSDL2-2.0.so.0: tools/mksdlstub.py src/main_trimui.c $(BIO_AUDIO)
+build/sdl2/libSDL2-2.0.so.0: lib/brickio/tools/mksdlstub.py src/main_trimui.c $(BIO_AUDIO)
 	@mkdir -p build/sdl2
-	python3 tools/mksdlstub.py build/sdl2/sdl2_stub.c src/main_trimui.c $(BIO_AUDIO)
+	python3 lib/brickio/tools/mksdlstub.py build/sdl2/sdl2_stub.c src/main_trimui.c $(BIO_AUDIO)
 	$(ZIG) cc -target $(TARGET) -shared -Wl,-soname,libSDL2-2.0.so.0 -o $@ build/sdl2/sdl2_stub.c
 
 # Mbed TLS (Apache-2.0) for the updater's HTTPS, from a pinned release, not committed; each
-# toolchain builds its own libmbedtls.a from it with tools/mbedtls.mk (as in Columbia Street)
-MBED_VER := 3.6.7
-MBED_SHA := a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6
-MBED_DIR := third_party/mbedtls
-MBED_URL := https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-$(MBED_VER)/mbedtls-$(MBED_VER).tar.bz2
-MBED_SRC := $(MBED_DIR)/.v$(MBED_VER)
-$(MBED_SRC):
-	rm -rf $(MBED_DIR) && mkdir -p $(MBED_DIR)
-	curl -sSL -o $(MBED_DIR).tar.bz2 $(MBED_URL) || wget -qO $(MBED_DIR).tar.bz2 $(MBED_URL)
-	echo "$(MBED_SHA)  $(MBED_DIR).tar.bz2" | sha256sum -c --quiet || (rm -f $(MBED_DIR).tar.bz2; false)
-	tar -xjf $(MBED_DIR).tar.bz2 -C $(MBED_DIR) --strip-components=1
-	rm $(MBED_DIR).tar.bz2
-	touch $@
+# toolchain builds its own libmbedtls.a from it
+include lib/brickio/tools/mbedtls.mk
 
 # the binary carries Mbed TLS, so the app folder carries its licence
 $(APP)/LICENSE-mbedtls.txt: $(MBED_SRC)
 	cp $(MBED_DIR)/LICENSE $@
 
 build/zig/libmbedtls.a: $(MBED_SRC)
-	$(MAKE) -f tools/mbedtls.mk OUT=build/zig MBED_DIR=$(MBED_DIR) \
-		CC="$(ZIG) cc -target $(TARGET) -mcpu=$(CPU)" AR="$(ZIG) ar" MBED_CFLAGS=-O2
+	$(MAKE) -f $(MBED_MK) MBED_OUT=build/zig \
+		CC="$(ZIG) cc -target $(TARGET) -mcpu=$(CPU)" AR="$(ZIG) ar"
 
 build/host/libmbedtls.a: $(MBED_SRC)
-	$(MAKE) -f tools/mbedtls.mk OUT=build/host MBED_DIR=$(MBED_DIR) CC=cc AR=ar MBED_CFLAGS=-O2
+	$(MAKE) -f $(MBED_MK) MBED_OUT=build/host CC=cc AR=ar
 
-DEVICE_CC = $(ZIG) cc -target $(TARGET) -mcpu=$(CPU) $(CFLAGS) -I$(SDL_INC) -I$(MBED_DIR)/include -Isrc
+DEVICE_CC = $(ZIG) cc -target $(TARGET) -mcpu=$(CPU) $(CFLAGS) -I$(SDL_INC) $(MBED_INC) -Isrc
 DEVICE_LINK = build/zig/libmbedtls.a build/sdl2/libSDL2-2.0.so.0 -lm -lpthread -ldl -Wl,--allow-shlib-undefined -s
 
 build/brick/jaffedrone: $(SRC) $(NET) $(PLAT) $(HDR) $(PLATH) build/sdl2/libSDL2-2.0.so.0 build/zig/libmbedtls.a
@@ -98,8 +87,8 @@ build/brickpro/jaffedrone: $(SRC) $(NET) $(PLAT) $(HDR) $(PLATH) build/sdl2/libS
 	$(DEVICE_CC) -DJD_BRICKPRO -o $@ $(SRC) $(NET) $(PLAT) $(DEVICE_LINK)
 
 # the host updater: what the app does on A, from the command line (src/main_update.c)
-build/jd_update: $(NET) src/main_update.c src/engine.h src/net.h src/update.h build/version build/host/libmbedtls.a
-	cc $(CFLAGS) -I$(MBED_DIR)/include -o $@ $(NET) src/main_update.c build/host/libmbedtls.a -lpthread
+build/jd_update: $(NET) src/main_update.c src/engine.h src/update.h build/version build/host/libmbedtls.a
+	cc $(CFLAGS) $(MBED_INC) -o $@ $(NET) src/main_update.c build/host/libmbedtls.a -lpthread
 
 update-test: build/jd_update
 	sh tools/update_test.sh

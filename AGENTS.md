@@ -63,11 +63,11 @@ drawn Brick) ships in both packages. When a function, control or screen is added
 section in `tools/mkmanual.py`, run `make manual` and commit the PDF with the change. CI fails when the
 manual is older than its sources (`mkmanual.py --check`).
 
-The app updates itself from this repo's latest GitHub release (`src/update.c`, `src/net.c` with Mbed TLS,
-`dist/Jaffedrone/cacert.pem`; the same updater as Columbia Street's): releases must be full releases marked
+The app updates itself from this repo's latest GitHub release (brickio's `appupdate` and `https` with Mbed TLS,
+`dist/Jaffedrone/cacert.pem`; the same updater in every app): releases must be full releases marked
 Latest with a `v<number>...` tag higher than the last, and the package names and the `Jaffedrone/` folder in
 them must stay as they are, or installed copies stop finding their updates. An update never writes the
-user's files (`*.sav*`, `*.jds`, `*.cfg`, the logs): keep `keep_users` in `update.c` in step with any new
+user's files (`*.sav*`, `*.jds`, `*.cfg`, the logs): keep `mine` in `src/update.c` in step with any new
 one. `make update-test` (CI runs it) checks it end to end. `mux_launch.sh` holds MustardOS's idle off while
 the app is open (its Idle Mute would stop the sound two minutes after the last press); the block is the
 same in Columbia Street, HI5, RadioScan and Conduit: keep the copies the same.
