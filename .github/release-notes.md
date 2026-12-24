@@ -4,6 +4,24 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**New in 1.4: your own tuning**
+- **A on SCALE** (COMPOSE or SONG) opens the new TUNING page: every note of the scale in cents, moved by a cent, a tenth, or to the
+  nearest pure interval. 2 to 12 notes, and an octave that can be stretched. It is saved in the song and its presets.
+- **Scala files**: put `.scl` files in the `scales` folder, and FILE steps through them, playing each one straight away.
+- An older Jaffedrone opens such a song, but plays it in TIRUS.
+
+**New in 1.4: a body that turns into another**
+- **BLEND** (SOUND), with TYPE 2 as its second setting: the body's resonances slide from one body to the other.
+- **A third LFO** (COMPOSE). TO: BODY sweeps the blend. The LFOs' TARGET is now called TO.
+
+**Also in 1.4**
+- **A clearer RHYTHM page**: headed PLUCK, BOW and GROOVE, with each string's pattern drawn as it plays.
+- **Presets have names**: **Y** on a preset, on the SONG page.
+- **MIDI keys start on their exact moment**, a fixed time after they are played, whatever the buffer.
+- **IPAD USB** also has 4 and 8 channels each way (RECORD 4 CH / 8 CH, SAMPLE 4 CH / 8 CH).
+- Another Brick can listen to this one: LISTEN on the other apps' new BRICK AUDIO row.
+- The updater is now the one every sydilaxe app shares. It takes over from the update after this one.
+
 **Fixed in 1.3: a crash, and garbled settings on RHYTHM and SOUND**
 - In 1.2 some settings showed the wrong names and values over their own, some pages could crash, and R2 + B / X could
   change something else in the song. That was only on the device, and it is fixed.
