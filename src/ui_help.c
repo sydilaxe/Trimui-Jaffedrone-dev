@@ -6,18 +6,18 @@
 int help_on;
 int ui_help_open(void) { return help_on; }
 
-/* each setting in a line or two; a voice's sound controls say what they are on a wind and a struck voice too */
+/* each setting in a line or two; a voice's sound controls say what they are on the other kinds too */
 static const char *const help_sp[NSP] = {
     [SP_NOTE] = "The string's note: scale degrees above the root (in EQUAL, semitones). The chords move it.",
     [SP_FINE] = "Fine tuning in cents, for a slow beating against the other strings.",
     [SP_LEVEL] = "How loud the voice is in the mix.",
-    [SP_BOW] = "How hard the bow (a wind's BREATH) keeps the voice sounding between plucks.",
-    [SP_DECAY] = "How long a pluck rings. Wind: AIR, the breath noise. Struck: RING, how long the body rings.",
-    [SP_BRIGHT] = "How bright the tone is. Struck: MALLET, soft felt to hard metal.",
+    [SP_BOW] = "How hard the bow (a wind's or a singer's BREATH) keeps the voice sounding between plucks.",
+    [SP_DECAY] = "How long a pluck rings. Wind, sung: AIR, the breath noise. Struck: RING, how long it rings.",
+    [SP_BRIGHT] = "How bright the tone is. Struck: MALLET, soft felt to hard metal. Sung: soft to pressed.",
     [SP_FOLD] = "Wavefolding: more overtones, growling at the top.",
-    [SP_STIFF] = "A stiff string's stretched overtones, towards a bell. Wind: EMBOUCH, the lips. Struck: STRETCH.",
-    [SP_POS] = "Where the string is plucked and bowed. Wind: VIBRATO. Struck: SPOT, where it is hit.",
-    [SP_BUZZ] = "A sitar's jawari buzz. Wind: GROWL. Struck: SIZZLE, rattles on a cymbal or drum.",
+    [SP_STIFF] = "A stiff string's stretched overtones, towards a bell. Wind: EMBOUCH. Struck: STRETCH. Sung: HEAD, up to a giant's.",
+    [SP_POS] = "Where the string is plucked and bowed. Wind: VIBRATO. Struck: SPOT. Sung: VOWEL (THROAT: the overtone).",
+    [SP_BUZZ] = "A sitar's jawari buzz. Wind: GROWL. Struck: SIZZLE, a rattle. Sung: RASP, an octave below.",
     [SP_PON] = "The pluck ring on or off (A on RHYTHM or PLAY).",
     [SP_PSTEPS] = "The pluck ring's steps: the length of its pattern.",
     [SP_PPULSES] = "The pluck ring's pulses, spread as evenly as they go over its steps.",
@@ -30,9 +30,9 @@ static const char *const help_sp[NSP] = {
     [SP_PAN] = "Where the voice sits, left to right.",
     [SP_PCHANCE] = "The chance each pulse of the pluck ring plays (R2 + X / Y on PLAY).",
     [SP_BCHANCE] = "The chance each pulse of the bow ring plays.",
-    [SP_HARM] = "A light touch at a node: the 2nd to 5th harmonic. Wind: REG, the register. Struck: SING.",
+    [SP_HARM] = "A light touch at a node: the 2nd to 5th harmonic. Wind, sung: REG, the register. Struck: SING.",
     [SP_GATE] = "How far the voice's sound follows its own bow ring, from a drone to a pulse.",
-    [SP_VOICE] = "What the voice is: a string, a wind (lip, reed, flute ...) or a struck body (gong, bowl ...).",
+    [SP_VOICE] = "What the voice is: a string, a wind (lip, reed ...), a struck body (gong, bowl ...) or a singer.",
     [SP_RELEASE] = "LATCH: how long the string takes to fade when you let it go.",
     [SP_LATK] = "LATCH: how long a bowed or blown string takes to swell in.",
     [SP_LISTEN] = "AURA: plays into the air, LISTEN only hears the others, BOTH plays and hears, OFF stays out.",

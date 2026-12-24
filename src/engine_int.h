@@ -3,6 +3,7 @@
  * progression; engine_song.c: the song, its file and the older files). Not for the platform or the UI:
  * they use engine.h. Small helpers the sound uses every block are inline here, so the split costs nothing. */
 #pragma once
+#include "sung.h"
 #include "engine.h"
 
 #include <math.h>
@@ -77,8 +78,8 @@ extern const float beat_hz[NBEAT], lfo_div16[7], dly_div16[8], glide_div16[8];
 extern const char *const note_names[12];
 int beat_index(float hz);
 
-/* what an SP_VOICE value is: 0 a string, 1 a wind, 2 struck */
-static inline int vkind(int v) { return v == 0 ? 0 : v <= NEXCITE ? 1 : 2; }
+/* what an SP_VOICE value is: 0 a string, 1 a wind, 2 struck, 3 sung */
+static inline int vkind(int v) { return v == 0 ? 0 : v <= NEXCITE ? 1 : v < VOICE_SUNG(0) ? 2 : 3; }
 static inline const Scale *cur_scale(void) { return song.gp[GP_SCALE] == SCALE_OWN ? &own_scale : &scales[song.gp[GP_SCALE]]; }
 static inline int fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 static inline int fmod_i(int a, int b) { return a - fdiv(a, b) * b; }

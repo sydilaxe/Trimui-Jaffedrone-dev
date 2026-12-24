@@ -108,6 +108,7 @@ enum { SUB_OCT, SUB_TWELFTH, SUB_TWO_OCT, SUB_OCT_TWELFTH, NSUBDIV };
  * HARM slots become BREATH, AIR, EMBOUCH, VIBRATO, GROWL and REGISTER, the
  * pluck ring tongues and the bow ring breathes. GP_ENGINE and GP_EXCITE
  * are no longer used; they are kept so older songs load. */
+#include "sung.h"
 enum { ENG_STRINGS, ENG_WIND, NENGINE };
 enum { EX_LIP, EX_REED, EX_DOUBLE, EX_FLUTE, EX_FREE, EX_RECORDER, EX_BANSURI, NEXCITE };
 /* A struck voice (SP_VOICE > NEXCITE) is a vibrating body of resonant
@@ -117,6 +118,10 @@ enum { EX_LIP, EX_REED, EX_DOUBLE, EX_FLUTE, EX_FREE, EX_RECORDER, EX_BANSURI, N
 enum { PC_GENDER, PC_BONANG, PC_GONG, PC_BOWL, PC_HANDPAN, PC_STEELPAN, PC_TONGUE, PC_CYMBAL, PC_DRUM,
        PC_GLASS, PC_CHORD, PC_ALIEN, NPERC };
 #define VOICE_PERC(p) (1 + NEXCITE + (p)) /* the SP_VOICE of struck model p */
+/* A sung voice (after the struck ones) is a pair of vocal folds and a throat (sung.h): BREATH, AIR and REG
+ * as a wind's, STIFF, POS and BUZZ become HEAD, VOWEL (in THROAT, the overtone) and RASP. The pluck ring
+ * sings a syllable, the bow ring holds the note. */
+#define VOICE_SUNG(k) (1 + NEXCITE + NPERC + (k))
 enum { MAT_WOOD, MAT_METAL, MAT_CERAMIC, MAT_GLASS, NMATERIAL };
 /* GP_CHANCE: the chance a scheduled change happens. GP_RELATE: how many
  * notes the next chord must share with the last (0 .. 2). */
@@ -151,8 +156,9 @@ enum { MODE_MONO, MODE_CHORD };
 enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 /* LT_SWING .. LT_ROTATE move the rings: SWING and LOOSE up or down by half the depth, each ring's pulses
  * and rotation up to half its steps either way (every string alike; the song's values in the middle).
- * LT_BODY moves the body's BLEND, half the depth either way of where it is set */
+ * LT_BODY moves the body's BLEND, half the depth either way of where it is set; LT_VOWEL the sung voices' VOWEL the same way */
 enum { LT_CUTOFF, LT_LEVEL, LT_PITCH, LT_BOW, LT_DELAY, LT_VERB, LT_SWING, LT_LOOSE, LT_PULSES, LT_ROTATE, LT_BODY,
+       LT_VOWEL,
        NLT };
 enum { SH_SINE, SH_TRI, SH_SAW, SH_SQUARE, SH_RANDOM, NSH };
 
@@ -235,6 +241,7 @@ const ParamDef *sparam_def(int p);
 const char *sparam_name(int s, int p); /* the name for voice s's engine */
 int engine_voice_wind(int s);          /* 1 if voice s is a wind voice */
 int engine_voice_perc(int s);          /* 1 if voice s is a struck voice */
+int engine_voice_sung(int s);          /* 1 if voice s is a sung voice */
 extern int engine_mallet_lands; /* the dropped mallets' landings after the strike (tests) */
 int engine_perc_count(const Song *g);  /* how many voices are struck */
 extern int engine_perc_skip;  /* skip struck modes that have died away (on; off only in tests) */

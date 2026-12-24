@@ -264,6 +264,32 @@ static void solo(int engine, int ex, int mat, int note, int breath)
     song.sp[2][SP_NOTE] = note;
 }
 
+/* one sung voice on its own */
+extern float engine_vout_pk[NS];
+static void sung_solo(int kind, int note, int vowel)
+{
+    solo(ENG_STRINGS, 0, 0, note, 50);
+    for (int s = 0; s < NS; s++)
+        song.sp[s][SP_VOICE] = VOICE_SUNG(kind);
+    song.sp[2][SP_POS] = vowel;
+    engine_init(RATE);
+    engine_set_playing(1);
+}
+/* how much of harmonics a to b of f is in half a second of sound */
+static double band_mag(const int16_t *x, double f, int a, int b)
+{
+    double sum = 0;
+    for (int h = a; h <= b; h++) {
+        double c = 0, s = 0, w = 6.283185307 * f * h / RATE;
+        for (int i = 0; i < RATE / 2; i++) {
+            double win = 0.5 - 0.5 * cos(6.283185307 * i / (RATE / 2));
+            c += win * x[2 * i] * cos(w * i), s += win * x[2 * i] * sin(w * i);
+        }
+        sum += c * c + s * s;
+    }
+    return sqrt(sum) / (RATE / 8);
+}
+
 /* Wi-Fi sync over a simulated network: a leader 1.7 steps ahead whose
  * packets arrive 3 ms late at best and up to 40 ms later at random (one in
  * twenty held 100 ms, as for a power-saving unit), read only every 33 ms,
@@ -2557,8 +2583,104 @@ int main(int argc, char **argv)
                sing[1][1] > 0.01f && sing[1][1] > 0.6f * sing[1][0], hf[1] > hf[0], t1 > 1.5 * t0);
     }
 
+    /* SUNG: in tune over three octaves on every vowel; EE's 2nd formant far above OO's, and an LFO on VOWEL moves
+     * it; THROAT rings the harmonic it names; RASP an octave below; REG and the falsetto; it stops, and nothing
+     * extreme makes it blow up */
+    {
+        int ok = 0, tot = 0, over = 1, tame = 1;
+        double worst = 0, pk[2] = {1e9, 0};
+        for (int k = SG_BASS; k <= SG_CHOIR; k++)
+            for (int note = -7; note <= 14; note += 7)
+                for (int vw = 0; vw <= 100; vw += 25) {
+                    sung_solo(k, note, vw);
+                    engine_render(pcm, RATE);
+                    engine_vout_pk[2] = 0;
+                    engine_render(pcm, RATE);
+                    double c = 1200 * log2(hz_yin(pcm, RATE / 4, RATE / 4) / (110.0 * pow(2.0, note / 7.0)));
+                    c -= 1200 * floor(c / 1200 + 0.5); /* (a strong 2nd harmonic fools the ear by an octave) */
+                    tot++, ok += fabs(c) < 25;
+                    if (fabs(c) > fabs(worst))
+                        worst = c;
+                    pk[0] = fmin(pk[0], engine_vout_pk[2]), pk[1] = fmax(pk[1], engine_vout_pk[2]);
+                }
+        double bright[2], sway[2] = {1e9, 0};
+        for (int k = 0; k < 2; k++) {
+            sung_solo(SG_TENOR, 0, k ? 100 : 0);
+            engine_render(pcm, RATE);
+            engine_render(pcm, RATE);
+            bright[k] = band_mag(pcm, 110, 14, 20) / band_mag(pcm, 110, 1, 8);
+        }
+        sung_solo(SG_TENOR, 0, 50);
+        song.gp[GP_BPM] = 120;
+        song.lfo[0][LP_RATE] = 2, song.lfo[0][LP_SHAPE] = SH_TRI, song.lfo[0][LP_TARGET] = LT_VOWEL, song.lfo[0][LP_DEPTH] = 100;
+        engine_render(pcm, RATE);
+        for (int i = 0; i < 16; i++) {
+            engine_render(pcm, RATE);
+            double b = band_mag(pcm, 110, 14, 20) / band_mag(pcm, 110, 1, 8);
+            sway[0] = fmin(sway[0], b), sway[1] = fmax(sway[1], b);
+        }
+        for (int vw = 0; vw <= 100; vw += 25) {
+            sung_solo(SG_THROAT, 0, vw);
+            engine_render(pcm, RATE);
+            engine_render(pcm, RATE);
+            int n = sung_overtone(vw / 100.f, 110.f), top = 0;
+            char nm[16];
+            sparam_format(2, SP_POS, nm, sizeof nm);
+            for (int h = 1; h <= 20; h++)
+                if (!top || band_mag(pcm, 110, h, h) > band_mag(pcm, 110, top, top))
+                    top = h;
+            over &= top == n && atoi(nm) == n;
+        }
+        sung_solo(SG_BASS, 0, 50);
+        engine_render(pcm, RATE);
+        engine_render(pcm, RATE);
+        double below[2] = {band_mag(pcm, 55, 1, 1) + band_mag(pcm, 55, 3, 3) + band_mag(pcm, 55, 9, 9), 0};
+        song.sp[2][SP_BUZZ] = 100;
+        engine_render(pcm, RATE);
+        engine_render(pcm, RATE);
+        below[1] = band_mag(pcm, 55, 1, 1) + band_mag(pcm, 55, 3, 3) + band_mag(pcm, 55, 9, 9);
+        song.sp[2][SP_BUZZ] = 0;
+        engine_bow(2, 1), engine_overblow(2, 1);
+        engine_render(pcm, RATE);
+        engine_render(pcm, RATE);
+        double high = hz_yin(pcm, RATE / 4, RATE / 4);
+        engine_bow(2, 0), engine_overblow(2, 0);
+        /* a syllable: with no breath of its own, only the pluck sings, and dies away */
+        sung_solo(SG_CHOIR, 0, 50);
+        song.sp[2][SP_BOW] = 0;
+        engine_render(pcm, RATE);
+        engine_render(pcm, RATE);
+        double none = rms_of(pcm, 0, RATE / 2);
+        engine_pluck(2);
+        engine_render(pcm, RATE / 4);
+        double sang = rms_of(pcm, RATE / 20, RATE / 5);
+        for (int i = 0; i < 3; i++)
+            engine_render(pcm, RATE);
+        double gone = rms_of(pcm, 0, RATE / 2);
+        for (int k = 0; k < NSUNG; k++) {
+            sung_solo(k, 24, 100);
+            song.gp[GP_ROOT] = 72;
+            for (int p = SP_BOW; p <= SP_BUZZ; p++)
+                song.sp[2][p] = 100;
+            song.sp[2][SP_HARM] = 4;
+            for (int i = 0; i < 20; i++) {
+                song.sp[2][SP_POS] = i % 2 * 100, song.sp[2][SP_NOTE] = i % 3 ? 24 : -24;
+                engine_hammer(2);
+                engine_vout_pk[2] = 0;
+                engine_render(pcm, RATE / 8);
+                tame &= engine_vout_pk[2] < 4.f && engine_vout_pk[2] > 0.f;
+            }
+        }
+        printf("sung: %d/%d in tune (worst %+.0f cents), at %.2f to %.2f; EE brighter than OO %.4f %.4f, an LFO between them "
+               "%.4f..%.4f; THROAT on its overtone %d; RASP below x%.0f; falsetto %.0f Hz; a syllable %.0f, before %.0f, after %.0f; tame %d "
+               "(want 1: %d)\n",
+               ok, tot, worst, pk[0], pk[1], bright[0], bright[1], sway[0], sway[1], over, below[1] / below[0], high, sang, none, gone, tame,
+               ok == tot && pk[1] < 4 * pk[0] && bright[1] > 4 * bright[0] && sway[1] > 3 * sway[0] && over && below[1] > 5 * below[0] &&
+                   fabs(high - 220) < 3 && sang > 300 && none < 5 && gone < 0.02 * sang && tame);
+    }
+
     /* SOUND: R2 + X on a VOICE jumps a family at a time: string -> the first
-     * wind -> the first struck voice -> string */
+     * wind -> the first struck voice -> the first sung one -> string */
     {
         song_default();
         engine_init(RATE);
@@ -2566,8 +2688,8 @@ int main(int argc, char **argv)
             next_page(); /* PLAY -> SOUND */
         for (int i = 0; i < 12; i++)
             press(BTN_UP); /* to the top row: VOICE */
-        int seq[3] = {-1, -1, -1}, col = -1;
-        for (int k = 0; k < 3; k++) {
+        int seq[4] = {-1, -1, -1, -1}, col = -1;
+        for (int k = 0; k < 4; k++) {
             int before[NS];
             for (int v = 0; v < NS; v++)
                 before[v] = song.sp[v][SP_VOICE];
@@ -2582,8 +2704,8 @@ int main(int argc, char **argv)
         }
         while (ui_page() != PAGE_PLAY)
             next_page(); /* back to PLAY */
-        printf("family jump: %s -> %s -> %s\n", seq[0] >= 0 ? engine_voice_name(seq[0]) : "?",
-               seq[1] >= 0 ? engine_voice_name(seq[1]) : "?", seq[2] >= 0 ? engine_voice_name(seq[2]) : "?");
+        printf("family jump: %s -> %s -> %s -> %s\n", seq[0] >= 0 ? engine_voice_name(seq[0]) : "?",
+               seq[1] >= 0 ? engine_voice_name(seq[1]) : "?", seq[2] >= 0 ? engine_voice_name(seq[2]) : "?", seq[3] >= 0 ? engine_voice_name(seq[3]) : "?");
     }
 
     /* undertones: energy an octave and a twelfth below a 110 Hz voice */
@@ -4968,6 +5090,27 @@ int main(int argc, char **argv)
     while (ui_page() != PAGE_SOUND)
         next_page();
     shot(out, "wind_sound", fb);
+    { /* the singers */
+        Song keep = song;
+        for (int s = 0; s < NS; s++)
+            song.sp[s][SP_VOICE] = VOICE_SUNG(s), song.sp[s][SP_POS] = 25 * s;
+        for (int i = 0; i < 100; i++)
+            engine_render(pcm, RATE / 100), ui_tick(10);
+        shot(out, "sung_sound", fb);
+        ui_button(BTN_R2, 1);
+        ui_tick(10);
+        shot(out, "sung_sound_r2", fb);
+        ui_button(BTN_R2, 0);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        engine_render(pcm, RATE / 100), ui_tick(10);
+        shot(out, "sung_play", fb);
+        while (ui_page() != PAGE_SOUND)
+            next_page();
+        song = keep;
+        for (int i = 0; i < 100; i++)
+            engine_render(pcm, RATE / 100), ui_tick(10);
+    }
     {
         /* SONG with a progression recorded and two presets */
         engine_prog_mode(PROG_RECORD);

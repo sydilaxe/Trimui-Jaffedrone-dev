@@ -292,7 +292,7 @@ const Cell *sel_part(void)
 
 /* SOUND: per-string tone above, the shared resonance below. Settings that belong together share a
  * cell: the first on B / X, the second on R2 + B / X (the note and its harmonic; how stiff and where it's
- * played: a wind's embouchure and vibrato, a struck voice's stretch and spot; the grit: fold and buzz) */
+ * played: a wind's embouchure and vibrato, a struck voice's stretch and spot, a sung one's head and vowel; the grit: fold and buzz) */
 static const int sound_rows[NSOUNDR][2] = {{SP_NOTE, SP_HARM}, {SP_BOW, -1},     {SP_DECAY, -1},
                                            {SP_BRIGHT, -1},    {SP_STIFF, SP_POS}, {SP_FOLD, SP_BUZZ}};
 /* RHYTHM: RATE; the pluck ring (its pattern: pulses and steps; its turn: rotate now and PHASE, a turn
@@ -1114,12 +1114,12 @@ static void adjust(int dir, int repeats)
         }
     if (c->kind == CK_S && c->b == SP_VOICE && held[BTN_R2]) {
         /* R2 + B / X on VOICE: the previous / next family, strings, winds,
-         * struck, starting at its first instrument */
+         * struck, sung, starting at its first instrument */
         if (repeats)
             return;
-        int fam = *v == 0 ? 0 : *v <= NEXCITE ? 1 : 2;
-        fam = (fam + dir + 3) % 3;
-        nv = fam == 0 ? 0 : fam == 1 ? 1 : VOICE_PERC(0);
+        static const int first[4] = {0, 1, VOICE_PERC(0), VOICE_SUNG(0)};
+        int fam = *v == 0 ? 0 : *v <= NEXCITE ? 1 : *v < VOICE_SUNG(0) ? 2 : 3;
+        nv = first[(fam + dir + 4) % 4];
     }
     set_cell(c, d, v, nv);
     ring_fix(c);
@@ -1230,7 +1230,8 @@ void set_cell(const Cell *c, const ParamDef *d, int *v, int nv)
     }
     if (c->kind == CK_S && c->b == SP_VOICE)
         say("VOICE %d: %s", c->a + 1,
-            nv == 0 ? "A STRING: BOW AND PLUCK" : nv <= NEXCITE ? "A WIND: BREATH AND TONGUE" : "STRUCK: MALLET AND BOW");
+            nv == 0 ? "A STRING: BOW AND PLUCK" : nv <= NEXCITE ? "A WIND: BREATH AND TONGUE"
+            : nv < VOICE_SUNG(0) ? "STRUCK: MALLET AND BOW" : "SUNG: BREATH AND VOWEL");
     if (c->kind == CK_G && c->b == GP_MODE)
         say("%s", nv == MODE_MONO ? "MONO: ALL STRINGS FOLLOW STRING 1" : "CHORD: EACH STRING ITS OWN NOTE");
     if (c->kind == CK_G && c->b == GP_OUTPUT)
@@ -1431,14 +1432,14 @@ static void play_action(int b)
 /* LATCH: start or let go of string s, and say so */
 static void do_latch(int s, int how)
 {
-    int st = engine_latch(s, how), wnd = engine_voice_wind(s), prc = engine_voice_perc(s);
+    int st = engine_latch(s, how), wnd = engine_voice_wind(s), prc = engine_voice_perc(s), sng = engine_voice_sung(s);
     char rel[16];
     sparam_format(s, SP_RELEASE, rel, sizeof rel);
     if (st)
         say("%d %s, DRONING", s + 1,
-            st == LATCH_HAMMER ? (wnd ? "FLUTTER TONGUED" : "MALLET DROPPED")
-            : st == LATCH_PLUCK ? (wnd ? "TONGUED" : prc ? "STRUCK" : "PLUCKED")
-                                : (wnd ? "BLOWN" : "BOWED"));
+            st == LATCH_HAMMER ? (wnd ? "FLUTTER TONGUED" : sng ? "ROLLED R" : "MALLET DROPPED")
+            : st == LATCH_PLUCK ? (wnd ? "TONGUED" : prc ? "STRUCK" : sng ? "SUNG" : "PLUCKED")
+                                : (wnd ? "BLOWN" : sng ? "HELD" : "BOWED"));
     else
         say("%d LET GO: %s", s + 1, rel);
     if (jdlog_level() == LOG_DETAIL)
@@ -1460,7 +1461,8 @@ static void fire_pluck(int tap)
         engine_pluck(s);
     hand_plucks++;
     if (jdlog_level() == LOG_DETAIL)
-        jdlog("hand %s voice %d", tap ? (engine_voice_wind(s) ? "flutter tongue" : "mallet drop")
+        jdlog("hand %s voice %d", engine_voice_sung(s) ? (tap ? "rolled R" : "syllable")
+                                  : tap ? (engine_voice_wind(s) ? "flutter tongue" : "mallet drop")
                                       : (engine_voice_wind(s) ? "tongue" : "pluck"), s + 1);
 }
 
@@ -1556,8 +1558,8 @@ static void action(int b, int repeats)
             bowing = cur_s;
             bow_start_ms = now_ms;
             if (jdlog_level() == LOG_DETAIL)
-                jdlog("hand %s voice %d%s", engine_voice_wind(cur_s) ? "blow" : "bow", cur_s + 1,
-                      held[BTN_L2] ? (engine_voice_wind(cur_s) ? ", overblown" : ", harmonic") : "");
+                jdlog("hand %s voice %d%s", engine_voice_sung(cur_s) ? "sing" : engine_voice_wind(cur_s) ? "blow" : "bow", cur_s + 1,
+                      held[BTN_L2] ? (engine_voice_wind(cur_s) || engine_voice_sung(cur_s) ? ", overblown" : ", harmonic") : "");
             engine_bow(cur_s, 1);
             /* R2 added while L2 is held: overblow (wind) or a harmonic (strings) */
             engine_overblow(cur_s, held[BTN_L2]);

@@ -49,7 +49,7 @@ const ParamDef sparams[NSP] = {
     {"PLUCK", 0, 1},    {"P STEPS", 1, 16}, {"P PULSES", 1, 16}, {"P ROTATE", 0, 15},
     {"BOW RING", 0, 1}, {"B STEPS", 1, 16}, {"B PULSES", 1, 16}, {"B ROTATE", 0, 15}, {"RATE", 0, NRATE - 1},
     {"PAN", -50, 50},   {"P CHANCE", 0, 100}, {"B CHANCE", 0, 100}, {"HARM", 0, 4}, {"GATE", 0, 100},
-    {"VOICE", 0, NEXCITE + NPERC}, {"RELEASE", 0, 100}, {"ATTACK", 0, 100}, {"AURA", 0, 3},
+    {"VOICE", 0, NEXCITE + NPERC + NSUNG}, {"RELEASE", 0, 100}, {"ATTACK", 0, 100}, {"AURA", 0, 3},
     {"ACCENT", 0, 100}, {"P PHASE", 0, NPHASE - 1}, {"B PHASE", 0, NPHASE - 1}, {"SWING", 0, 100},
     {"FEEL", 0, NFEEL - 1}, {"LOOSE", 0, 100}, {"COMP", 0, NCOMP - 1}, {"B RATE", 0, NRATE},
     {"B LEN", 0, NBLEN - 1}};
@@ -144,7 +144,7 @@ const float lfo_div16[7] = {64.f, 32.f, 16.f, 8.f, 4.f, 2.f, 1.f};
 static const char *const lfo_rate_names[7] = {"4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/8", "1/16"};
 static const char *const shape_names[NSH] = {"SINE", "TRI", "SAW", "SQUARE", "RANDOM"};
 static const char *const target_names[NLT] = {"CUTOFF", "LEVEL", "PITCH", "BOW", "DELAY", "REVERB",
-                                                   "SWING", "LOOSE", "PULSES", "ROTATE", "BODY"};
+                                                   "SWING", "LOOSE", "PULSES", "ROTATE", "BODY", "VOWEL"};
 const float dly_div16[8] = {1.f, 2.f, 3.f, 4.f, 6.f, 8.f, 12.f, 16.f};
 static const char *const dly_names[8] = {"1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 BAR"};
 /* GLIDE: how long a note change takes to settle, in 16ths of the tempo */
@@ -180,6 +180,7 @@ const ParamDef *sparam_def(int p) { return &sparams[p]; }
 /* in WIND the string controls take on their wind meanings */
 int engine_voice_wind(int s) { return vkind(song.sp[s][SP_VOICE]) == 1; }
 int engine_voice_perc(int s) { return vkind(song.sp[s][SP_VOICE]) == 2; }
+int engine_voice_sung(int s) { return vkind(song.sp[s][SP_VOICE]) == 3; }
 int engine_wind_count(const Song *g)
 {
     int n = 0;
@@ -196,8 +197,11 @@ int engine_perc_count(const Song *g)
 }
 static const char *const perc_names[NPERC] = {"GENDER", "BONANG", "GONG",  "BOWL",  "HANDPAN", "STEELPAN",
                                               "TONGUE", "CYMBAL", "DRUM",  "GLASS", "CHORD",   "ALIEN"};
+static const char *const sung_names[NSUNG] = {"BASS", "TENOR", "SOPRANO", "CHOIR", "THROAT"};
 const char *engine_voice_name(int v)
 {
+    if (vkind(v) == 3)
+        return sung_names[v - VOICE_SUNG(0)];
     return v == 0 ? "STRING" : v <= NEXCITE ? excite_names[v - 1] : perc_names[v - 1 - NEXCITE];
 }
 const char *sparam_name(int s, int p)
@@ -211,6 +215,17 @@ const char *sparam_name(int s, int p)
         case SP_BUZZ: return "SIZZLE";
         case SP_HARM: return "SING";
         case SP_PON: return "STRIKE";
+        }
+    if (engine_voice_sung(s))
+        switch (p) {
+        case SP_BOW: return "BREATH";
+        case SP_DECAY: return "AIR";
+        case SP_STIFF: return "HEAD";
+        case SP_POS: return song.sp[s][SP_VOICE] == VOICE_SUNG(SG_THROAT) ? "HARM" : "VOWEL";
+        case SP_BUZZ: return "RASP";
+        case SP_HARM: return "REG";
+        case SP_PON: return "SYLLABLE";
+        case SP_BON: return "BREATH RING";
         }
     if (engine_voice_wind(s))
         switch (p) {
@@ -270,6 +285,14 @@ void sparam_format(int s, int p, char *b, int n)
             snprintf(b, n, t < 10.f ? "%.1f s" : t < 120.f ? "%.0f s" : "%.0f m", t < 120.f ? t : t / 60.f);
         return;
     }
+    if (p == SP_POS && engine_voice_sung(s)) {
+        static const char *const vn[5] = {"OO", "OH", "AH", "EH", "EE"};
+        if (song.sp[s][SP_VOICE] == VOICE_SUNG(SG_THROAT))
+            snprintf(b, n, "%dTH", sung_overtone(x / 100.f, 0.f));
+        else
+            snprintf(b, n, "%s %d", vn[(x + 12) / 25 > 4 ? 4 : (x + 12) / 25], x);
+        return;
+    }
     switch (p) {
     case SP_NOTE: {
         char nm[12];
@@ -313,7 +336,7 @@ void sparam_format(int s, int p, char *b, int n)
     case SP_HARM: {
         static const char *const hn[5] = {"OFF", "2ND", "3RD", "4TH", "5TH"};
         static const char *const rn[5] = {"1ST", "2ND", "3RD", "4TH", "5TH"};
-        snprintf(b, n, "%s", engine_voice_wind(s) || engine_voice_perc(s) ? rn[x] : hn[x]);
+        snprintf(b, n, "%s", vkind(song.sp[s][SP_VOICE]) ? rn[x] : hn[x]);
         return;
     }
     case SP_PCHANCE:

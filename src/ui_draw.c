@@ -107,8 +107,8 @@ void param_row(int x, int y, int w, int h, int sel, int on, const char *name, co
         gfx_fill(bx, by, (int)(bw * t), bh, on ? col : C_DIM);
 }
 
-/* what a voice is, for drawing: 0 a string, 1 a wind, 2 struck */
-static int vkind_of(int s) { return engine_voice_perc(s) ? 2 : engine_voice_wind(s) ? 1 : 0; }
+/* what a voice is, for drawing: 0 a string, 1 a wind, 2 struck, 3 sung */
+static int vkind_of(int s) { return engine_voice_sung(s) ? 3 : engine_voice_perc(s) ? 2 : engine_voice_wind(s) ? 1 : 0; }
 
 /* a vibrating string: a standing wave whose amplitude follows the meter */
 static void draw_string_big(int x0, int x1, int y, float amp, float ph, uint32_t col, int on, float big, int kind)
@@ -150,6 +150,15 @@ static void draw_string_big(int x0, int x1, int y, float amp, float ph, uint32_t
             gfx_fill(x0 + i, lo, 1, hi - lo + 2, on ? col : C_OFF);
         }
         py = yy;
+    }
+    if (kind == 3) {
+        /* sung: a mouth, opening with the sound */
+        float mx = x0 - 3 * big, op = (2.f + a / (11.f * big) * 7.f) * big, wd = 5.f * big;
+        uint32_t lc = on ? col : C_OFF;
+        gfx_line(mx - wd, y, mx, y - op, 1.6f * big, lc), gfx_line(mx, y - op, mx + wd, y, 1.6f * big, lc);
+        gfx_line(mx - wd, y, mx, y + op, 1.6f * big, lc), gfx_line(mx, y + op, mx + wd, y, 1.6f * big, lc);
+        gfx_fill(x1, y - 7, 3, 15, on ? col : C_OFF);
+        return;
     }
     if (wind) {
         /* a bore: two walls, closed at the mouthpiece, open at the bell */
@@ -263,13 +272,15 @@ static void draw_footer(void)
     const Cell *c = sel();
     int vs = page == PAGE_PLAY ? cur_s : cell_string(); /* the voice under the cursor */
     int kind = vs >= 0 ? vkind_of(vs) : 0;
-    static const char *const play[3] = {"A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM",
+    static const char *const play[4] = {"A:ON/OFF B/X:PULSES Y:NEW L2:PLUCK R2:BOW L2+R2:HARM",
                                         "A:ON/OFF B/X:PULSES Y:NEW L2:TONGUE R2:BLOW L2+R2:OVER",
-                                        "A:ON/OFF B/X:PULSES Y:NEW L2:STRIKE R2:BOW L2+R2:HARM"};
-    static const char *const latch[3] = {"L2:PLUCK R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO",
+                                        "A:ON/OFF B/X:PULSES Y:NEW L2:STRIKE R2:BOW L2+R2:HARM",
+                                        "A:ON/OFF B/X:PULSES Y:NEW L2:SING R2:HOLD L2+R2:HIGH"};
+    static const char *const latch[4] = {"L2:PLUCK R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO",
                                          "L2:TONGUE R2:BLOW B:OVERBLOW Y/X:ATK ^v:REL",
-                                         "L2:STRIKE R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO"};
-    static const char *const pluck[3] = {"L2:PLUCK", "L2:TONGUE", "L2:STRIKE"};
+                                         "L2:STRIKE R2:BOW B:HARMONIC Y/X:ATK ^v:REL A:ALL GO",
+                                         "L2:SING R2:HOLD B:FALSETTO Y/X:ATK ^v:REL"};
+    static const char *const pluck[4] = {"L2:PLUCK", "L2:TONGUE", "L2:STRIKE", "L2:SING"};
     char hint[96];
     const char *h = hint;
     if (page == PAGE_PLAY)
@@ -975,7 +986,7 @@ static void draw_latch(int s, int x, int y, int w, int h, uint32_t col, int sel,
 {
     float slope = 14.f, x1 = x + w, yb = y + h, yt = y;
     float lv = fminf(1.f, fmaxf(0.f, live.bow_env[s]));
-    int st = live.latch[s], wnd = engine_voice_wind(s), prc = engine_voice_perc(s);
+    int st = live.latch[s], wnd = engine_voice_wind(s), prc = engine_voice_perc(s), sng = engine_voice_sung(s);
     if (lv > 0.003f) {
         float yf = yb - lv * (yb - yt);
         float pts[10];
@@ -1000,10 +1011,10 @@ static void draw_latch(int s, int x, int y, int w, int h, uint32_t col, int sel,
     gfx_line(x, yt + slope, x1, yt, th, edge);
     gfx_line(x1, yt, x1, yb, th, edge);
     gfx_line(x, yb, x1, yb, th, edge);
-    const char *word = st && s == harm_s ? (wnd ? "OVERBLOWN" : "HARMONIC")
-                       : st == LATCH_HAMMER ? (wnd ? "HARD" : prc ? "HARD" : "STRUCK")
-                       : st == LATCH_PLUCK ? (wnd ? "TONGUED" : prc ? "STRUCK" : "PLUCKED")
-                       : st == LATCH_BOW ? (wnd ? "BLOWN" : "BOWED")
+    const char *word = st && s == harm_s ? (wnd ? "OVERBLOWN" : sng ? "FALSETTO" : "HARMONIC")
+                       : st == LATCH_HAMMER ? (wnd || prc ? "HARD" : sng ? "ROLLED" : "STRUCK")
+                       : st == LATCH_PLUCK ? (wnd ? "TONGUED" : prc ? "STRUCK" : sng ? "SUNG" : "PLUCKED")
+                       : st == LATCH_BOW ? (wnd ? "BLOWN" : sng ? "HELD" : "BOWED")
                        : lv > 0.02f      ? "FADING"
                                          : "L2 / R2";
     gfx_text(x + w / 2 - gfx_text_w(word, FONT_SMALL) / 2, (int)(yb - h * 0.45f), word, st ? C_TEXT : C_DIM, FONT_SMALL);
@@ -1152,8 +1163,8 @@ static void draw_play(void)
         if (!P[SP_BON] && on && P[SP_BOW] > 0)
             gfx_fill((int)(cx - r * 0.6f), (int)bcy - 1, (int)(r * 1.2f), 3, gfx_mix(C_BG, col, 0.5f));
         char lb[40];
-        int wnd = engine_voice_wind(s), prc = engine_voice_perc(s);
-        const char *pw = wnd ? "TONGUE" : prc ? "STRIKE" : "PLUCK";
+        int sng = engine_voice_sung(s), wnd = engine_voice_wind(s) || sng, prc = engine_voice_perc(s);
+        const char *pw = sng ? "SING" : wnd ? "TONGUE" : prc ? "STRIKE" : "PLUCK";
         char rn[16]; /* the step length both rings keep, under the pluck ring */
         sparam_format(s, SP_RATE, rn, sizeof rn);
         if (P[SP_PCHANCE] < 100)
