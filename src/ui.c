@@ -617,12 +617,32 @@ void read_slots(void)
     slots_read = 1;
 }
 
+/* A preset's name is its slot's, as its bars in the chain are, and kept with them in chain.cfg: it stays when the slot
+ * is saved over, and a cleared preset that is brought back has it still */
+char preset_name[NPRESET][PRESET_NAME];
+static const char *preset_label(int i)
+{
+    static char s[PRESET_NAME + 8];
+    snprintf(s, sizeof s, preset_name[i][0] ? "%d %s" : "%d", i + 1, preset_name[i]);
+    return s;
+}
+
+static int preset_used(int i)
+{
+    if (!slots_read)
+        read_slots();
+    return slot_info[i].used;
+}
+
+static void chain_write(void);
 static void preset_save(int i)
 {
     char p[512];
     preset_path(i, p, sizeof p);
+    if (!preset_used(i) && preset_name[i][0]) /* a new one: not by the name of the one cleared there */
+        preset_name[i][0] = 0, chain_write();
     if (song_save(p))
-        say("SAVED TO PRESET %d", i + 1);
+        say("SAVED TO PRESET %s", preset_label(i));
     else
         say("COULD NOT SAVE PRESET %d", i + 1);
     slots_read = 0;
@@ -641,7 +661,7 @@ static void preset_load(int i)
         for (int k = 0; k < 6; k++)
             song.gp[GP_OUTPUT + k] = keep[1 + k];
         engine_set_bpm((float)song.gp[GP_BPM]);
-        say("PRESET %d", i + 1);
+        say("PRESET %s", preset_label(i));
     }
     else
         say("PRESET %d IS EMPTY", i + 1);
@@ -656,19 +676,12 @@ static int asked(int i, int b)
     return yes;
 }
 
-static int preset_used(int i)
-{
-    if (!slots_read)
-        read_slots();
-    return slot_info[i].used;
-}
-
 static void preset_save_press(int i)
 {
     if (!preset_used(i) || asked(i, BTN_X))
         preset_save(i);
     else
-        say("X AGAIN: SAVE OVER PRESET %d", i + 1);
+        say("X AGAIN: SAVE OVER PRESET %s", preset_label(i));
 }
 
 /* a cleared preset is kept beside its slot (preset_NN.old) until the next one cleared there: on the empty slot,
@@ -681,7 +694,7 @@ static void preset_clear_press(int i)
     if (!preset_used(i)) {
         say(rename(old, p) == 0 ? "PRESET %d IS BACK" : "PRESET %d IS EMPTY", i + 1);
     } else if (!asked(i, BTN_Y)) {
-        say("R2+Y AGAIN: CLEAR PRESET %d", i + 1);
+        say("R2+Y AGAIN: CLEAR PRESET %s", preset_label(i));
         return;
     } else if (rename(p, old) == 0)
         say("CLEARED %d  (R2+Y: BACK)", i + 1);
@@ -707,6 +720,7 @@ static void chain_read(void)
     char p[512], ln[256];
     chain_path(p, sizeof p);
     memset(chain_bars, 0, sizeof chain_bars);
+    memset(preset_name, 0, sizeof preset_name);
     FILE *f = fopen(p, "r");
     if (!f)
         return;
@@ -714,6 +728,8 @@ static void chain_read(void)
         int k, v;
         if (sscanf(ln, "bars %d %d", &k, &v) == 2 && k >= 1 && k <= NPRESET)
             chain_bars[k - 1] = clampi(v, 0, NCHAINB - 1);
+        else if (sscanf(ln, "name %d %n", &k, &v) == 1 && k >= 1 && k <= NPRESET)
+            np_fit(preset_name[k - 1], PRESET_NAME, ln + v, NP_NAME_MAX);
     }
     fclose(f);
 }
@@ -729,8 +745,44 @@ static void chain_write(void)
     for (int k = 0; k < NPRESET; k++)
         if (chain_bars[k])
             fprintf(f, "bars %d %d\n", k + 1, chain_bars[k]);
+    for (int k = 0; k < NPRESET; k++)
+        if (preset_name[k][0])
+            fprintf(f, "name %d %s\n", k + 1, preset_name[k]);
     if (!safe_close(&sf, 0))
-        say("CHAIN NOT SAVED: CARD FULL?");
+        say("CHAIN AND NAMES NOT SAVED: CARD FULL?");
+}
+
+/* Y on a preset: brickio's name pop-up takes the buttons while it is up; the drone goes on */
+static int name_slot;
+static void name_open(int i)
+{
+    char title[32], plain[24];
+    if (!preset_used(i)) {
+        say("PRESET %d IS EMPTY", i + 1);
+        return;
+    }
+    snprintf(title, sizeof title, "NAME PRESET %d", i + 1);
+    snprintf(plain, sizeof plain, "PRESET-%d", i + 1);
+    np_open(&(NpOpen){.title = title, .name = preset_name[i][0] ? preset_name[i] : plain});
+    name_slot = i;
+}
+static void name_button(int b)
+{
+    static const signed char key[BTN_COUNT] = {
+        [BTN_UP] = NP_UP + 1,   [BTN_DOWN] = NP_DOWN + 1, [BTN_LEFT] = NP_LEFT + 1, [BTN_RIGHT] = NP_RIGHT + 1,
+        [BTN_A] = NP_A + 1,     [BTN_B] = NP_B + 1,       [BTN_X] = NP_X + 1,       [BTN_Y] = NP_Y + 1,
+        [BTN_L1] = NP_L1 + 1,   [BTN_R1] = NP_R1 + 1,     [BTN_START] = NP_START + 1};
+    if (b == BTN_MENU)
+        np_close();
+    if (!key[b] || np_button(key[b] - 1) != NP_SAVED)
+        return;
+    char plain[24];
+    snprintf(plain, sizeof plain, "PRESET-%d", name_slot + 1);
+    np_result(preset_name[name_slot], PRESET_NAME, NULL, NULL, 0);
+    if (!strcmp(preset_name[name_slot], plain)) /* its plain name is none */
+        preset_name[name_slot][0] = 0;
+    say("PRESET %s", preset_label(name_slot));
+    chain_write();
 }
 int chain_bar_count(int k) { return chain_bars_v[clampi(chain_bars[k], 0, NCHAINB - 1)]; }
 /* the bar of the preset playing in the chain, from 1 */
@@ -1562,6 +1614,8 @@ static void action(int b, int repeats)
                 preset_save_press(c->a);
             else if (held[BTN_R2])
                 preset_clear_press(c->a);
+            else
+                name_open(c->a);
             return;
         }
         if (c && c->kind == CK_G && c->b == GP_PROG && b == BTN_Y && held[BTN_R2]) {
@@ -1661,6 +1715,11 @@ void ui_button(int b, int down)
     if (down && upd_open) { /* the prompt takes the press; letting go of what was held still counts */
         upd_ate[b] = 1;
         update_action(b);
+        return;
+    }
+    if (down && np_is_open()) { /* so does the name pop-up */
+        upd_ate[b] = 1;
+        name_button(b);
         return;
     }
     if (!down && upd_ate[b]) {
@@ -1786,6 +1845,8 @@ void ui_tick(int ms)
     int n = pn_tick(&pad, (unsigned)now_ms, r, 8);
     for (int i = 0; i < n; i++) {
         int b = r[i].button;
+        if (np_is_open() && !upd_open && held[b] && b >= BTN_UP && b <= BTN_RIGHT)
+            name_button(b);
         if (!held[b] || !repeatable(b) || upd_open || upd_ate[b])
             continue;
         if (ui_route_is_open()) {

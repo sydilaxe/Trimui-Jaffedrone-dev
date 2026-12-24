@@ -37,6 +37,7 @@ static inline int latch_on(void) { return song.gp[GP_PLAYMODE] == PLAY_LATCH; }
 #define REPEAT_GAP_MS 70
 static inline int clampi(int x, int lo, int hi) { return x < lo ? lo : x > hi ? hi : x; }
 #define NADJ 48
+#include "namepop.h" /* brickio's */
 typedef struct {
     char name[32];
     int n;
@@ -123,6 +124,8 @@ int rhy_y(int r);
 extern char preset_dir[400];
 extern SlotInfo slot_info[NPRESET];
 extern int slots_read;
+#define PRESET_NAME (NP_NAME_MAX + 1)
+extern char preset_name[NPRESET][PRESET_NAME]; /* "" for none */
 extern int chain_bars[NPRESET], chain_on, chain_cur; /* the preset chain (ui.c) */
 int chain_bar_count(int k);
 int chain_bar_now(void);

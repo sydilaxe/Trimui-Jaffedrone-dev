@@ -4793,6 +4793,39 @@ int main(int argc, char **argv)
         ui_button(BTN_L2, 1), press(BTN_A), ui_button(BTN_L2, 0);
         int stopped = !chain_on;
         engine_set_playing(0);
+        { /* the presets' names: Y types one, an empty slot has none, it stays when saved over and with the chain in
+           * chain.cfg, comes back with a cleared preset, and a new preset there starts without; START types and never plays */
+            press(BTN_Y);
+            int nm = np_is_open();
+            press(BTN_A);
+            for (int i = 0; i < 8; i++) /* PRESET-5 */
+                press(BTN_B);
+            press(BTN_A), press(BTN_RIGHT), press(BTN_A), press(BTN_START); /* AB */
+            ui_draw(fb), shot(out, "song_name", fb);
+            press(BTN_START);
+            nm &= !np_is_open() && !strcmp(preset_name[4], "AB") && !live.playing && toast_ms > 0;
+            press(BTN_Y), press(BTN_B), press(BTN_Y), press(BTN_MENU);
+            nm &= !np_is_open() && !strcmp(preset_name[4], "AB") && !ui_quit_requested();
+            toast_ms = 0, press(BTN_X), press(BTN_X), nm &= !strcmp(preset_name[4], "AB");
+            ui_set_dir(out);
+            nm &= !strcmp(preset_name[4], "AB") && !preset_name[6][0] && chain_bar_count(4) == 2;
+            toast_ms = 0, ui_button(BTN_R2, 1), press(BTN_Y), press(BTN_Y);
+            int gone = !song_peek(p5, &(Song){0});
+            press(BTN_Y), ui_button(BTN_R2, 0);
+            nm &= gone && song_peek(p5, &(Song){0}) && !strcmp(preset_name[4], "AB");
+            ui_draw(fb), shot(out, "song_named", fb);
+            toast_ms = 0, ui_button(BTN_R2, 1), press(BTN_Y), press(BTN_Y), ui_button(BTN_R2, 0);
+            press(BTN_Y), nm &= !np_is_open();
+            press(BTN_X), nm &= song_peek(p5, &(Song){0}) && !preset_name[4][0];
+            FILE *f = fopen(pc, "w"); /* by hand, badly */
+            if (f)
+                fprintf(f, "jdchain 1\nname 0 NO\nname 11 NO\nname 2\nname 3 dusk drone / \x80!\nname 4 %0200d\nbars 1 3\n", 7), fclose(f);
+            ui_set_dir(out);
+            nm &= !preset_name[1][0] && !strcmp(preset_name[2], "DUSK-DRONE") && strlen(preset_name[3]) == NP_NAME_MAX && chain_bar_count(0) == 4;
+            char old5[512];
+            snprintf(old5, sizeof old5, "%s/preset_05.old", out), remove(old5);
+            printf("preset names: %d\n", nm);
+        }
         remove(p5), remove(p7), remove(pc);
         ui_set_dir(out);
         song_default();

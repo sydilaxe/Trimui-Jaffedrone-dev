@@ -667,11 +667,12 @@ def build(out):
 
     # -------------------------------------------------- SONG
     s += [Paragraph("SONG: presets, chord memory and key", H1),
-          side(Brick("song", {"DPAD": 1, "A": 2, "X": 3, "R2": 4, "Y": 4}),
+          side(Brick("song", {"DPAD": 1, "A": 2, "X": 3, "R2": 4, "Y": 5}),
                table([(num(1), "d-pad", "choose a preset slot or a setting"),
                       (num(2), B("A"), "load the preset (your Wi-Fi and output settings stay)"),
                       (num(3), B("X"), "save the sound and rhythms to the slot (over a used slot: twice)"),
-                      (num(4), B("R2") + " + " + B("Y"), "clear the slot (twice; once more on the empty slot brings it back), or the chord memory")],
+                      (num(4), B("R2") + " + " + B("Y"), "clear the slot (twice; once more on the empty slot brings it back), or the chord memory"),
+                      (num(5), B("Y"), "name the preset: " + B("A") + " on NAME opens the keyboard, " + B("START") + " ends it, and again saves")],
                      widths=(9 * mm, 20 * mm, None)),
                Paragraph("Ten preset slots keep everything: voices, rhythms, scale, effects, the chord memory "
                          "and PLAY MODE.", P),

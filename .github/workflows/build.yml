@@ -198,6 +198,7 @@ jobs:
           grep -q "^help everywhere: .*: 1$" $r
           grep -q "^snapshots: .*: 1$" $r
           grep -q "^preset chain: .*: 1$" $r
+          grep -q "^preset names: 1$" $r
           grep -q "^input: .*: 1$" $r
           grep -q "inputs: OFF adds nothing 1, plain stereo the same samples 1 on its own pair only 1, every effect sounds and dies away 1, WET ONLY 1, five at once 1, into the drone's effects 1, few channels 1, kept in the file 1, beside the clock 1 " $r
           grep -q "the drone's own output: a pair, OFF, behind a dip 1 " $r
