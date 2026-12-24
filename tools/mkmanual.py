@@ -864,6 +864,14 @@ def build(out):
                     "Everything that keeps time (the MIDI clock out, the link, Wi-Fi sync) is timed to the "
                     "sound as heard through that interface, so Bricks on different interfaces meet at their "
                     "outputs.", P),
+          Paragraph("Hold MENU for the audio pop-up's settings. Three of its rows show only when they apply. "
+                    "<b>CLOCK</b>: an interface's own clock or its ADAT input's; NOT LOCKED means the chosen one has "
+                    "no signal. <b>USB MIDI</b>: OFF leaves the output interface's own MIDI alone, for one whose MIDI "
+                    "makes the sound stall, such as the bluebox; other MIDI devices keep working. <b>IPAD USB</b>: an "
+                    "iPad on the bottom USB-C port records Jaffedrone (RECORD) or is its input (SAMPLE), with MIDI "
+                    "both ways; choose the Brick as the input or output on the iPad. SAMPLE needs an input in use on the "
+                    "ROUTING page when the app starts. The clock link stops following "
+                    "while it is on. Tried on a Brick Pro only so far.", P),
           Paragraph("Settings", H2),
           Paragraph("In <b>launch.sh</b> in the app folder: <b>JD_MIDI_NOTES=CHANNELS</b> gives voices 1-5 "
                     "channels 1-5 until the MIDI page sets them; <b>JD_MIDI_CLOCK=0</b> never sends clock; <b>JD_MIDI_FOLLOW=0</b> never "

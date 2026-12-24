@@ -543,12 +543,36 @@ the drone plays on and START still starts and stops it. Up / down choose a row, 
 it, A runs it, B or MENU closes it. OUTPUT (AUTO, a USB interface first, or one by name), OUT CH (the pair of a
 multichannel interface), BUFFER (AUTO or 32-2048 frames; A keeps the buffer running now, AUTO's after it grew,
 as that interface's own), AUDIO MODE (full speed, interrupts off the audio cores: OFF at once, ON from the next
-start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the next start) and CLOCK (an
-interface with more than one clock source, the MCHStreamer: its own or its ADAT input's; NOT LOCKED when the
-source has no signal); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
+start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the next start), and CLOCK, USB MIDI and IPAD USB when they apply (see
+below); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
 `JD_DRIVER` and `JD_BUFFER` in `launch.sh` still win. Under JAFFEDRONE, Jaffedrone's own row:
 **ROUTING** (left / right step its presets, A opens the ROUTING page: the inputs, their effects, and where
 everything goes); see *Routing* below.
+
+<!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
+**CLOCK, USB MIDI and IPAD USB** are rows of the audio pop-up that show only when they apply:
+
+- **CLOCK**, for an interface with more than one clock source, such as the MCHStreamer: INTERNAL (its own) or ADAT
+  (the clock on its ADAT input). **CLOCK ... NOT LOCKED** comes up when the chosen one has no signal: with ADAT, the
+  device at the other end of the optical cable must be on and sending.
+- **USB MIDI**, when the output is an interface with MIDI of its own: OFF leaves that interface's MIDI alone, notes and
+  clock both ways. It is for one whose MIDI makes the sound stall, such as the bluebox. Other MIDI devices keep working.
+- **IPAD USB** joins an iPad to the Brick's **bottom** USB-C port, with nothing to install on the iPad:
+  - **RECORD**: the iPad records the app. Choose the Brick as the input in AUM, GarageBand or another audio app. The
+    app plays on through its own output too.
+  - **SAMPLE**: what the iPad plays is the app's input, in place of the interface's. Choose the Brick as the iPad's
+    output.
+  - MIDI goes both ways in either. Sound goes one way at a time, which is the port's limit.
+  - The row says **plug in the iPad** until the iPad is there, then **iPad connected**. It is OFF each time the app
+    starts. The clock link between Bricks uses the same port, so an app that has one stops following over it until
+    this is OFF again.
+  - Tried on a Brick Pro; not yet on a Brick or Brick Hammer.
+
+CLOCK and USB MIDI are kept for each interface, in `audio.txt`: `clock@<vendor:product>=internal` or `=adat`, and
+`midi@<vendor:product>=off`.
+<!-- end brickio popup-rows -->
+
+In Jaffedrone, SAMPLE needs an input in use on the ROUTING page when the app starts: turn one on, then start it again.
 
 **Combos:** holding R2 (or L2) and pressing another button is an edit, as listed above. On PLAY, R2 held alone
 bows; once R2 is used for an edit the bow lifts (in LATCH, the string goes back as it was).
