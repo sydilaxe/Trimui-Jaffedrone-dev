@@ -74,7 +74,7 @@ jobs:
             grep -qaF "$v" build/$d/jaffedrone || { echo "::error::build/$d/jaffedrone doesn't carry version $v"; exit 1; }
             # the updater compares it with the latest release's tag, and fetches this device's package
             strings build/$d/jaffedrone | grep -qx "THIS IS V$v"
-            strings build/$d/jaffedrone | grep -qx "/Jaffedrone-mustardos-$d.muxapp"
+            strings build/$d/jaffedrone | grep -qx "Jaffedrone-mustardos-$d.muxapp"
             # the app folder in "Jaffedrone/", with mux_launch.sh, wake_screen.sh and the glyph
             z=build/Jaffedrone-mustardos-$d.muxapp
             ls -l $z

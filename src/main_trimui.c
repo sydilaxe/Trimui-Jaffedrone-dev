@@ -46,7 +46,7 @@
 #include "sticks.h"
 #include "sync.h"
 #include "ui.h"
-#include "net.h"
+#include "https.h"
 #include "update.h"
 
 #ifdef JD_BRICKPRO
@@ -1660,7 +1660,8 @@ int main(int argc, char **argv)
     }
     int update_auto = env_int("JD_UPDATE", 1) != 0, update_tries = 0;
     if (update_auto) {
-        net_init(CA_BUNDLE);
+        update_setup(&jd_release);
+        https_init("Jaffedrone/" JD_VERSION " (TrimUI Brick)", CA_BUNDLE);
         ui_set_update(update_status(), install_update);
         jdlog("update check on: from %s", update_asset());
     }

@@ -550,7 +550,7 @@ below); below them what runs. Every choice is kept in `audio.txt` for the next t
 everything goes); see *Routing* below.
 
 <!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
-**CLOCK, USB MIDI and IPAD USB** are rows of the audio pop-up that show only when they apply:
+**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply:
 
 - **CLOCK**, for an interface with more than one clock source, such as the MCHStreamer: INTERNAL (its own) or ADAT
   (the clock on its ADAT input). **CLOCK ... NOT LOCKED** comes up when the chosen one has no signal: with ADAT, the
@@ -560,17 +560,34 @@ everything goes); see *Routing* below.
 - **IPAD USB** joins an iPad to the Brick's **bottom** USB-C port, with nothing to install on the iPad:
   - **RECORD**: the iPad records the app. Choose the Brick as the input in AUM, GarageBand or another audio app. The
     app plays on through its own output too.
+  - **RECORD 4 CH** and **RECORD 8 CH**, in the apps with a ROUTING page: the iPad records outputs 1-4 or 1-8, each on
+    its own, as ROUTING sends them, even with a stereo interface. That one plays outputs 1-2 only: a part sent to 3-4
+    is heard there only if ROUTING keeps it in the mix.
   - **SAMPLE**: what the iPad plays is the app's input, in place of the interface's. Choose the Brick as the iPad's
     output.
+  - **SAMPLE 4 CH** and **SAMPLE 8 CH**, in the apps with a ROUTING page: the iPad's channels are inputs 1-4 or 1-8,
+    each one for ROUTING to pick, in place of the interface's inputs of those numbers. In AUM, send tracks to the
+    Brick's outputs 1-2, 3-4 and so on.
   - MIDI goes both ways in either. Sound goes one way at a time, which is the port's limit.
   - The row says **plug in the iPad** until the iPad is there, then **iPad connected**. It is OFF each time the app
     starts. The clock link between Bricks uses the same port, so an app that has one stops following over it until
     this is OFF again.
   - Tried on a Brick Pro; not yet on a Brick or Brick Hammer.
+- **BRICK AUDIO** plays one Brick into another, over the cable of the clock link: a powered USB hub in the **top** port
+  of the Brick that sends, and the **bottom** port of the Brick that listens in that hub.
+  - **SEND**: the app's output goes to every Brick listening. The app plays on through its own output too.
+  - **LISTEN**: the other Brick's sound is the app's input, in place of the interface's.
+  - The row says **link a Brick** until the other one is there, then the name of its app. Both need the same sample
+    rate; the row says so when they differ, and nothing is played until they agree.
+  - It is OFF each time the app starts. LISTEN and IPAD USB use the same port: turning one on turns the other off.
+  - Not yet tried on two Bricks.
 
 CLOCK and USB MIDI are kept for each interface, in `audio.txt`: `clock@<vendor:product>=internal` or `=adat`, and
 `midi@<vendor:product>=off`.
 <!-- end brickio popup-rows -->
+
+Jaffedrone has no BRICK AUDIO row: it always sends its sound to the Bricks listening on the hub in its top port. On the
+other Brick, choose LISTEN, or Columbia Street's or RadioScan's link source.
 
 In Jaffedrone, SAMPLE needs an input in use on the ROUTING page when the app starts: turn one on, then start it again.
 
@@ -877,7 +894,7 @@ The audio thread only fills counters; all writing happens in the main thread.
 
 - `make` cross-compiles both builds with zig (aarch64, glibc 2.28): `build/brick/jaffedrone` for the Brick and
   Brick Hammer, and `build/brickpro/jaffedrone` for the Brick Pro (`-DJD_BRICKPRO`: the sticks). They link
-  against a stand-in `libSDL2-2.0.so.0` made by `tools/mksdlstub.py`; the device's own SDL2 is used at run
+  against a stand-in `libSDL2-2.0.so.0` made by `lib/brickio/tools/mksdlstub.py`; the device's own SDL2 is used at run
   time. Without zig on the path, `pip install ziglang==0.14.1` and the Makefile uses `python3 -m ziglang`.
 - The wordmark is drawn from outlines made by `tools/mklogo.py` (`src/logo_data.h`). The start-up screen's
   picture, the Jaffe house's roofline, is made from `art/roofline.jpg` by `tools/mksplash.py`
@@ -907,11 +924,11 @@ The audio thread only fills counters; all writing happens in the main thread.
   `device/tui-brick*` controller maps).
 - `make update-test` installs a fake v9.9.9 over a test app folder, the way the app updates itself.
   `build/jd_update APP_DIR [--force]` (from `src/main_update.c`) checks for a newer release and installs it
-  into `APP_DIR`, as the app does on **A**; point `JD_UPDATE_API` at `tools/fake_github.py`
+  into `APP_DIR`, as the app does on **A**; point `JD_UPDATE_API` at `lib/brickio/tools/fake_github.py`
   (`http://127.0.0.1:8766/latest.json`) to try an update without the internet.
-- The updater (`src/update.c`, `src/net.c`, from Columbia Street and RadioScan) reaches GitHub over HTTPS
+- The updater (brickio's `appupdate` and `https`; `src/update.c` says which release and which files are yours) reaches GitHub over HTTPS
   with [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6.7, which `make` downloads (pinned by its SHA-256)
-  into `third_party/mbedtls/` (not committed), builds with `tools/mbedtls.mk` and links in statically. Mbed
+  into `third_party/mbedtls/` (not committed), builds with `lib/brickio/tools/mbedtls.mk` and links in statically. Mbed
   TLS is under Apache-2.0 (or GPL-2.0-or-later); the app folder carries its licence as
   `LICENSE-mbedtls.txt`. `dist/Jaffedrone/cacert.pem` is curl's extract of Mozilla's CA certificates
   (MPL-2.0), which the updater checks GitHub's certificate against.
@@ -921,7 +938,7 @@ The audio thread only fills counters; all writing happens in the main thread.
 Every push runs the **build** workflow:
 
 - It builds the MustardOS `.muxapp`s with zig. They are kept, with the manual, as the run's `Jaffedrone-mustardos` artifact.
-- It runs `make update-test`: the self-update end to end against `tools/fake_github.py`, a local stand-in
+- It runs `make update-test`: the self-update end to end against `lib/brickio/tools/fake_github.py`, a local stand-in
   for GitHub (a damaged download must change nothing; the song, presets and MIDI map must stay).
 - It runs the test harness, checking that there is no clipping, every wind exciter is in tune, the chord
   memory, key lock and presets work, and Wi-Fi sync locks. The output and screenshots are kept as
