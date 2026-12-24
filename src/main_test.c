@@ -23,10 +23,12 @@
 #include "log.h"
 #include "perflog.h"
 #include "power.h"
+#include "rec.h"
 #include "sync.h"
 #include "ui.h"
 #include "ui_int.h" /* the cells, for the tests that pick one */
 #include "update.h"
+#include "wavrec.h"
 
 #define RATE 48000
 
@@ -435,6 +437,19 @@ static void test_inputs(const char *out, uint32_t *fb)
             else
                 alone &= v == 0.f;
         }
+    /* the recorder's tap has what they add, whatever pair it goes to */
+    static float tapd[2 * 100];
+    inputs_tap(tapd);
+    int tapped = 1, some = 0;
+    for (int i = RATE; i < RATE + 1000; i += 100) {
+        static float o1[100 * OCH];
+        memset(o1, 0, sizeof o1), memset(tapd, 0, sizeof tapd);
+        inputs_process(in + (size_t)i * ICH, ICH, o1, OCH, 100, 0, 0, in_drone);
+        for (int k = 0; k < 100; k++)
+            tapped &= tapd[2 * k] == o1[k * OCH + 4] && tapd[2 * k + 1] == o1[k * OCH + 5], some |= tapd[2 * k] != 0.f;
+    }
+    inputs_tap(NULL);
+    printf("inputs, the recorder's tap: the same sound: %d\n", tapped && some);
     /* every effect alone, all up, wet only: it sounds, never runs away, rings out, is silent in the end */
     int fine = 1;
     for (int f = IF_BODY; f < NIF; f++) {
@@ -878,6 +893,173 @@ static void test_tuning(const char *out, uint32_t *fb)
            undone, fl, locked, back, pg && undone && fl && locked && back);
     song_default();
     engine_init(RATE);
+}
+
+/* START + L1: the tempo tapped, on every page, one step to undo, and left alone while a clock sets it */
+static int followed(void) { return 1; }
+static void test_tap(void)
+{
+    song_default();
+    engine_set_bpm((float)song.gp[GP_BPM]);
+    ui_tick(3000);
+    while (ui_page() != PAGE_MIX)
+        next_page();
+    int was = song.gp[GP_BPM], playing = live.playing;
+    ui_button(BTN_START, 1);
+    for (int i = 0; i < 9; i++)
+        press(BTN_L1), ui_tick(i < 3 ? 700 : 500); /* the last six count */
+    ui_button(BTN_START, 0);
+    int bpm = song.gp[GP_BPM], set = fabsf(engine_bpm() - 120.f) < 0.01f, here = ui_page() == PAGE_MIX && live.playing == playing;
+    ui_tick(3000);
+    combo(BTN_START, BTN_LEFT);
+    int undone = song.gp[GP_BPM] == was;
+    ui_tick(3000);
+    ui_route_open(1);
+    combo(BTN_START, BTN_L1), ui_tick(400), combo(BTN_START, BTN_L1); /* on ROUTING too */
+    int route = song.gp[GP_BPM] == 150 && ui_route_is_open();
+    ui_route_open(0);
+    ui_tick(3000);
+    combo(BTN_START, BTN_L1), ui_tick(100), combo(BTN_START, BTN_L1);
+    int top = song.gp[GP_BPM] == 200;
+    ui_midi_follows = followed;
+    ui_tick(3000);
+    combo(BTN_START, BTN_L1), ui_tick(500), combo(BTN_START, BTN_L1);
+    int kept = song.gp[GP_BPM] == 200;
+    ui_midi_follows = NULL;
+    ui_tick(3000);
+    printf("tap tempo: %d BPM (want 120), the engine too %d, the page and the drone kept %d, one step to undo %d, on ROUTING %d, "
+           "200 at most %d, a MIDI clock's tempo kept %d: %d\n", bpm, set, here, undone, route, top, kept,
+           bpm == 120 && set && here && undone && route && top && kept);
+}
+
+/* recording: START + R1, from the bar line to the frame, made ahead on two threads as on the Brick */
+static int wav_read(const char *path, int ch, int16_t **d)
+{
+    FILE *f = fopen(path, "rb");
+    uint8_t h[44];
+    *d = NULL;
+    if (!f)
+        return -1;
+    int n = fread(h, 1, 44, f) == 44 && h[22] == ch ? (h[40] | h[41] << 8 | h[42] << 16 | h[43] << 24) / (2 * ch) : -1;
+    if (n > 0) {
+        *d = malloc((size_t)n * 2 * (size_t)ch);
+        if (fread(*d, 2 * (size_t)ch, (size_t)n, f) != (size_t)n || fgetc(f) != EOF)
+            n = -1;
+    }
+    fclose(f);
+    return n;
+}
+static void rec_wait(void)
+{
+    for (int i = 0; i < 400 && wr_state() != WR_OFF; i++)
+        ui_tick(10), usleep(5000);
+}
+static void rec_clean(void)
+{
+    char p[64];
+    for (int i = 1; i < 6; i++)
+        for (int k = 0; k <= NS; k++)
+            snprintf(p, sizeof p, k ? "rec/JAFFEDRONE_%03d_STRING%d.wav" : "rec/JAFFEDRONE_%03d.wav", i, k), unlink(p);
+}
+static void test_rec(const char *out, uint32_t *fb)
+{
+    enum { N = RATE * 7, B = 256, BAR = RATE * 2 };
+    char cwd[512];
+    if (!getcwd(cwd, sizeof cwd) || chdir(out))
+        return;
+    rec_clean();
+    int16_t *all = malloc(sizeof(int16_t) * 2 * N), *w, *t;
+    float *ln = malloc(sizeof(float) * NS * N);
+    song_default();
+    song.gp[GP_BPM] = 120, song.gp[GP_CHANGES] = 0;
+    engine_init(RATE);
+    engine_set_bpm(120.f);
+    engine_set_playing(1);
+    engine_set_position(0);
+    while (ui_page() != PAGE_PLAY)
+        next_page();
+    void (*lk)(void) = ui_lock, (*ul)(void) = ui_unlock;
+    int two = ahead_start_split(RATE, 128, 1024, 0, -1, -1);
+    ui_lock = ahead_lock, ui_unlock = ahead_unlock;
+    rec_strings = 1;
+    int armed = 0, on = 0, plays = 1;
+    for (int n = 0, k = 0; n + B <= N; n += B, k++) {
+        if (k == 200)
+            combo(BTN_START, BTN_R1), armed = wr_state() == WR_ARMED && live.playing;
+        if (k == 1000) {
+            on = wr_state() == WR_ON;
+            ui_tick(16), shot(".", "recording", fb);
+            combo(BTN_START, BTN_X), shot(".", "help_play", fb), press(BTN_X); /* the longest list of buttons */
+        }
+        if (k == 1200)
+            combo(BTN_START, BTN_R1), plays &= live.playing;
+        int want = rec_begin();
+        while (ahead_ready() < B)
+            usleep(100);
+        plays &= ahead_read_lanes(all + 2 * n, ln + NS * n, B) == B;
+        double per, pos = ahead_place(&per);
+        rec_block(want, all + 2 * n, NULL, ln + NS * n, B, RATE, pos, per);
+    }
+    ahead_stop();
+    ui_lock = lk, ui_unlock = ul;
+    rec_wait();
+    int n = wav_read("rec/JAFFEDRONE_001.wav", 2, &w), from = BAR + engine_lookahead();
+    int same = n == 1200 * B - from && !memcmp(w, all + 2 * from, (size_t)n * 4), strings = n > 0;
+    if (!same) { /* where it does start */
+        int at = 0;
+        while (n > 0 && at + 64 < N && memcmp(w, all + 2 * at, 256))
+            at++;
+        printf("recording: %d frames from frame %d (want %d from %d)\n", n, at, 1200 * B - from, from);
+    }
+    for (int k = 0; k < NS && strings; k++) {
+        char p[64];
+        snprintf(p, sizeof p, "rec/JAFFEDRONE_001_STRING%d.wav", k + 1);
+        int m = wav_read(p, 1, &t), loud = 0;
+        strings &= m == n;
+        for (int i = 0; i < m && strings; i++) {
+            float v = ln[NS * (from + i) + k] * 32768.f;
+            strings &= t[i] == (int16_t)(v > 32767.f ? 32767.f : v < -32768.f ? -32768.f : v), loud |= abs(t[i]) > 100;
+        }
+        strings &= loud == (song.on[k] != 0);
+        free(t);
+    }
+    free(w);
+    /* stopped, it begins at once: the strings played by hand. MONO+CLK: the sound on both sides. An input is in it */
+    rec_strings = 0;
+    engine_set_playing(0);
+    static float in[2 * B];
+    static int16_t mix[2 * B];
+    for (int i = 0; i < B; i++)
+        in[2 * i] = 0.25f, in[2 * i + 1] = -0.5f, mix[2 * i] = 1000, mix[2 * i + 1] = 9;
+    combo(BTN_START, BTN_R1);
+    int now = !live.playing;
+    rec_block(rec_begin(), mix, in, NULL, B, RATE, engine_position(), engine_steps_per_frame());
+    song.gp[GP_OUTPUT] = OUT_MONO_CLOCK, song.gp[GP_CLKSIDE] = 0;
+    rec_block(rec_begin(), mix, NULL, NULL, B, RATE, engine_position(), engine_steps_per_frame());
+    song.gp[GP_CLKSIDE] = 1;
+    rec_block(rec_begin(), mix, NULL, NULL, B, RATE, engine_position(), engine_steps_per_frame());
+    combo(BTN_START, BTN_R1);
+    rec_wait();
+    n = wav_read("rec/JAFFEDRONE_002.wav", 2, &w);
+    now &= n == 3 * B && access("rec/JAFFEDRONE_002_STRING1.wav", F_OK);
+    int inputs = now && w[0] == 1000 + 8192 && w[1] == 9 - 16384;
+    int side0 = now ? w[2 * B] : 0, clk = now && w[2 * B + 1] == side0 && w[4 * B] == w[4 * B + 1] && side0 != w[4 * B];
+    free(w);
+    /* called off before its bar: no file */
+    song_default();
+    engine_set_playing(1);
+    combo(BTN_START, BTN_R1), combo(BTN_START, BTN_R1);
+    rec_wait();
+    int off = access("rec/JAFFEDRONE_003.wav", F_OK) != 0;
+    combo(BTN_START, BTN_R1), wr_close(); /* and closing the app with one waiting */
+    off &= access("rec/JAFFEDRONE_003.wav", F_OK) != 0 && wr_state() == WR_OFF;
+    printf("recording: on two threads %d, waits for the bar %d, on %d, the drone plays on %d, the sound from the bar's frame %d, "
+           "each string %d, stopped at once %d, the inputs %d, MONO+CLK both sides %d, called off %d: %d\n", two, armed, on, plays,
+           same, strings, now, inputs, clk, off, two && armed && on && plays && same && strings && now && inputs && clk && off);
+    rec_clean(), rmdir("rec");
+    free(all), free(ln);
+    if (chdir(cwd))
+        printf("recording: lost the folder\n");
 }
 
 int main(int argc, char **argv)
@@ -5367,6 +5549,8 @@ int main(int argc, char **argv)
     }
     test_rhythm(fb);
     test_tuning(out, fb);
+    test_tap();
+    test_rec(out, fb);
     free(pcm);
     return 0;
 }

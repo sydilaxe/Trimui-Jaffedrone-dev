@@ -451,6 +451,9 @@ static inline float knee(float x)
     return x < 0.f ? -y : y;
 }
 
+static float *tap;
+void inputs_tap(float *stereo) { tap = stereo; }
+
 void inputs_process(const float *in, int in_ch, float *out, int out_ch, int frames, int in_pair, int out_pair,
                     void (*drone)(const float *mono, int frames))
 {
@@ -556,6 +559,8 @@ void inputs_process(const float *in, int in_ch, float *out, int out_ch, int fram
             for (int k = 0; k < n; k++) {
                 float g = g0 + dg * k, l = (d[0][k] * dry + w[0][k]) * g, r = (d[1][k] * dry + w[1][k]) * g;
                 opk = fmaxf(opk, fmaxf(fabsf(l), fabsf(r)));
+                if (tap && on > 0)
+                    tap[2 * (t0 + k)] += l, tap[2 * (t0 + k) + 1] += r;
                 if (on == 2)
                     op[k * out_ch + o0] += l, op[k * out_ch + o0 + 1] += r;
                 else if (on == 1)

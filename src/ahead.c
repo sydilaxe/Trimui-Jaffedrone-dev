@@ -45,6 +45,23 @@ static pthread_mutex_t eng_fx; /* the effects stage's own lock */
 static pthread_cond_t ready = PTHREAD_COND_INITIALIZER; /* a block of voices for the effects */
 static int core_v = -1, core_e = -1;
 
+/* the music's place after each frame of the ring, and how far it goes in one: the recorder's bar lines */
+static struct { double pos, per; } place[RING];
+static void place_set(uint32_t from, int n) /* (the engine's lock held, n frames just made) */
+{
+    double pos = engine_position(), per = engine_steps_per_frame();
+    for (int k = 0; k < n; k++) {
+        uint32_t r = (from + (uint32_t)k) & (RING - 1);
+        place[r].pos = pos - (n - 1 - k) * per, place[r].per = per;
+    }
+}
+double ahead_place(double *per_frame)
+{
+    uint32_t r = (rpos - 1) & (RING - 1);
+    *per_frame = place[r].per;
+    return place[r].pos;
+}
+
 static void pin(int core)
 {
     if (core < 0 || core >= sysconf(_SC_NPROCESSORS_CONF))
@@ -122,6 +139,7 @@ static void *loop_voices(void *arg)
         /* the voices move the music on; these frames reach the speaker in
          * this order, a block later, so the audio clock counts them here */
         aclock_made(n, engine_position(), engine_steps_per_frame());
+        place_set(vpos, n);
         pthread_mutex_unlock(&eng);
         spent += (uint32_t)(now_us() - t0);
         at += n;
@@ -207,6 +225,7 @@ static void *loop(void *arg)
                 render_(piece + 2 * at, to - at);
                 memset(lpiece + NS * at, 0, sizeof(float) * NS * (size_t)(to - at));
             }
+            place_set(wpos + (uint32_t)at, to - at);
         }
         pthread_mutex_unlock(&eng);
         uint32_t spent = (uint32_t)(now_us() - t0);

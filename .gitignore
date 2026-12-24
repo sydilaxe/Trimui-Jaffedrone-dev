@@ -13,3 +13,4 @@ dist/Jaffedrone/LICENSE-mbedtls.txt
 third_party/mbedtls/
 third_party/mbedtls.tar.bz2
 dist/Jaffedrone/audio.txt
+dist/Jaffedrone/rec/

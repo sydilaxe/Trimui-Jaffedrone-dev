@@ -25,8 +25,8 @@ BIO_CLOCK := $(BIO)/aclock.c $(BIO)/perflog.c $(BIO)/link.c $(BIO)/linkpos.c $(B
           $(BIO)/midi.c $(BIO)/sync.c
 BIO_AUDIO := $(BIO)/usbaudio.c $(BIO)/duplex.c $(BIO)/aring.c $(BIO)/blinkauto.c $(BIO)/blinkio.c $(BIO)/blink.c \
           $(BIO)/tune.c $(BIO)/kdrv.c $(BIO)/uapanel.c
-SRC    := src/engine.c src/engine_params.c src/engine_harmony.c src/engine_song.c src/tuning.c src/ui.c src/ui_midi.c src/ui_draw.c src/ui_help.c src/gfx.c src/log.c src/route.c src/inputs.c src/ui_route.c src/ui_tune.c $(BIO)/padnav.c $(BIO)/uaroute.c $(BIO)/namepop.c
-HDR    := src/engine.h src/engine_int.h src/ui_int.h src/route.h src/inputs.h src/fx.h src/ui.h src/gfx.h src/log.h src/font_data.h src/logo_data.h $(wildcard $(BIO)/*.h)
+SRC    := src/engine.c src/engine_params.c src/engine_harmony.c src/engine_song.c src/tuning.c src/ui.c src/ui_midi.c src/ui_draw.c src/ui_help.c src/gfx.c src/log.c src/route.c src/inputs.c src/ui_route.c src/ui_tune.c src/rec.c $(BIO)/wavrec.c $(BIO)/padnav.c $(BIO)/uaroute.c $(BIO)/namepop.c
+HDR    := src/engine.h src/engine_int.h src/ui_int.h src/route.h src/inputs.h src/rec.h src/fx.h src/ui.h src/gfx.h src/log.h src/font_data.h src/logo_data.h $(wildcard $(BIO)/*.h)
 NET    := lib/brickio/https.c lib/brickio/appupdate.c src/update.c # the self-updater, on the device and in build/jd_update
 PLAT   := src/power.c src/ahead.c src/midi.c src/sticks.c src/main_trimui.c $(BIO_CLOCK) $(BIO_AUDIO)
 PLATH  := src/power.h src/ahead.h src/midi.h src/sticks.h src/update.h
@@ -99,7 +99,7 @@ build/jd_test: $(SRC) src/power.c src/ahead.c src/midi.c src/sticks.c src/main_t
 
 build/jd_bench: $(SRC) src/main_bench.c $(BIO)/sync.c $(BIO)/aclock.c $(HDR)
 	@mkdir -p build
-	cc $(CFLAGS) -o $@ $(SRC) src/main_bench.c $(BIO)/sync.c $(BIO)/aclock.c -lm
+	cc $(CFLAGS) -o $@ $(SRC) src/main_bench.c $(BIO)/sync.c $(BIO)/aclock.c -lm -lpthread
 
 # the load of many voice mixtures at their worst, heaviest first
 bench: build/jd_bench
@@ -108,11 +108,11 @@ bench: build/jd_bench
 # what a frame of each page costs to draw, with the drone playing (build/brick/jd_uibench runs on the device)
 build/jd_uibench: $(SRC) src/main_uibench.c $(BIO)/sync.c $(BIO)/aclock.c $(HDR)
 	@mkdir -p build
-	cc $(CFLAGS) -o $@ $(SRC) src/main_uibench.c $(BIO)/sync.c $(BIO)/aclock.c -lm
+	cc $(CFLAGS) -o $@ $(SRC) src/main_uibench.c $(BIO)/sync.c $(BIO)/aclock.c -lm -lpthread
 
 build/brick/jd_uibench: $(SRC) src/main_uibench.c $(BIO)/sync.c $(BIO)/aclock.c $(HDR)
 	@mkdir -p build/brick
-	$(ZIG) cc -target $(TARGET) -mcpu=$(CPU) $(CFLAGS) -Isrc -o $@ $(SRC) src/main_uibench.c $(BIO)/sync.c $(BIO)/aclock.c -lm
+	$(ZIG) cc -target $(TARGET) -mcpu=$(CPU) $(CFLAGS) -Isrc -o $@ $(SRC) src/main_uibench.c $(BIO)/sync.c $(BIO)/aclock.c -lm -lpthread
 
 uibench: build/jd_uibench
 	build/jd_uibench
@@ -136,7 +136,7 @@ build/Jaffedrone-mustardos-%.muxapp: build/%/jaffedrone $(APP)/splash.jdi $(APP)
 	cp -r $(APP)/. "build/mux-$*/$(MUX_APP)/"
 	cp -r $(MUX)/. "build/mux-$*/$(MUX_APP)/"
 	cd "build/mux-$*/$(MUX_APP)" && rm -f *.sav* *.jds log.txt jaffedrone_log.txt* jaffedrone.cfg \
-		jaffedrone_ui.cfg jaffedrone_stick.cfg jaffedrone_audio.cfg jaffedrone_routing.cfg jaffedrone_inputs.cfg midi.cfg chain.cfg sysinfo.txt
+		jaffedrone_ui.cfg jaffedrone_stick.cfg jaffedrone_audio.cfg jaffedrone_routing.cfg jaffedrone_inputs.cfg midi.cfg chain.cfg sysinfo.txt && rm -rf rec
 	cp build/$*/jaffedrone docs/Jaffedrone-Manual.pdf "build/mux-$*/$(MUX_APP)/"
 	cp LICENSE "build/mux-$*/$(MUX_APP)/LICENSE.txt" # the app's own code: MIT (LICENSES.txt has the rest)
 	cp $(BIO)/kmod/snd-usb-audio-bk.ko $(BIO)/kmod/usb_f_uac2_bk.ko $(BIO)/kmod/usb_f_midi_bk.ko $(BIO)/kmod/bk-usb-audio.sh "build/mux-$*/$(MUX_APP)/" # brickio's newer USB audio driver (<APP>_DRIVER=bk in launch.sh loads it), and its script

@@ -51,6 +51,10 @@ preset in the bar's last step from `ui_tick`; `ui_keeps_time()` keeps the main l
 only (the sympathetic strings, delay and reverb, never the voices or the dry mix); the audio thread only copies
 into its ring, and at gain 0 the sound is the same sample for sample (the harness's "input" line).
 
+Recording (`src/rec.c`, on brickio's `wavrec`): START + R1. The audio callback gives it each block as it goes out, with the
+music's place: `ahead_place`, kept for every frame made ahead, less the leveller's look-ahead (`engine_lookahead`), so a take
+starts on the bar line to the frame (the harness's "recording" line). `rec_toggle` makes files: never call it under `ui_lock`.
+
 The ROUTING page (`src/ui_route.c`, the app's own, opened from the pop-up's ROUTING row) sets the inputs, the drone's
 effect order and OUT (`in_cfg`, `src/inputs.h`, `jaffedrone_inputs.cfg`) and the strings' outputs (`route_r`). The drone's OUT goes
 to the audio thread in the strings' routing (`ROUTE_DRONE`, the lane after them), so both change behind one dip. The
@@ -69,7 +73,7 @@ The app updates itself from this repo's latest GitHub release (brickio's `appupd
 `dist/Jaffedrone/cacert.pem`; the same updater in every app): releases must be full releases marked
 Latest with a `v<number>...` tag higher than the last, and the package names and the `Jaffedrone/` folder in
 them must stay as they are, or installed copies stop finding their updates. An update never writes the
-user's files (`*.sav*`, `*.jds`, `*.cfg`, `*.scl`, the logs): keep `mine` in `src/update.c` in step with any new
+user's files (`*.sav*`, `*.jds`, `*.cfg`, `*.scl`, `rec/`, the logs): keep `mine` in `src/update.c` in step with any new
 one. `make update-test` (CI runs it) checks it end to end. `mux_launch.sh` holds MustardOS's idle off while
 the app is open (its Idle Mute would stop the sound two minutes after the last press); the block is the
 same in Columbia Street, HI5, RadioScan and Conduit: keep the copies the same.

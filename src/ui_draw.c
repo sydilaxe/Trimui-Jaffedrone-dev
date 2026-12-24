@@ -1,6 +1,7 @@
 /* The pages drawn: the shapes the look is made of, then each page, the header and footer, the splash and
  * the update prompt. */
 #include "ui_int.h"
+#include "wavrec.h"
 #include "logo_data.h"
 
 /* -------------------------------------------------------- shape helpers */
@@ -207,14 +208,22 @@ static void draw_header(void)
     snprintf(s, sizeof s, "%s  %d BPM", nm, song.gp[GP_BPM]);
     int bw = gfx_text_w(s, FONT_SMALL);
     gfx_text(SCREEN_W - 10 - bw, 2, s, C_SAND, FONT_SMALL);
-    int ix = SCREEN_W - 10 - bw - 24;
-    if (live.playing) {
+    int ix = SCREEN_W - 10 - bw - 24, rec = wr_state();
+    if (rec == WR_ON || rec == WR_ARMED) /* recording: a red light, blinking till the bar line */
+        gfx_disc(ix + 8, 13, 6.f, rec == WR_ON || now_ms / 250 % 2 ? C_RED : C_LINE);
+    else if (live.playing) {
         float ph = 1.f - fmodf(now_ms / 1000.f * engine_bpm() / 60.f, 1.f);
         gfx_disc(ix + 8, 13, 4.f + 3.f * ph * ph, C_SEA);
     }
     else
         gfx_ring(ix + 8, 13, 6.f, 2.f, C_DIM);
     int lx = ix - 6;
+    if (rec == WR_ON) {
+        snprintf(s, sizeof s, "%d:%02d", wr_seconds() / 60, wr_seconds() % 60);
+        lx -= gfx_text_w(s, FONT_SMALL) + 4;
+        gfx_text(lx, 2, s, C_RED, FONT_SMALL);
+        return; /* (in the place of what is beside it, which there is no room for) */
+    }
     if (song.gp[GP_SYNC] != SYNC_OFF) {
         const SyncStatus *ss = sync_status();
         int linked = ss->leading || ss->following;
