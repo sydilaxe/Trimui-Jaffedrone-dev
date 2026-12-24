@@ -245,7 +245,7 @@ void help_draw(void)
             cell_format(c, v, sizeof v);
             const char *nm = cell_name(c);
             if (c->kind == CK_S)
-                snprintf(name, sizeof name, "%d %s: %s", c->a + 1, nm, v);
+                snprintf(name, sizeof name, "%d %s: %s", c->a + 1, ring_words(nm), v);
             else if (c->kind == CK_SLOT)
                 snprintf(name, sizeof name, "PRESET %d", c->a + 1);
             else if (c->kind == CK_MAP)
@@ -257,9 +257,9 @@ void help_draw(void)
                 Cell c2 = cell_half(c, 1);
                 cell_format(&c2, v, sizeof v);
                 size_t l = strlen(name);
-                snprintf(name + l, sizeof name - l, "   %s: %s", cell_name(&c2), v);
+                snprintf(name + l, sizeof name - l, "   %s: %s", ring_words(cell_name(&c2)), v);
                 static char both[400];
-                snprintf(both, sizeof both, "B / X: %s  R2 + B / X, %s: %s", what, cell_name(&c2), cell_help(&c2));
+                snprintf(both, sizeof both, "B / X: %s  R2 + B / X, %s: %s", what, ring_words(cell_name(&c2)), cell_help(&c2));
                 what = both;
             }
         }

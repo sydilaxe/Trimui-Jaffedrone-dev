@@ -256,6 +256,21 @@ const char *cell_name(const Cell *c)
     return d->name;
 }
 
+/* a ring's setting (P STEPS, B STEPS) in words, where no heading says which ring */
+const char *ring_words(const char *nm)
+{
+    static char b[24];
+    if ((nm[0] != 'P' && nm[0] != 'B') || nm[1] != ' ')
+        return nm;
+    snprintf(b, sizeof b, "%s %s", nm[0] == 'P' ? "PLUCK" : "BOW", nm + 2);
+    return b;
+}
+/* the same under RHYTHM's headings, which do */
+const char *ring_short(const char *nm)
+{
+    return page == PAGE_RHYTHM && (nm[0] == 'P' || nm[0] == 'B') && nm[1] == ' ' ? nm + 2 : nm;
+}
+
 const Cell *sel(void)
 {
     layout(page);
@@ -292,13 +307,14 @@ int row_ring(int p)
         return RING_BOW;
     return -1;
 }
-/* the rows' places: RATE, a gap, the pluck ring, a gap, the bow ring, a gap, the timing */
-const int rhy_heads[3] = {1, 4, 7};
+/* the rows' places: RATE, then the pluck ring, the bow ring and the groove, each under its heading (the rings' with
+ * their patterns drawn in it) */
+const int rhy_heads[3] = {1, 4, 7}, rhy_head_h[3] = {32, 32, 22};
 int rhy_y(int r)
 {
     int y = RHY_Y + r * RHY_RH;
     for (int h = 0; h < 3; h++)
-        y += r >= rhy_heads[h] ? 5 : 0;
+        y += r >= rhy_heads[h] ? rhy_head_h[h] : 0;
     return y;
 }
 /* COMPOSE: the progression on the left, its controls on the right */
@@ -415,7 +431,7 @@ static void edit_name(const Edit *e, char *b, int n)
     else if (i >= on0 && i < sp0)
         snprintf(b, n, "STRING %d ON", i - on0 + 1);
     else if (i >= sp0 && i < gp0)
-        snprintf(b, n, "%d %s", (i - sp0) / NSP + 1, sparam_name((i - sp0) / NSP, (i - sp0) % NSP));
+        snprintf(b, n, "%d %s", (i - sp0) / NSP + 1, ring_words(sparam_name((i - sp0) / NSP, (i - sp0) % NSP)));
     else if (i >= gp0 && i < lf0)
         snprintf(b, n, "%s", gparam_def(i - gp0)->name);
     else if (i >= lf0 && i < fx0)

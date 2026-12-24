@@ -278,7 +278,7 @@ static void draw_footer(void)
     /* a pair selected: what B / X and R2 + B / X move */
     if (page != PAGE_PLAY && c && c->b2 >= 0) {
         Cell c2 = cell_half(c, 1);
-        snprintf(hint, sizeof hint, "B/X:%s  R2+B/X:%s  Y:DICE%s", cell_name(c), cell_name(&c2),
+        snprintf(hint, sizeof hint, "B/X:%s  R2+B/X:%s  Y:DICE%s", ring_short(cell_name(c)), ring_short(cell_name(&c2)),
                  vs < 0 ? "" : page == PAGE_RHYTHM && row_ring(c->b) >= 0 ? " A:RING" : " A:MUTE");
         h = hint;
     }
@@ -439,7 +439,7 @@ static void cell_part(const Cell *c, Part *o)
     else if (c->kind == CK_M && c->b >= M_OCH)
         snprintf(o->nm, sizeof o->nm, "OUT %d", c->b - M_OCH + 1), on = *v != 0;
     else
-        snprintf(o->nm, sizeof o->nm, "%s", cell_name(c));
+        snprintf(o->nm, sizeof o->nm, "%s", ring_short(cell_name(c)));
     int rg = c->kind == CK_S ? row_ring(c->b) : -1;
     if (page == PAGE_RHYTHM && rg >= 0 && !song.sp[c->a][RING_P(rg, 0)])
         on = 0; /* the ring is off */
@@ -522,12 +522,45 @@ static void draw_sound(void)
     }
 }
 
-/* RHYTHM: the strings' heads, then RATE, the pluck ring, the bow ring and the timing, a line between */
+/* a ring's pattern as it plays now: what the LFOs and the stick do to it (on), and how far PHASE has turned it */
+static void ring_now(int s, int rg, const int *P, int on, int *steps, int *pulses, int *rot)
+{
+    int n = P[RING_P(rg, 1)], p = P[RING_P(rg, 2)], r = P[RING_P(rg, 3)];
+    if (n > 0 && on) {
+        p = live.pulse_mod[s][rg] ? clampi(p + live.pulse_mod[s][rg], 1, n) : p;
+        r = ((r + live.rot_mod[s][rg]) % n + n) % n;
+    }
+    *steps = n, *pulses = p, *rot = n > 0 ? (r + live.phase_rot[s][rg]) % n : r;
+}
+
+/* a ring's pattern as a row of steps: a block a pulse, a line a rest, the step playing lit */
+static void ring_strip(int x, int y, int w, int s, int rg)
+{
+    int on = song.sp[s][RING_P(rg, 0)] && song.on[s], n, pulses, rot;
+    ring_now(s, rg, song.sp[s], on, &n, &pulses, &rot);
+    for (int i = 0; i < n; i++) {
+        int x0 = x + i * w / n, x1 = x + (i + 1) * w / n - 2, hit = euclid_hit(n, pulses, rot, i);
+        int now = on && live.playing && live.step[s][rg] == i;
+        uint32_t c = now ? C_TEXT : on ? gfx_mix(C_BG, scol[s], hit ? 0.85f : 0.4f) : C_OFF;
+        gfx_fill(x0, hit ? y : y + 3, x1 - x0, hit ? 8 : 2, c);
+    }
+}
+
+/* RHYTHM: the strings' heads and RATE, then the pluck ring, the bow ring and the groove, each under its heading */
 static void draw_rhythm(void)
 {
+    static const char *const names[3] = {"PLUCK", "BOW", "GROOVE"}, *const what[3] = {"THE HITS", "THE SWELLS", "SWING AND LOOSENESS"};
+    const int cw = SCREEN_W / NS;
     string_heads(BODY_Y, RHY_Y - BODY_Y - 3);
-    for (int h = 0; h < 3; h++)
-        slant(0, rhy_y(rhy_heads[h]) - 3, SCREEN_W, rhy_y(rhy_heads[h]) - 4, 1, gfx_mix(C_BG, C_COPPER, 0.6f));
+    int cur = sel_cell[page] / NS; /* the row the cursor is in */
+    for (int h = 0; h < 3; h++) {
+        int y = rhy_y(rhy_heads[h]) - rhy_head_h[h], in = cur >= rhy_heads[h] && (h == 2 || cur < rhy_heads[h + 1]);
+        slant(0, y, SCREEN_W, y - 1, 1, gfx_mix(C_BG, C_COPPER, 0.6f));
+        int x = gfx_text(8, y - 1, names[h], in ? C_SAND : C_COPPER, FONT_SMALL);
+        gfx_text(x + 12, y - 1, what[h], C_DIM, FONT_SMALL);
+        for (int s = 0; h < 2 && s < NS; s++)
+            ring_strip(s * cw + 8, y + 21, cw - 14, s, h ? RING_BOW : RING_PLUCK);
+    }
     draw_cells();
 }
 
@@ -850,12 +883,9 @@ static int phase_seen[NS][NRING];
 static void draw_ring(int s, float cx, float cy, float r, const int *P, int rg, int cur, float glow, uint32_t col,
                       int sel, int dim)
 {
-    int on = P[RING_P(rg, 0)] && !dim, steps = P[RING_P(rg, 1)], pulses = P[RING_P(rg, 2)], rot = P[RING_P(rg, 3)];
+    int on = P[RING_P(rg, 0)] && !dim, steps, pulses, rot;
     float ease = 0.f;
-    if (steps > 0 && on) { /* what the LFOs and the stick do to it now */
-        pulses = live.pulse_mod[s][rg] ? clampi(pulses + live.pulse_mod[s][rg], 1, steps) : pulses;
-        rot = ((rot + live.rot_mod[s][rg]) % steps + steps) % steps;
-    }
+    ring_now(s, rg, P, on, &steps, &pulses, &rot);
     if (steps > 0) {
         int pr = live.phase_rot[s][rg];
         if (pr != phase_seen[s][rg]) {
@@ -866,7 +896,6 @@ static void draw_ring(int s, float cx, float cy, float r, const int *P, int rg, 
         if (phase_ease[s][rg] < 0.01f)
             phase_ease[s][rg] = 0.f;
         ease = phase_ease[s][rg];
-        rot = (rot + pr) % steps;
     }
     uint32_t edge = on ? gfx_mix(C_PANEL2, col, 0.45f) : C_LINE;
     float vx[16], vy[16], qx[16], qy[16]; /* the corners; the pulses' places, still turning */

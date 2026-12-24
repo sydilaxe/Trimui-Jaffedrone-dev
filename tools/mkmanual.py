@@ -431,26 +431,25 @@ def build(out):
                     + B("R2") + " is held the page shows every pair's second. The footer names both; a message "
                     "takes its place for a moment.", P),
           Table([[ImageFlow("rhythm", 240), ImageFlow("rhythm_pair", 240)],
-                 [Paragraph("RHYTHM: RATE, then each ring's PATTERN and TURN, COMP, the bow ring's TIME, "
-                            "the GROOVE and LOOSE.", SMALL),
+                 [Paragraph("RHYTHM: RATE, then the PLUCK ring, the BOW ring and the GROOVE. Under PLUCK and BOW each "
+                            "string's pattern as it plays: a block a pulse, a line a rest, grey when it is off.", SMALL),
                   Paragraph(B("R2") + " held on string 1's pattern: STEPS shown, the footer says what each "
                             "button moves.", SMALL)]], colWidths=(250, 250)), Spacer(1, 6),
           table([("RATE", "the pluck ring's step (the bow ring's too, unless it has its own): a note value in "
                           "a feel, as on PLAY"),
-                 ("P / B PULSES · STEPS", "the pattern: pulses on " + B("B") + " / " + B("X") + ", steps with "
+                 ("PULSES · STEPS", "the pattern: pulses on " + B("B") + " / " + B("X") + ", steps with "
                                           + B("R2") + ", as on PLAY"),
-                 ("P / B ROTATE · PHASE", "the turn: rotate now on " + B("B") + " / " + B("X") + ", PHASE with "
+                 ("ROTATE · PHASE", "the turn: rotate now on " + B("B") + " / " + B("X") + ", PHASE with "
                                           + B("R2") + " (below)"),
-                 ("P / B PHASE", "the ring turns on one step every 16, 8, 4, 2 or 1 bars, so strings drift "
+                 ("PHASE", "the ring turns on one step every 16, 8, 4, 2 or 1 bars, so strings drift "
                                  "against each other and come back in line (Reich's phasing); START brings it "
                                  "back home. On PLAY the pattern swings round as it turns"),
                  ("COMP", "interlock, as a gamelan's paired parts: the pluck ring listens to the previous "
                           "string's (string 1 to string 5). AVOID leaves out the hits that land with that "
                           "ring's; FILL plays each of its own steps on which that ring is silent"),
-                 ("B RATE · B LEN", "the bow ring's time: its own step (SAME: RATE's), and with " + B("R2") +
+                 ("BOW: RATE · LEN", "the bow ring's time: its own step (SAME: RATE's), and with " + B("R2") +
                                     " how long a pulse holds the bow (below)"),
-                 ("B RATE", "the bow ring's own step (SAME: RATE's)"),
-                 ("B LEN", "how long a bow pulse holds the bow open: STEP (until the next step), 1/4, 1/2, "
+                 ("BOW: LEN", "how long a bow pulse holds the bow open: STEP (until the next step), 1/4, 1/2, "
                            "3/4 of a step for short swells, or 2, 3, 4, 8 steps through the rests"),
                  ("SWING · FEEL", "the groove: how much on " + B("B") + " / " + B("X") + ", its shape with " + B("R2")),
                  ("SWING", "how far every other hit is held back, up to half a step"),
