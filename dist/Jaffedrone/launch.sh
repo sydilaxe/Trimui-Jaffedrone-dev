@@ -38,6 +38,7 @@ export LD_LIBRARY_PATH="/usr/lib:$LD_LIBRARY_PATH"
 #                      input's); the pop-up's CLOCK row sets it, and shows NOT LOCKED when the source has no signal
 # MULTICHANNEL (the pop-up's JAFFEDRONE row, kept in jaffedrone_audio.cfg): 1-2 the mix, 3-7 strings 1-5
 #   JD_MIDI_RELAY=0    following a clock, don't pass it on to the other MIDI ports
+#   JD_MIDI_PROGRAM=0  ignore MIDI program changes (1-10 load the presets)
 #   JD_LINK_AUDIO=0    don't send the sound to the Bricks on the hub (Columbia Street samples it)
 #   JD_AUDIO=internal  always the speaker and headphones (default: a USB audio device when one is plugged in)
 #   JD_AUDIO=<name>    the output device whose name contains <name> (see the log)

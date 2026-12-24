@@ -5014,6 +5014,46 @@ int main(int argc, char **argv)
         int back = song_peek(p1, &now) && now.gp[GP_BPM] == song.gp[GP_BPM];
         printf("preset asks: X asks first %d, again saves %d; R2+Y twice clears %d, once more brings it back %d: %d\n", asks, saves,
                clears, back, asks && saves && clears && back);
+
+        /* program change: 1-10 load the presets; an empty one and the rest change nothing */
+        char p2[512], p9[512];
+        snprintf(p2, sizeof p2, "%s/preset_09.jds", out), snprintf(p9, sizeof p9, "%s/preset_10.jds", out);
+        remove(p2), remove(p9);
+        song.gp[GP_BPM] = 91, song_save(p2);
+        song.gp[GP_BPM] = 92, song_save(p9);
+        song.gp[GP_BPM] = 93;
+        int mch, mcc, mv;
+        midi_reset();
+#define PROGRAM(...) \
+    do { \
+        const uint8_t pm[] = {__VA_ARGS__}; \
+        midi_feed(pm, sizeof pm, 1000); \
+        while (midi_take_cc(&mch, &mcc, &mv)) \
+            ui_midi_cc(mch, mcc, mv); \
+    } while (0)
+        PROGRAM(0xc5, 8); /* any channel */
+        int first = song.gp[GP_BPM] == 91;
+        PROGRAM(0xc0, 9);
+        int last = song.gp[GP_BPM] == 92;
+        remove(p2);
+        PROGRAM(0xc0, 8, 10, 127); /* running status: an empty one, then not ours */
+        int none = song.gp[GP_BPM] == 92;
+        PROGRAM(0xc0, 9, 0xb0, 90, 127);
+        int order = song.gp[GP_BPM] == 200;
+        PROGRAM(0xb0, 90, 127, 0xc0, 9);
+        order &= song.gp[GP_BPM] == 92;
+        setenv("JD_MIDI_PROGRAM", "0", 1);
+        midi_settings();
+        song.gp[GP_BPM] = 93;
+        PROGRAM(0xc0, 9);
+        int off = song.gp[GP_BPM] == 93;
+        unsetenv("JD_MIDI_PROGRAM");
+        midi_settings();
+#undef PROGRAM
+        remove(p9);
+        midi_reset();
+        printf("midi program: 9 loads preset 9 %d, 10 the last %d, an empty one or past 10 nothing %d, in order with the CCs %d, "
+               "JD_MIDI_PROGRAM=0 none %d: %d\n", first, last, none, order, off, first && last && none && order && off);
         song.gp[GP_BPM] = bpm0;
         song_save(p1);
     }

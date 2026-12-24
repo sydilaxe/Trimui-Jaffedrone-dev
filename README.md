@@ -690,6 +690,8 @@ are found as they are plugged in, and a message names each one.
   chooses the string, 14-29 its voice, 85-90 the engine, 102-112 the string's rings, 113-119 the play).
   A voice's setting moves the voice of the channel the CC comes on (the selected one on other channels).
   [docs/MIDI.md](docs/MIDI.md) is the full MIDI implementation chart.
+- **Program change:** 1-10 load the presets 1-10, on any channel, so a sequencer or a foot controller can switch them.
+  (Some gear counts programs from 0: its 0 is 1 here.) `JD_MIDI_PROGRAM=0` in launch.sh ignores them.
 - **MIDI learn:** on RHYTHM, SOUND, COMPOSE, MIX or SONG, select a control, press **START + B** and move a knob:
   that CC now sets it (a CC sets one thing; one already mapped leaves its old setting). On the MIDI page the
   map lists every CC: **A** learns an entry's CC again, **B / X** change it by hand, **R2 + Y** forgets it.
