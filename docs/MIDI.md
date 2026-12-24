@@ -70,7 +70,7 @@ page's settings are kept in `midi.cfg` in the app folder (they belong to the Bri
 | 22 | String POS | 0 to 100 |
 | 23 | String BUZZ | 0 to 100 |
 | 24 | String HARM | 0 to 4 |
-| 25 | String VOICE | 0 to 19 |
+| 25 | String VOICE | 0 to 24 |
 | 26 | String PAN | -50 to 50 |
 | 27 | String ATTACK | 0 to 100 |
 | 28 | String RELEASE | 0 to 100 |
