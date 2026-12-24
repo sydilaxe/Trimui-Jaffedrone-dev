@@ -423,10 +423,10 @@ The strings are not re-plucked on a change. They keep ringing and slide to the n
 The SONG page holds:
 
 - **Ten presets.** Each keeps everything: the sound, the rings, the tuning and the progression memory. Choose a
-  tile: **A** loads it, **X** saves the current song to it (over a used one: X
-  twice), and **R2 + Y**, twice, clears it (once more on the empty tile brings it back). Each tile shows its
-  scale, engine and tempo, and a mark if it holds a progression. Loading a preset keeps the Wi-Fi sync and
-  output settings.
+  tile: **A** loads it, **X** saves the current song to it (over a used one: X twice), **Y** names it (A on NAME
+  opens the keyboard, START is done, START again saves), and **R2 + Y**, twice, clears it (once more on the empty
+  tile brings it back). Each tile shows its name (its scale until it has one), engine and tempo, and a mark if it
+  holds a progression. Loading a preset keeps the Wi-Fi sync and output settings.
 - **Chord memory.** Set **PROG** to RECORD and each chord change is kept, starting from the chord sounding now,
   up to 16. Set it to PLAY and SELECT or CHANGES steps through the kept chords in order, round and round.
   FREE goes back to the algorithm. R2 + Y on PROG clears the memory. The kept chords are shown as tiles, with

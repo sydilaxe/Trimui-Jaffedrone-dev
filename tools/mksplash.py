@@ -25,7 +25,7 @@ def valley_target():
     import re
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     logo = open(os.path.join(root, "src", "logo_data.h")).read()
-    ui = open(os.path.join(root, "src", "ui.c")).read()
+    ui = open(os.path.join(root, "src", "ui_draw.c")).read()
     d = {k: float(v) for k, v in re.findall(r"#define (LOGO_\w+) (\d+)", logo)}
     h = float(re.search(r"#define SPLASH_LOGO_H ([\d.]+)", ui).group(1))
     k = h / d["LOGO_H"]
