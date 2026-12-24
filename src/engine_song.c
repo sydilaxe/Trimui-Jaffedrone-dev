@@ -220,6 +220,7 @@ static void fill_default(Song *s)
 void song_default(void)
 {
     fill_default(&song);
+    engine_tuning_changed();
     name_standing();
     bpm_f = (float)song.gp[GP_BPM];
 }
@@ -433,6 +434,7 @@ static int load_v3(SongV5 *s, const unsigned char *buf, size_t got)
  *   PROG: int32 n, pos, then n x (NS notes, NS fines) int32    PNAM: n x 24 bytes, the chords' names
  *   SNAP: int32 has A, has B, w, nf, then for A and B: NS x w string settings and nf effects (only
  *         written once a snapshot is stored)
+ *   TUNE: int32 n, period, style, then n notes (tuning.c), the song's own tuning, if it has one    TNAM: its name
  * The raw songs before it (JDR3 .. JDR20, the Song struct as it was) are still read. */
 #define TAG(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
 #define JDS2 TAG('J', 'D', 'S', '2')
@@ -512,6 +514,13 @@ size_t song_to_mem(const Song *g, void *buf, size_t cap)
                 out_u32(&o, (uint32_t)g->snap_fx[k][p]);
         }
     }
+    if (g->own.n) {
+        int th[3] = {g->own.n, g->own.period, g->own.style};
+        out_ints(&o, TAG('T', 'U', 'N', 'E'), th, 3, g->own.c, clampi(g->own.n, 0, TUNING_MAX));
+        out_u32(&o, TAG('T', 'N', 'A', 'M'));
+        out_u32(&o, sizeof g->own.name);
+        out_bytes(&o, g->own.name, sizeof g->own.name);
+    }
     return o.over ? 0 : (size_t)(o.p - (unsigned char *)buf);
 }
 
@@ -583,6 +592,13 @@ static int from_jds2(Song *s, const unsigned char *b, size_t got)
                     at2 += nf;
                 }
         }
+        else if (id == TAG('T', 'U', 'N', 'E') && n >= 3) {
+            s->own.n = V(0), s->own.period = V(1), s->own.style = V(2);
+            for (int i = 0; i < TUNING_MAX && i < s->own.n && 3 + i < n; i++)
+                s->own.c[i] = V(3 + i);
+        }
+        else if (id == TAG('T', 'N', 'A', 'M'))
+            memcpy(s->own.name, c, len < sizeof s->own.name ? len : sizeof s->own.name - 1);
         else if (id == TAG('P', 'N', 'A', 'M'))
             for (int k = 0; k < NPROG && (size_t)(k + 1) * 24 <= len; k++)
                 memcpy(s->prog_name[k], c + (size_t)k * 24, 24);
@@ -720,6 +736,15 @@ int song_from_mem(const void *data, size_t got, Song *out)
         s.fx[FX_BTYPE] = m == MAT_WOOD ? BODY_WOOD : BODY_METAL + m - MAT_METAL;
         s.gp[GP_ENGINE] = ENG_STRINGS;
     }
+    if (!engine_tuning_ok(&s.own)) {
+        memset(&s.own, 0, sizeof s.own);
+        if (s.gp[GP_SCALE] == SCALE_OWN)
+            s.gp[GP_SCALE] = 0;
+    }
+    for (size_t i = 0; i < sizeof s.own.name; i++) /* text the screen can show, and its end */
+        if (s.own.name[i] && (s.own.name[i] < ' ' || s.own.name[i] > '~'))
+            s.own.name[i] = '-';
+    s.own.name[sizeof s.own.name - 1] = 0;
     s.prog_n = clampi(s.prog_n, 0, NPROG);
     s.prog_pos = s.prog_n ? clampi(s.prog_pos, 0, s.prog_n - 1) : 0;
     for (int k = 0; k < NPROG; k++) {
@@ -755,6 +780,7 @@ int song_load(const char *path)
     if (!song_read(path, &s))
         return 0;
     song = s;
+    engine_tuning_changed();
     bpm_f = (float)song.gp[GP_BPM];
     name_standing();
     return 1;

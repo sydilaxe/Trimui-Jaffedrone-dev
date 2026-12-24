@@ -185,6 +185,10 @@ jobs:
           grep -q "save compat v0.12: load=1 bpm=70 playmode=1 air=33 output=0" $r
           # the song file: JDS2 saved and read back, newer and older ones, one cut short, a raw JDR20 one
           grep -q "^song file: .*: 1$" $r
+          # the song's own tuning: Scala files, the engine and the song file, the TUNING page
+          grep -q "^tuning files: .*: 1$" $r
+          grep -q "^own tuning: .*: 1$" $r
+          grep -q "^tuning page: .*: 1$" $r
           # the body's BLEND between two types, and the third LFO sweeping it without a click
           grep -q "^body blend: .*: 1$" $r
           # the battery's saving: the dim, the press that wakes it, the battery's level

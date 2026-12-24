@@ -23,6 +23,7 @@ head -c 300000 /dev/urandom > "$R/Jaffedrone-Manual.pdf"
 echo theirs > "$R/jaffedrone.sav"
 echo theirs > "$R/preset_01.jds"
 echo theirs > "$R/midi.cfg"
+mkdir -p "$R/scales" && echo theirs > "$R/scales/own.scl"
 Z=Jaffedrone-mustardos-brick.muxapp
 (cd $T/rel && zip -qr $Z "Jaffedrone")
 
@@ -36,6 +37,7 @@ echo old > $A/launch.sh
 echo mine > $A/jaffedrone.sav
 echo mine > $A/preset_01.jds
 echo mine > $A/midi.cfg
+mkdir -p $A/scales && echo mine > $A/scales/own.scl
 echo mine > $A/jaffedrone_log.txt
 cp "$R/Jaffedrone-Manual.pdf" $A/
 touch -t 200101010000 $A/Jaffedrone-Manual.pdf
@@ -82,7 +84,7 @@ cmp -s $A/launch.sh "$R/launch.sh" || fail "launch.sh wasn't replaced"
 cmp -s $A/mux_launch.sh "$R/mux_launch.sh" || fail "mux_launch.sh wasn't replaced"
 test -x $A/mux_launch.sh || fail "mux_launch.sh isn't executable"
 cmp -s $A/glyph/jaffedrone.svg "$R/glyph/jaffedrone.svg" || fail "the glyph's folder wasn't made"
-for f in jaffedrone.sav preset_01.jds midi.cfg jaffedrone_log.txt; do
+for f in jaffedrone.sav preset_01.jds midi.cfg scales/own.scl jaffedrone_log.txt; do
     test "$(cat $A/$f)" = mine || fail "the user's $f was overwritten"
 done
 test "$(date -r $A/Jaffedrone-Manual.pdf +%Y)" = 2001 || fail "an unchanged file was rewritten"

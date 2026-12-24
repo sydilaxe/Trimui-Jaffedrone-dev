@@ -48,7 +48,8 @@ static const char *const help_sp[NSP] = {
 };
 static const char *const help_gp[NGP] = {
     [GP_MODE] = "VOICING: one note, or the strings as a chord.",
-    [GP_SCALE] = "The scale the strings are tuned to: equal, just, raga, gamelan (R2 + LEFT / RIGHT on PLAY).",
+    [GP_SCALE] = "The scale the strings are tuned to: equal, just, raga, gamelan (R2 + LEFT / RIGHT on PLAY). "
+                 "A opens TUNING: change its notes, or play a Scala file; then the song's own comes last.",
     [GP_ROOT] = "The root note everything is tuned from.",
     [GP_CHANGES] = "How often the chord changes by itself (OFF: only SELECT changes it).",
     [GP_BPM] = "The tempo, for the rings, the LFOs, the delay and the clock out.",
@@ -70,7 +71,7 @@ static const char *const help_gp[NGP] = {
     [GP_ATTACK] = "How long the drone takes to fade in at START.",
     [GP_RELEASE] = "How long the drone takes to fade out at STOP.",
     [GP_KEYLOCK] = "For playing with others: root, scale and mode stay put and chords are tuned exactly.",
-    [GP_MODALITY] = "The mode chords are drawn from in EQUAL (AUTO is Dorian).",
+    [GP_MODALITY] = "The mode chords are drawn from in EQUAL and tunings of 12 notes (AUTO is Dorian).",
     [GP_PROG] = "Chord memory: FREE (the algorithm), RECORD each chord, or PLAY the kept ones round.",
     [GP_PLAYMODE] = "RINGS: the rhythms play the strings. LATCH: you start and stop each one (START + A).",
     [GP_OUTPUT] = "STEREO, or MONO + CLOCK: the sound on one side, clock pulses on the other.",
@@ -157,6 +158,9 @@ static const char *const *const help_page[PAGE_COUNT] = {help_play, help_rhythm,
                                                          help_song, help_midi};
 static const char *const help_route[] = {"D-PAD|move", "X B|more / less", "R2+X B|an effect's amount", "L1 R1|drone, inputs, strings",
                                          "L2+X B|one step", "MENU|back", "START|start / stop", "SELECT|next chord", NULL};
+static const char *const help_tune[] = {"D-PAD|move", "X B|a cent up / down", "L2+X B|a tenth of a cent", "Y|the nearest pure interval",
+                                        "A|hear it on the string", "L1 R1|which string", "R2+A|a note more, above", "R2+Y|take the note away",
+                                        "START+LEFT|undo", "START+RIGHT|redo", "SELECT|next chord", "MENU|back", NULL};
 static const char *const help_any[] = {"START|start / stop", "L1 R1|page", "SELECT|next chord", "START+A|RINGS/LATCH",
                                        "START+LEFT|undo", "START+RIGHT|redo", "START+UP|copy", "START+DOWN|paste",
                                        "START+B|MIDI learn", "START+X|this help", "START+SEL|the log",
@@ -219,7 +223,7 @@ void help_draw(void)
     gfx_fill(0, BODY_Y - 4, SCREEN_W, SCREEN_H - BODY_Y + 4, C_BG);
     int y = BODY_Y + 2;
     char hd[64];
-    snprintf(hd, sizeof hd, "HELP: %s", ui_route_is_open() ? "ROUTING" : page_names[page]);
+    snprintf(hd, sizeof hd, "HELP: %s", ui_route_is_open() ? "ROUTING" : ui_tune_is_open() ? "TUNING" : page_names[page]);
     gfx_text(12, y, hd, C_COPPER, FONT_SMALL);
     gfx_text(SCREEN_W - 12 - gfx_text_w("ANY BUTTON CLOSES", FONT_SMALL), y, "ANY BUTTON CLOSES", C_DIM, FONT_SMALL);
     y += 30;
@@ -228,6 +232,8 @@ void help_draw(void)
     char name[64] = "";
     if (ui_route_is_open())
         what = route_help(name, sizeof name);
+    else if (ui_tune_is_open())
+        what = tune_help(name, sizeof name);
     else if (page == PAGE_PLAY) {
         snprintf(name, sizeof name, "STRING %d, %s RING", cur_s + 1, ring ? "BOW" : "PLUCK");
         what = ring ? help_sp[SP_BON] : help_sp[SP_PON];
@@ -265,8 +271,8 @@ void help_draw(void)
         y = wrap_text(16, y, what, 66, C_TEXT);
     y += 6;
     gfx_text(12, y, "BUTTONS HERE", C_COPPER, FONT_SMALL);
-    y = key_list(y + 22, ui_route_is_open() ? help_route : page == PAGE_PLAY && latch_on() ? help_latch : help_page[page], 2) + 6;
-    if (ui_route_is_open())
+    y = key_list(y + 22, ui_route_is_open() ? help_route : ui_tune_is_open() ? help_tune : page == PAGE_PLAY && latch_on() ? help_latch : help_page[page], 2) + 6;
+    if (ui_route_is_open() || ui_tune_is_open())
         return;
     gfx_text(12, y, "ANYWHERE", C_COPPER, FONT_SMALL);
     key_list(y + 22, help_any, 3);

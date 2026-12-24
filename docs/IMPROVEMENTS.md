@@ -150,8 +150,8 @@ first.
   from a ring buffer the audio path fills — the same "audio thread only fills, main thread writes" pattern
   as the log. A drone session is worth keeping, and it's the easiest way to share one.
 - **More modulation** (M). Three LFOs with one target each. More than one target per LFO (with a depth each) and slow random walks ("drift" per parameter) suit hour-long drones.
-- **Microtonal / Scala import** (M). Scales are built in (equal, just, raga, gamelan). Read `.scl` files
-  from the app folder into a user scale slot (`engine_scale_cents` already carries cents).
+- **Microtonal / Scala import** (M): **done.** The TUNING page (A on SCALE): `.scl` files from the `scales` folder,
+  and every note of a scale by hand. Tunings of more than 12 notes are still to do.
 - **Per-string octave and a quick transpose** (S). Transpose the whole song by a semitone or octave from
   PLAY (e.g. R2 + L1/R1) without touching each NOTE.
 

@@ -365,14 +365,15 @@ float engine_scale_snap(float note)
 {
     const Scale *sc = cur_scale();
     float rel = note - song.gp[GP_ROOT];
-    int o = (int)floorf(rel / 12.f);
-    float c = (rel - 12.f * o) * 100.f, best = 0.f, bd = 1e9f;
+    float oct = sc_period(sc) / 100.f; /* in semitones */
+    int o = (int)floorf(rel / oct);
+    float c = (rel - oct * o) * 100.f, best = 0.f, bd = 1e9f;
     for (int d = 0; d <= sc->n; d++) { /* the octave above too */
         float e = fabsf(deg_cents(sc, d) - c);
         if (e < bd)
             bd = e, best = deg_cents(sc, d);
     }
-    return song.gp[GP_ROOT] + 12.f * o + best / 100.f;
+    return song.gp[GP_ROOT] + oct * o + best / 100.f;
 }
 
 void engine_bow(int s, int on)
