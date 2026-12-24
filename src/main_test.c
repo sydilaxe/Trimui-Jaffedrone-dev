@@ -621,6 +621,59 @@ static void test_inputs(const char *out, uint32_t *fb)
     free(in), free(o);
 }
 
+/* RHYTHM: the patterns drawn in the headings are the ones the rings play (every length, pulses and turn, PHASE's
+ * turn too), a ring that is off is grey, the rows fit the page, and the names say which ring where no heading does */
+static uint32_t px_at(const uint32_t *fb, int x, int y) { return fb[y * SCREEN_W + x] & 0xffffff; }
+static void test_rhythm(uint32_t *fb)
+{
+    song_default();
+    engine_init(RATE);
+    engine_set_playing(0);
+    while (ui_page() != PAGE_RHYTHM)
+        press(BTN_R1);
+    const int cw = SCREEN_W / NS;
+    int shown = 1, grey = 1, seen = 0;
+    for (int n = 1; n <= 16; n++)
+        for (int p = 1; p <= n; p++) {
+            for (int s = 0; s < NS; s++)
+                for (int r = 0; r < NRING; r++) {
+                    int *P = song.sp[s];
+                    P[RING_P(r, 0)] = (s + r) % 4 != 3, P[RING_P(r, 1)] = n, P[RING_P(r, 2)] = p, P[RING_P(r, 3)] = (s * 3 + r) % n;
+                    live.phase_rot[s][r] = (s + p) % n;
+                }
+            ui_draw(fb);
+            for (int s = 0; s < NS; s++)
+                for (int r = 0; r < NRING; r++) {
+                    int y = rhy_y(rhy_heads[r]) - rhy_head_h[r] + 22, w = cw - 14; /* (over a rest's line) */
+                    for (int i = 0; i < n; i++) {
+                        uint32_t c = px_at(fb, s * cw + 8 + (2 * i + 1) * w / (2 * n) - 1, y);
+                        int hit = euclid_hit(n, p, song.sp[s][RING_P(r, 3)] + live.phase_rot[s][r], i);
+                        shown &= (c != C_BG) == hit;
+                        grey &= !hit || (c == C_OFF) == ((s + r) % 4 == 3);
+                        seen += hit;
+                    }
+                }
+        }
+    memset((void *)live.phase_rot, 0, sizeof live.phase_rot);
+    layout(PAGE_RHYTHM);
+    int fit = ncell == NRHY * NS;
+    for (int i = 0; i < ncell; i++) {
+        fit &= cells[i].y + cells[i].h <= FOOTER_Y && cells[i].y >= RHY_Y;
+        for (int h = 0; h < 3; h++) { /* none over a heading */
+            int y1 = rhy_y(rhy_heads[h]), y0 = y1 - rhy_head_h[h];
+            fit &= cells[i].y >= y1 || cells[i].y + cells[i].h <= y0;
+        }
+    }
+    int names = !strcmp(ring_short("P STEPS"), "STEPS") && !strcmp(ring_short("PAN"), "PAN");
+    press(BTN_R1); /* SOUND: no heading */
+    names &= !strcmp(ring_short("B LEN"), "B LEN") && !strcmp(ring_words("B LEN"), "BOW LEN") &&
+             !strcmp(ring_words("P STEPS"), "PLUCK STEPS") && !strcmp(ring_words("BRIGHT"), "BRIGHT");
+    printf("rhythm page: the patterns as they play %d (%d pulses), off is grey %d, the rows fit %d, names %d: %d\n", shown,
+           seen, grey, fit, names, shown && seen > 5000 && grey && fit && names);
+    song_default();
+    engine_init(RATE);
+}
+
 /* the song's own tuning: Scala files read (and refused), a built in scale copied that sounds the same, songs saved
  * and read back, damaged ones refused, every kind of move in any tuning, and the TUNING page */
 static int scl(const char *t, Tuning *o) { return engine_tuning_scl(t, strlen(t), o) == NULL; }
@@ -5312,6 +5365,7 @@ int main(int argc, char **argv)
                opened, PAGE_COUNT + 1, closed, kept, ok);
         song_default();
     }
+    test_rhythm(fb);
     test_tuning(out, fb);
     free(pcm);
     return 0;

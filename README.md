@@ -319,6 +319,8 @@ song's values in the middle). The rings take the change on their next steps.
 
 The RHYTHM page also has every ring setting of every string to the number (RATE, steps, pulses, rotation,
 phase, COMP, B RATE and B LEN); B / X lower or raise a row, Y rolls the dice on it and A on a ring's rows switches that ring.
+Its blocks are headed PLUCK, BOW and GROOVE, so the rows there are named without the P or B. Under PLUCK and BOW each
+string's pattern is drawn as it plays: a block for a pulse, a line for a rest, the step playing lit, grey for a ring that is off.
 
 **The lanes** (START + Y on PLAY, again for the rings): every string's two rings as lines of hits in time,
 half a bar behind and a bar and a half ahead of the playhead, so the rhythms can be read against each other.

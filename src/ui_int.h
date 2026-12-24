@@ -67,13 +67,16 @@ void undo_after(int key);
 int cell_second(const Cell *c); /* a pair shows its second setting now (ui_draw.c) */
 Cell cell_half(const Cell *c, int second); /* the cell as one setting: a pair's first, or its second */
 const char *cell_name(const Cell *c); /* its setting's name, as the voice calls it */
-extern const int rhy_heads[3]; /* RHYTHM's rows that begin a group: the pluck ring, the bow ring, the timing */
+extern const int rhy_heads[3], rhy_head_h[3]; /* RHYTHM's rows that begin a group (the pluck ring, the bow ring, the groove), and
+                                                 the height of the heading over each */
+const char *ring_words(const char *nm); /* P STEPS as PLUCK STEPS */
+const char *ring_short(const char *nm); /* on RHYTHM, STEPS */
 const Cell *sel(void); /* the selected cell (the page laid out), or NULL */
 const Cell *sel_part(void); /* the selected cell as the buttons edit it: a pair's second while R2 is held */
 #define MAXC 96
 #define NRHY 9 /* RATE, P PATTERN, P TURN, COMP, B TIME, B PATTERN, B TURN, GROOVE, LOOSE */
 #define RHY_Y (BODY_Y + 24)
-#define RHY_RH 41
+#define RHY_RH 33
 #define SOUND_Y (BODY_Y + 60)
 #define SOUND_RH 46
 #define NSOUNDR 6 /* its rows of the voices' settings */
