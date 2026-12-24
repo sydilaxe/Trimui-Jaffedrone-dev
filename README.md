@@ -43,7 +43,7 @@ GitHub for this repo's latest release, and tries again every minute, five times 
 When the release is newer than the app, a prompt covers the page: **A** downloads the release's package for
 this device (the Brick's or the Brick Pro's), puts the new files in place and restarts Jaffedrone; **B** (or
 MENU) closes it, and it is offered again next time. The sound keeps going under the prompt. Your song
-(`jaffedrone.sav`), presets (`*.jds`), MIDI map and settings (`*.cfg`) and the logs are never touched; files
+(`jaffedrone.sav`), presets (`*.jds`), Scala tunings (`*.scl`), MIDI map and settings (`*.cfg`) and the logs are never touched; files
 that haven't changed aren't written; and every new file is written and checked beside the old one before any
 is replaced, so a failed or broken download changes nothing. The log says what was found
 (`update: the latest release is v…`). `JD_UPDATE=0` in `launch.sh` turns the check off (an update replaces
@@ -359,6 +359,25 @@ BEGBEG has the closest small steps and the widest gaps; over the 20th century ma
 toward it. TIRUS is the older, more even shape, and SEDANG lies between. Balinese instruments are also
 played in pairs tuned a few hertz apart (pengumbang and pengisep), whose beating, *ombak*, gives the
 shimmer: Toth's gamelan beat at about 6 to 10 Hz. Binaural MODE OMBAK plays that beat for both ears.
+
+### Your own tuning
+
+**A on SCALE** (COMPOSE or SONG) opens the TUNING page: the scale playing, a note a row, in cents above the root,
+with the scale drawn beside it and how far the note is from the nearest pure interval.
+
+- **B / X** move a note a cent (**L2 + B / X** a tenth). **Y** makes it the nearest pure interval (9/8, 5/4, 7/4 ...).
+- **A** plays the note on a string; **L1 / R1** choose which.
+- **R2 + A** adds a note above the one selected, **R2 + Y** takes it away: 2 to 12 notes.
+- **OCTAVE** is where the tuning repeats: 1200 cents, or stretched, as gamelan are, or not an octave at all (600 to 3600).
+- **MOVES AS** is what SELECT and CHANGES do in it: CHORDS, RAGA or GAMELAN, as in the table above. With 12 notes and
+  CHORDS, MODE chooses the chords as in EQUAL.
+- **FILE** steps through your Scala files, playing each as you come to it. Put `.scl` files in the `scales` folder in
+  Jaffedrone's own (`MUOS/application/Jaffedrone/scales`, made when the page is first opened). Files with
+  more than 12 notes can't be played.
+
+The built in scales never change: the first change makes a tuning of the song's own (a `*` after its name), which is
+saved in the song and its presets and comes last on SCALE. START + LEFT / RIGHT undo and redo here too, and KEY LOCK
+holds it.
 
 How the chord progressions move, and the COMPOSE controls that shape them:
 

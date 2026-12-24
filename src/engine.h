@@ -161,6 +161,19 @@ typedef struct {
     int min, max;
 } ParamDef;
 
+/* a tuning: n notes to its octave (period: 2/1, or whatever it repeats at), each c hundredths of a cent above
+ * the root, rising from c[0] = 0; style: what SELECT and CHANGES play in it */
+enum { ST_CHORD, ST_RAGA, ST_GAMELAN, NSTYLE };
+#define TUNING_MAX 12
+#define TUNING_GAP 10     /* no two notes closer than a tenth of a cent */
+#define TUNING_PMIN 60000 /* the octave: 600 to 3600 cents */
+#define TUNING_PMAX 360000
+typedef struct {
+    int n, period, style, c[TUNING_MAX];
+    char name[20];
+} Tuning;
+#define SCALE_OWN 17 /* GP_SCALE: the song's own tuning, after the built in ones */
+
 typedef struct {
     uint32_t magic;
     int on[NS];
@@ -177,6 +190,7 @@ typedef struct {
     int snap_has[2];
     int snap_sp[2][NS][NSP];
     int snap_fx[2][NFX];
+    Tuning own; /* the song's own tuning (tuning.c); n 0: none */
 } Song;
 int snap_param(int p); /* 1 if string setting p is in a snapshot */
 
@@ -344,7 +358,18 @@ int engine_take_hit(EngineHit *h);
 enum { DFX_SYMP, DFX_BODY, DFX_BINAURAL, DFX_DELAY, DFX_REVERB, NDFX };
 void engine_set_fx_order(const unsigned char *order);
 int engine_fx_order_ok(const unsigned char *order); /* each of them once */
-int engine_nscales(void);
+int engine_nscales(void); /* the built in ones; SCALE_OWN comes after them */
+int engine_scale_modal(void);     /* MODE chooses its chords: EQUAL, or a tuning of 12 notes */
+float engine_scale_period(void);  /* its octave, in cents */
+/* the song's own tuning (tuning.c). Under the lock, but engine_tuning_scl, which only reads the file's bytes: NULL, or
+ * why it can't. engine_tuning_get: the scale playing, whichever it is, to change; engine_tuning_set plays t (0: it
+ * isn't one) - by_pitch: its degrees are others, so the strings and the kept chords go to the nearest pitch.
+ * engine_tuning_changed: song.own was put there by hand */
+int engine_tuning_ok(const Tuning *t);
+const char *engine_tuning_scl(const char *text, size_t len, Tuning *t);
+void engine_tuning_get(Tuning *t);
+int engine_tuning_set(const Tuning *t, int by_pitch);
+void engine_tuning_changed(void);
 const char *engine_scale_name(int sc);
 const char *engine_chord_name(void); /* the current chord, in the scale's own names */
 void engine_degree_name(int degree, char *b, int n); /* e.g. "Pa'" or "E3-14" */

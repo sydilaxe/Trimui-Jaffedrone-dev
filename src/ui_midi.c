@@ -298,6 +298,9 @@ void ui_midi_load(void)
 
 /* ------------------------------------------------------------- MIDI CC */
 
+/* the most a CC sets: the built in scales, so a knob set up before there were others finds each where it was */
+static int cc_max(const Cell *c, const ParamDef *d) { return c->kind == CK_G && c->b == GP_SCALE ? SCALE_OWN - 1 : d->max; }
+
 static int midi_cc_apply(int ch, int cc, int v);
 /* a knob turned is a step to undo, as a press is (one step while it keeps turning) */
 int ui_midi_cc(int ch, int cc, int v)
@@ -352,7 +355,7 @@ static int midi_cc_apply(int ch, int cc, int v)
         set_cell(&c, d, p, x ? engine_rate_at(x - 1) + 1 : 0);
     }
     else
-        set_cell(&c, d, p, d->min + ((d->max - d->min) * v + 63) / 127);
+        set_cell(&c, d, p, d->min + ((cc_max(&c, d) - d->min) * v + 63) / 127);
     return 1;
 }
 
@@ -380,7 +383,7 @@ void ui_midi_chart(FILE *f)
             fprintf(f, "| %d | String RATE | 1/32 to 2 BARS, shortest to longest (triplets, dotted and quintuple between) |\n",
                     m->cc);
         else
-            fprintf(f, "| %d | %s%s | %d to %d |\n", m->cc, m->kind == CK_S ? "String " : "", d->name, d->min, d->max);
+            fprintf(f, "| %d | %s%s | %d to %d |\n", m->cc, m->kind == CK_S ? "String " : "", d->name, d->min, cc_max(&c, d));
     }
 }
 

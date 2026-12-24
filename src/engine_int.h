@@ -54,7 +54,6 @@ static inline float clampf(float x, float lo, float hi) { return x < lo ? lo : x
 
 #define NBEAT 33 /* binaural beat settings */
 
-enum { ST_CHORD, ST_RAGA, ST_GAMELAN };
 typedef struct {
     const char *name;
     int n;
@@ -63,9 +62,12 @@ typedef struct {
     const char *deg[12]; /* degree names; none: note names */
     int nh;              /* ST_CHORD: chords use these degrees (0: all) */
     int harm[7];
+    float period; /* 0: 1200 cents */
 } Scale;
 #define NSCALE 17
 extern const Scale scales[NSCALE];
+extern Scale own_scale; /* the song's own (tuning.c) */
+static inline float sc_period(const Scale *sc) { return sc->period > 0.f ? sc->period : 1200.f; }
 
 /* the settings: ranges, defaults and the tables the sound and the names share (engine_params.c) */
 extern const ParamDef sparams[NSP], gparams[NGP], lparams[NLP], fparams[NFX];
@@ -77,13 +79,13 @@ int beat_index(float hz);
 
 /* what an SP_VOICE value is: 0 a string, 1 a wind, 2 struck */
 static inline int vkind(int v) { return v == 0 ? 0 : v <= NEXCITE ? 1 : 2; }
-static inline const Scale *cur_scale(void) { return &scales[song.gp[GP_SCALE]]; }
+static inline const Scale *cur_scale(void) { return song.gp[GP_SCALE] == SCALE_OWN ? &own_scale : &scales[song.gp[GP_SCALE]]; }
 static inline int fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 static inline int fmod_i(int a, int b) { return a - fdiv(a, b) * b; }
 static inline float deg_cents(const Scale *sc, int d)
 {
     int o = fdiv(d, sc->n);
-    return o * 1200.f + sc->cents[d - o * sc->n];
+    return o * sc_period(sc) + sc->cents[d - o * sc->n];
 }
 /* LATCH RELEASE: 0.05 s .. 20 s, finer at the short end */
 static inline float rel_secs(int x) { return 0.05f * powf(400.f, x / 100.f); }
@@ -114,3 +116,5 @@ extern float bpm_f;
 extern int ch_root, ch_prev, ch_away, ch_kind;
 void symp_tune(const Scale *sc, int count);
 void name_standing(void);
+int nearest_degree(const Scale *sc, float cents);
+void chords_home(void); /* the progression starts again from the first chord */

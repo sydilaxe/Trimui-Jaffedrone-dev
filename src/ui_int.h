@@ -56,6 +56,14 @@ void footer_draw(const char *hint); /* the footer: a hint, or the message showin
 void route_button(int b, int repeat);
 void route_draw(void);
 const char *route_help(char *name, int n);
+/* the TUNING page (ui_tune.c); the scale round its octave, one note marked (ui_draw.c); undo's two halves (ui.c) */
+void tune_open(void);
+void tune_button(int b, int repeat);
+void tune_draw(void);
+const char *tune_help(char *name, int n);
+void scale_wheel(float cx, float cy, float r, int mark);
+void undo_before(void);
+void undo_after(int key);
 int cell_second(const Cell *c); /* a pair shows its second setting now (ui_draw.c) */
 Cell cell_half(const Cell *c, int second); /* the cell as one setting: a pair's first, or its second */
 const char *cell_name(const Cell *c); /* its setting's name, as the voice calls it */
@@ -80,6 +88,7 @@ const Cell *sel_part(void); /* the selected cell as the buttons edit it: a pair'
 #define MIX_FXW 160
 typedef struct {
     int used, scale, winds, percs, bpm, prog_n;
+    char own[20]; /* its own tuning's name */
 } SlotInfo;
 #define SLOT_Y (BODY_Y + 24)
 #define PROGT_Y (BODY_Y + 172)

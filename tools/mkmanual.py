@@ -747,6 +747,31 @@ def build(out):
                     "as reproduced by Vitale and Sethares). Each scale has its own way of moving through "
                     "chords.", P), PageBreak()]
 
+    # -------------------------------------------------- the TUNING page
+    s += [Paragraph("Your own tuning, and Scala files", H1),
+          Paragraph("On COMPOSE or SONG, put the cursor on <b>SCALE</b> and press " + B("A") + ": the TUNING page has a row "
+                    "for each note of the scale playing, in cents above the root. Beside it is the scale round its octave, and "
+                    "how far the note is from the nearest pure interval.", P),
+          side(Brick("tuning", {"DPAD": 1, "B": 2, "X": 2, "Y": 3, "A": 4, "L1": 5, "R1": 5, "R2": 6, "MENU": 7}),
+               table([(num(1), B("▲") + " " + B("▼"), "choose a row"),
+                      (num(2), B("B") + " / " + B("X"), "a cent down / up (with " + B("L2") + " a tenth)"),
+                      (num(3), B("Y"), "make it the nearest pure interval"),
+                      (num(4), B("A"), "hear the note on a string"),
+                      (num(5), B("L1") + " / " + B("R1"), "which string"),
+                      (num(6), B("R2") + " + " + B("A") + " / " + B("Y"), "add a note above / take this one away"),
+                      (num(7), B("MENU"), "back")],
+                     head=("", "Press", "What it does"), widths=(8 * mm, 25 * mm, None))),
+          Spacer(1, 6),
+          Paragraph("<b>FILE</b> steps through your Scala tunings, playing each as you come to it. Put <b>.scl</b> files in "
+                    "the <b>scales</b> folder inside Jaffedrone's own (MUOS/application/Jaffedrone/scales; it is made the "
+                    "first time the page opens). A tuning has 2 to 12 notes; a file with more can't be played.", P),
+          Paragraph("<b>MOVES AS</b> is what SELECT and CHANGES do in it: stack CHORDS, wander as a RAGA over a tanpura, or "
+                    "move a GAMELAN's beating pairs. <b>OCTAVE</b> is where the tuning repeats: 1200 cents, or a little "
+                    "more for a stretched one, up to 3600.", P),
+          Paragraph("The built in scales never change. The first change makes a tuning of the song's own, with a * after "
+                    "its name: it is saved in the song and its presets and comes last on SCALE. " + B("START") + " + " +
+                    B("◀") + " / " + B("▶") + " undo and redo, and KEY LOCK holds it.", P), PageBreak()]
+
     # -------------------------------------------------- USB and the sticks
     # -------------------------------------------------- the MIDI page
     s += [Paragraph("The MIDI page", H1),
