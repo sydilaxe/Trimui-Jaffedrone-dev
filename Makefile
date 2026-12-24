@@ -25,7 +25,7 @@ BIO_CLOCK := $(BIO)/aclock.c $(BIO)/perflog.c $(BIO)/link.c $(BIO)/linkpos.c $(B
           $(BIO)/midi.c $(BIO)/sync.c
 BIO_AUDIO := $(BIO)/usbaudio.c $(BIO)/duplex.c $(BIO)/aring.c $(BIO)/blinkauto.c $(BIO)/blinkio.c $(BIO)/blink.c \
           $(BIO)/tune.c $(BIO)/kdrv.c $(BIO)/uapanel.c
-SRC    := src/engine.c src/engine_params.c src/engine_harmony.c src/engine_song.c src/ui.c src/ui_midi.c src/ui_draw.c src/ui_help.c src/gfx.c src/log.c src/route.c src/inputs.c src/ui_route.c $(BIO)/padnav.c $(BIO)/uaroute.c
+SRC    := src/engine.c src/engine_params.c src/engine_harmony.c src/engine_song.c src/ui.c src/ui_midi.c src/ui_draw.c src/ui_help.c src/gfx.c src/log.c src/route.c src/inputs.c src/ui_route.c $(BIO)/padnav.c $(BIO)/uaroute.c $(BIO)/namepop.c
 HDR    := src/engine.h src/engine_int.h src/ui_int.h src/route.h src/inputs.h src/fx.h src/ui.h src/gfx.h src/log.h src/font_data.h src/logo_data.h $(wildcard $(BIO)/*.h)
 NET    := src/net.c src/update.c # the self-updater, on the device and in build/jd_update
 PLAT   := src/power.c src/ahead.c src/midi.c src/sticks.c src/main_trimui.c $(BIO_CLOCK) $(BIO_AUDIO)
@@ -51,7 +51,7 @@ src/logo_data.h: tools/mklogo.py
 src/font_data.h: tools/mkfont.py
 	python3 tools/mkfont.py /usr/share/fonts/google-noto/NotoSansMono-Bold.ttf $@
 
-$(APP)/splash.jdi: tools/mksplash.py art/roofline.jpg src/logo_data.h src/ui.c
+$(APP)/splash.jdi: tools/mksplash.py art/roofline.jpg src/logo_data.h src/ui_draw.c
 	python3 tools/mksplash.py art/roofline.jpg $@
 
 # a stand-in for the device's libSDL2-2.0.so.0, to link against (the device has the real one)

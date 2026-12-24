@@ -146,7 +146,7 @@ static const char *const help_mix[] = {"D-PAD|move", "X B|more / less", "Y|dice"
                                        "START+L2|store snapshot A", "START+R2|store snapshot B",
                                        "A on MORPH|crossfade", NULL};
 static const char *const help_compose[] = {"D-PAD|move", "X B|more / less", "Y|dice", "L2|pluck", NULL};
-static const char *const help_song[] = {"D-PAD|move", "X B|more / less", "A|load the preset", "X|save to it",
+static const char *const help_song[] = {"D-PAD|move", "X B|more / less", "A|load the preset", "X|save to it", "Y|name it",
                                         "R2+Y|clear it / bring it back", "R2+Y on PROG|clear the chords", "L2+X Y|its bars in the chain",
                                         "L2+A|the chain from it / stop", NULL};
 static const char *const help_midi[] = {"D-PAD|move", "X B|more / less", "A on the map|learn again", "R2+Y|forget it",

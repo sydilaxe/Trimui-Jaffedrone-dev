@@ -248,7 +248,7 @@ static void draw_footer(void)
         "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE",
         "D-PAD:MOVE B:- X:+ Y:DICE",
         "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE",
-        "PRESET A:LOAD X:SAVE R2+Y:CLEAR  PROG R2+Y:CLEAR",
+        "PRESET A:LOAD X:SAVE Y:NAME R2+Y:CLEAR (PROG TOO)",
         "D-PAD:MOVE B:- X:+ Y:DICE A:LEARN R2+Y:FORGET",
     };
     const Cell *c = sel();
@@ -309,6 +309,18 @@ void footer_draw(const char *h)
 static void text_c(int cx, int y, const char *t, uint32_t c, int font)
 {
     gfx_text(cx - gfx_text_w(t, font) / 2, y, t, c, font);
+}
+
+static void np_fill(int x, int y, int w, int h, unsigned rgb, void *ud) { (void)ud, gfx_fill(x, y, w, h, rgb); }
+static void np_text(int x, int y, const char *t, unsigned rgb, void *ud) { (void)ud, gfx_text(x, y, t, rgb, FONT_SMALL); }
+static void draw_name(void)
+{
+    if (!np_is_open())
+        return;
+    const UapDraw d = {np_fill, np_text, gfx_text_w("M", FONT_SMALL), gfx_font_h(FONT_SMALL), 0, C_PANEL, C_LINE,
+                       C_COPPER, C_TEXT, C_DIM, C_PANEL2, C_SEA, C_RED, NULL};
+    gfx_fill_a(0, 0, SCREEN_W, SCREEN_H, 0x000000, 150);
+    np_draw(&d, 8, 8, SCREEN_W - 16, SCREEN_H - 16);
 }
 
 static void draw_update(void)
@@ -688,6 +700,14 @@ static void draw_mix(void)
     draw_cells();
 }
 
+/* s, cut to what fits (o and s may be the same) */
+static void fit_to(char *o, int n, const char *s, int room)
+{
+    if (o != s)
+        snprintf(o, n, "%s", s);
+    for (int l = (int)strlen(o); l > 0 && gfx_text_w(o, FONT_SMALL) > room;)
+        o[--l] = 0;
+}
 /* a scale's name on a preset tile, in room pixels: the long ones cut to a word that still reads, and beside
  * a chain's bars without the space, then to what fits */
 static void tile_scale(int sc, int room, char *t, int n)
@@ -696,8 +716,7 @@ static void tile_scale(int sc, int room, char *t, int n)
     snprintf(t, n, "%s", !strcmp(s, "JUST MAJOR") ? "JUST MAJ" : !strcmp(s, "JUST MINOR") ? "JUST MIN"
                        : !strcmp(s, "PENTA JUST") ? "PENTA" : s);
     squeeze(t, room);
-    for (int l = (int)strlen(t); l > 0 && gfx_text_w(t, FONT_SMALL) > room;)
-        t[--l] = 0;
+    fit_to(t, n, t, room);
 }
 
 /* SONG: ten preset tiles, the progression memory, then its controls */
@@ -741,7 +760,10 @@ static void draw_song(void)
                 gfx_fill(c->x + 3, c->y + c->h - 4, c->w - 14, 3, C_SEA);
         }
         if (used) {
-            tile_scale(slot_info[k].scale, room, t, sizeof t);
+            if (preset_name[k][0]) /* its name, or else its scale's */
+                fit_to(t, sizeof t, preset_name[k], room);
+            else
+                tile_scale(slot_info[k].scale, room, t, sizeof t);
             gfx_text(c->x + nx, c->y + 2, t, C_TEXT, FONT_SMALL);
             int w = slot_info[k].winds, pc = slot_info[k].percs, st_ = NS - w - pc; /* how the five voices are split */
             if (w == NS || pc == NS || st_ == NS)
@@ -1218,6 +1240,7 @@ void ui_draw(uint32_t *fb)
     default: draw_mix(); break;
     }
     draw_footer();
+    draw_name();
     draw_update();
 }
 
