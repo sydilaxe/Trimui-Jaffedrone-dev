@@ -109,6 +109,15 @@ int midi_take_cc(int *ch, int *cc, int *v);
 /* the parser and its actions without the thread or devices, for the test
  * harness: bytes in, as if from a port, at a time in microseconds */
 void midi_feed(const uint8_t *b, int n, uint64_t now_us);
+/* a port's bytes as the reader's thread hands them on, at a time in ns (CLOCK_MONOTONIC): the keys and
+ * their expression wait for the thread that makes the voices, which plays each on its own frame. It says
+ * what stretch of time the piece it is about to make stands for (midi_block), then
+ *     for (int at = 0, to; at < frames; at = to) to = midi_block_next(at), make frames at to `to`;
+ * all of it holding the engine's lock (it may be let go between pieces). With no sound being made they
+ * play at once */
+void midi_raw(int dev, const uint8_t *b, int n, uint64_t t_ns, void *ud);
+void midi_block(uint64_t t0_ns, double ns_per_frame, int frames);
+int midi_block_next(int at); /* plays what is due at frame at; returns the frame the next key is due on, or frames */
 void midi_reset(void);
 /* the leading Brick's position for the ones following over the link: its
  * bytes (F0 7D 'T' 'L' ... F7, see midi.c), and when they are due (every 20 ms

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "aclock.h"
 #include "link.h"
@@ -130,6 +131,7 @@ static double mono_s(void)
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec + ts.tv_nsec * 1e-9;
 }
+static void key_render(int16_t *out, int frames) { engine_render(out, frames); }
 static void slow_render(int16_t *out, int frames)
 {
     double t0 = mono_s();
@@ -3145,6 +3147,80 @@ int main(int argc, char **argv)
         midi_feed(off, 3, t + 2000000);
         printf("midi key: A3 -> %.1f Hz (want 220: %d), string tuned %.2f\n", key_hz, fabs(key_hz - 220.0) < 2.0,
                engine_string_pitch(0));
+
+        /* each key on the frame it came in on, whatever the block: made in the device's request, and ahead of it on
+         * one thread and on two, the first sound comes the same number of frames after the key each time */
+        {
+            static const int sizes[] = {64, 256, 480, 1024};
+            static int16_t kb[1024 * 2];
+            const double npf = 1e9 / RATE;
+            const uint8_t key_on[] = {0x90, 57, 100}, wheel[] = {0xb0, 1, 40};
+            int spread = 0, heard = 1, delays[3] = {0};
+            for (int how = 0; how < 3; how++)
+                for (int z = 0; z < 4; z++) {
+                    int lo = 1 << 30, hi = -1, bs = sizes[z];
+                    for (int k = 0; k < 5; k++) {
+                        engine_init(RATE);
+                        engine_set_playing(0);
+                        midi_reset();
+                        for (int i = 0; i < RATE; i += 1024) /* what rang before dies away */
+                            engine_render(kb, 1024);
+                        ahead_keys(midi_block, midi_block_next);
+                        const int ahead = bs > 512 ? bs : 512;
+                        if (how == 1)
+                            ahead_start(key_render, RATE, 128, ahead, 0);
+                        if (how == 2)
+                            ahead_start_split(RATE, 128, ahead, 0, -1, -1);
+                        struct timespec ts; /* a device's clock, run as fast as the sound is made: the stretches of
+                                             * time follow one another, near enough to now */
+                        clock_gettime(CLOCK_MONOTONIC, &ts);
+                        uint64_t base = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+                        int at = 2500 + 211 * k, first = -1, sent = 0;
+                        for (int f = 0; f < 9000 && first < 0; f += bs) {
+                            uint64_t t0 = base + (uint64_t)(f * npf);
+                            if (how)
+                                while (ahead_ready() < ahead) /* all of the last stretch's sound made */
+                                    usleep(20);
+                            if (!sent && at < f + bs) {
+                                midi_raw(0, wheel, 3, base + (uint64_t)((at - 30) * npf), NULL);
+                                midi_raw(0, key_on, 3, base + (uint64_t)(at * npf) + 10, NULL), sent = 1;
+                            }
+                            if (how) {
+                                ahead_clock(t0, npf, bs);
+                                ahead_read(kb, bs);
+                            }
+                            else {
+                                midi_block(t0, npf, bs);
+                                for (int a = 0, to; a < bs; a = to)
+                                    to = midi_block_next(a), engine_render(kb + 2 * a, to - a);
+                            }
+                            for (int i = 0; i < bs && first < 0; i++)
+                                if (abs(kb[2 * i]) > 60)
+                                    first = f + i;
+                        }
+                        if (how)
+                            ahead_stop();
+                        heard &= first >= at;
+                        lo = first - at < lo ? first - at : lo, hi = first - at > hi ? first - at : hi;
+                    }
+                    if (getenv("JD_TEST_KEYS"))
+                        printf("  keys, way %d, blocks of %d: %d to %d frames after\n", how, bs, lo, hi);
+                    spread = hi - lo > spread ? hi - lo : spread;
+                    delays[how] = lo;
+                }
+            printf("midi keys on their frame: in the request %d frames after, ahead %d, on two threads %d; the most they "
+                   "differ, in blocks of 64 to 1024, %d frames (want within 48: %d)\n", delays[0], delays[1], delays[2],
+                   spread, heard && spread <= 48);
+            ahead_keys(NULL, NULL);
+            /* no sound being made (no device open): a key plays at once all the same */
+            engine_init(RATE), midi_reset();
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            midi_raw(0, key_on, 3, ((uint64_t)ts.tv_sec + 5) * 1000000000ull, NULL);
+            printf("midi keys with no sound being made: played at once %d (want 1: %d)\n", midi_voice_of(0, 57) >= 0,
+                   midi_voice_of(0, 57) >= 0);
+            midi_reset();
+        }
 
         /* the keys: each plays the voice its channel plays (the selected one,
          * or a voice's own channel), at most four keys a voice, on key

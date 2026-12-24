@@ -26,6 +26,11 @@ int ahead_start_lanes(void (*render)(int16_t *, float *, int), int rate, int chu
 int ahead_start_split(int rate, int chunk, int ahead, int rt, int cv, int ce);
 int ahead_split(void); /* running in two stages */
 void ahead_stop(void);
+/* the MIDI keys on their own frames (midi_block and midi_block_next, midi.h), called by the thread that makes the
+ * voices, holding the engine's lock; before ahead_start. The device's callback says before each read what stretch of
+ * time its block stands for: a frame made ahead stands for that, less what is made ahead */
+void ahead_keys(void (*block)(uint64_t t0_ns, double ns_per_frame, int frames), int (*next)(int at));
+void ahead_clock(uint64_t t0_ns, double ns_per_frame, int frames);
 int ahead_rt(void); /* the thread got real-time priority */
 /* copy `frames` stereo frames out, waiting briefly for them if they are
  * still being made; whatever is missing is silence. Returns the frames

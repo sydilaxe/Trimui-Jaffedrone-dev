@@ -20,6 +20,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -397,7 +398,7 @@ static int data_len(uint8_t st)
     }
 }
 
-static void message(uint64_t t)
+static void message(uint8_t status, const uint8_t *data, uint64_t t)
 {
     int ch = status & 15;
     switch (status & 0xf0) {
@@ -428,7 +429,67 @@ static void message(uint64_t t)
     }
 }
 
-static void feed(const uint8_t *b, int n, uint64_t t)
+/* ---- the keys on their own frames: a port's messages wait here with the time each came in, and the thread that
+ * makes the voices plays each on the frame that time falls on in the piece it is about to make, so a key sounds
+ * the same time after it was played, whatever the buffer. One writer (the reader's thread); the reading is done
+ * holding the engine's lock */
+#define WAITQ 512
+static struct {
+    uint64_t t; /* ns */
+    uint8_t st, d[2];
+} waitq[WAITQ];
+static atomic_uint wait_w, wait_r;
+static uint64_t blk_t0, blk_until; /* the piece's stretch of time */
+static double blk_npf;
+static int blk_frames;
+static atomic_ullong blk_at; /* when a piece last asked: long ago, no sound is being made */
+
+static void wait_push(uint8_t st, const uint8_t *d, uint64_t t)
+{
+    unsigned w = atomic_load_explicit(&wait_w, memory_order_relaxed);
+    if (w - atomic_load_explicit(&wait_r, memory_order_acquire) >= WAITQ)
+        return;
+    waitq[w % WAITQ].t = t, waitq[w % WAITQ].st = st;
+    waitq[w % WAITQ].d[0] = d[0], waitq[w % WAITQ].d[1] = d[1];
+    atomic_store_explicit(&wait_w, w + 1, memory_order_release);
+}
+
+/* a key down or up, or the sustain pedal: what a piece is cut at. The rest (bends, pressure, the wheel) come in
+ * streams, and are taken at the start of the piece they fall in */
+static int cuts(const uint8_t st, const uint8_t *d)
+{
+    return (st & 0xe0) == 0x80 || ((st & 0xf0) == 0xb0 && (d[0] == 64 || d[0] >= 120));
+}
+
+void midi_block(uint64_t t0_ns, double ns_per_frame, int frames)
+{
+    blk_t0 = t0_ns, blk_npf = ns_per_frame, blk_frames = frames;
+    blk_until = t0_ns + (uint64_t)(frames * ns_per_frame + 0.5);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    atomic_store_explicit(&blk_at, (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec, memory_order_relaxed);
+}
+
+#define CUT_MIN 16 /* frames: two keys closer than this (a third of a millisecond) start together */
+int midi_block_next(int at)
+{
+    for (;;) {
+        unsigned r = atomic_load_explicit(&wait_r, memory_order_relaxed);
+        if (r == atomic_load_explicit(&wait_w, memory_order_acquire))
+            return blk_frames;
+        uint64_t t = waitq[r % WAITQ].t;
+        if (t >= blk_until && t - blk_until < 2000000000ull) /* (further on than that can't be right: now) */
+            return blk_frames;
+        int f = t <= blk_t0 || t >= blk_until ? 0 : (int)((double)(t - blk_t0) / blk_npf);
+        if (f >= at + CUT_MIN && f < blk_frames && cuts(waitq[r % WAITQ].st, waitq[r % WAITQ].d))
+            return f;
+        uint8_t st = waitq[r % WAITQ].st, d[2] = {waitq[r % WAITQ].d[0], waitq[r % WAITQ].d[1]};
+        atomic_store_explicit(&wait_r, r + 1, memory_order_release);
+        message(st, d, t / 1000);
+    }
+}
+
+static void feed(const uint8_t *b, int n, uint64_t t, int wait)
 {
     for (int i = 0; i < n; i++) {
         uint8_t c = b[i];
@@ -449,7 +510,10 @@ static void feed(const uint8_t *b, int n, uint64_t t)
             continue;
         data[ndata++] = c;
         if (ndata >= data_len(status)) {
-            message(t);
+            if (wait)
+                wait_push(status, data, t);
+            else
+                message(status, data, t);
             ndata = 0; /* running status: the same kind again */
         }
     }
@@ -462,17 +526,21 @@ void midi_feed(const uint8_t *b, int n, uint64_t t)
     apply();
     mcio_feed(b, n, t);
     ui_lock();
-    feed(b, n, t);
+    feed(b, n, t, 0);
     ui_unlock();
 }
 
 /* a port's bytes, on brickio's reader thread (its clock hook has had the clock already) */
-static void on_raw(int dev, const uint8_t *b, int n, uint64_t t_ns, void *ud)
+void midi_raw(int dev, const uint8_t *b, int n, uint64_t t_ns, void *ud)
 {
     (void)dev, (void)ud;
-    ui_lock();
-    feed(b, n, t_ns / 1000);
-    ui_unlock();
+    feed(b, n, t_ns, 1);
+    if (t_ns > atomic_load_explicit(&blk_at, memory_order_relaxed) + 200000000ull) { /* no sound being made: now */
+        ui_lock();
+        blk_t0 = blk_until = UINT64_MAX, blk_frames = 0; /* (a piece that covers all that waits) */
+        midi_block_next(0);
+        ui_unlock();
+    }
 }
 
 void midi_reset(void)
@@ -490,6 +558,7 @@ void midi_reset(void)
     else
         mclock_reset();
     status = 0, ndata = 0, skip = 0;
+    atomic_store(&wait_r, atomic_load(&wait_w));
 }
 
 /* ------------------------------------------------------- clock out, link */
@@ -636,7 +705,7 @@ void midi_io_start(void)
     apply();
     /* the readers at real-time priority (below the sound, above the screen): each byte's time is taken as it arrives */
     midi_set_priority(40);
-    midi_set_raw(on_raw, NULL);
+    midi_set_raw(midi_raw, NULL);
     midi_start(NULL, NULL);
     /* the bottom port as a clock link: a Brick with a hub can lead this one (JD_LINK=0: left alone) */
     link_follow_priority(40);

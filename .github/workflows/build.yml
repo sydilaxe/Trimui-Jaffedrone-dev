@@ -126,6 +126,8 @@ jobs:
           # USB MIDI and the Brick Pro's sticks
           grep -q "midi key: A3 -> .*(want 220: 1)" $r
           grep -q "^midi keys: .*(1: 1): 1$" $r
+          grep -q "^midi keys on their frame: .*(want within 48: 1)" $r
+          grep -q "^midi keys with no sound being made: .*(want 1: 1)" $r
           grep -q "^midi learn: .*: 1$" $r
           grep -q "^polyrhythm: .*: 1$" $r
           grep -q "^rate grid: .*: 1$" $r
