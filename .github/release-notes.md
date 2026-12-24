@@ -4,6 +4,34 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**Fixed in 1.3: a crash, and garbled settings on RHYTHM and SOUND**
+- In 1.2 some settings showed the wrong names and values over their own, some pages could crash, and R2 + B / X could
+  change something else in the song. That was only on the device, and it is fixed.
+
+**New in 1.3: the interface's inputs, with effects of their own**
+- The **ROUTING** page (hold MENU, choose ROUTING, press A) now also takes what comes into a USB interface: one stereo
+  input with up to five effects, or up to five inputs with three each. BODY, SYMP (sympathetic strings), AURA (bowls,
+  gongs or glass on the drone's notes), BINAURAL, DELAY and REVERB, in any order.
+- Presets: **THROUGH** (the input as it is), **SEND FX** (for a mixer's send and return) and **RESONATOR**. MIX ONLY, the
+  default, sounds exactly as before.
+- The drone's own effects can go in another order, and its mix to another pair of outputs or off.
+
+**New in 1.3: AURA BOTH**
+- On MIX, a voice set to **BOTH** plays and hears the others too: their sound moves it while it plays.
+
+**Also in 1.3**
+- **Presets ask first**: saving over a used one (X) or clearing one (R2 + Y) takes the same press twice, and a cleared one
+  comes back with R2 + Y on its empty tile.
+- **Easier to read**: RHYTHM and SOUND show one setting of a pair at a time (hold R2 for the other), nothing is drawn over
+  the text, and small text is brighter.
+- **A full SD card no longer costs your settings**: the last good file stays.
+- **The updater only installs from a server it can check**: it no longer goes on without certificates or over plain
+  HTTP.
+- **iPad over USB**: the row says whether the iPad is there, and closing the app with it on lets go of the bottom port
+  (brickio 0.7.7).
+- The licences are in the package: the app's own code is MIT, and built with brickio the app as a whole is under the GPL.
+- The manual is also a download of its own, below.
+
 **New: simpler RHYTHM and SOUND pages**
 - Settings that belong together now share a cell: **B / X** move the upper one, **R2 + B / X** (and **R2 + Y**,
   the dice) the lower one, which lights while R2 is held; the footer names both.

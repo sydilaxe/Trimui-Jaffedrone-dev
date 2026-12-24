@@ -5,9 +5,9 @@ A five-string drone instrument for the TrimUI Brick, Brick Hammer and Brick Pro 
 to an algorithmic progression. You can play it as an instrument, or let it run as a slowly changing drone
 for meditation.
 
-**Manual:** [docs/Jaffedrone-Manual.pdf](docs/Jaffedrone-Manual.pdf) shows each command on a drawing of the Brick, with the app's screens (`make manual` rebuilds it). From the next release on, each [release](../../releases) also has it as a download of its own.
+**Manual:** [docs/Jaffedrone-Manual.pdf](docs/Jaffedrone-Manual.pdf) shows each command on a drawing of the Brick, with the app's screens (`make manual` rebuilds it). Each [release](../../releases) also has it as a download of its own.
 
-**Latest release:** [v1.2](../../releases/tag/v1.2) · [all releases](../../releases)
+**Latest release:** [v1.3](../../releases/tag/v1.3) · [all releases](../../releases)
 
 ## Install
 
