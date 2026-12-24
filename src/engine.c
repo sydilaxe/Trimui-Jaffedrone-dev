@@ -555,6 +555,8 @@ void engine_set_position(double steps)
     aclock_shift(engine_position() - was);
 }
 
+int engine_lookahead(void) { return (int)(0.006f * sr) < LA_MAX - 1 ? (int)(0.006f * sr) : LA_MAX - 1; }
+
 double engine_steps_per_frame(void) { return live.playing && sr > 0.f ? bpm_f / 15.0 / sr * sync_rate : 0.0; }
 
 /* a new 16th: advance the rings, pluck, open bows, maybe change chord */
@@ -2360,7 +2362,7 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
     float g_ramp = 1.f / (0.02f * sr);
     /* the gain comes down within the look-ahead (about 3 time constants)
      * and climbs back slowly */
-    int la_n = (int)(0.006f * sr) < LA_MAX - 1 ? (int)(0.006f * sr) : LA_MAX - 1;
+    int la_n = engine_lookahead();
     float lev_rel = expf(-1.f / (0.15f * sr)), lev_att = 1.f - expf(-3.f / la_n),
           lev_slow = 1.f - expf(-1.f / (0.08f * sr));
     float agc_k = 1.f - expf(-1.f / (1.0f * sr)), agc_up = 1.f - expf(-1.f / (3.f * sr)),

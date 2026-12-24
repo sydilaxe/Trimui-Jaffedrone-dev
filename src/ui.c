@@ -4,6 +4,8 @@
 #include "ui_int.h"
 #include "safefile.h"
 #include "padnav.h"
+#include "rec.h"
+#include "wavrec.h"
 
 #include <stddef.h>
 #include "logo_data.h"
@@ -11,6 +13,7 @@
 static void nop(void) {}
 void (*ui_lock)(void) = nop;
 void (*ui_unlock)(void) = nop;
+int (*ui_midi_follows)(void);
 
 const uint32_t scol[NS] = {0xc9a67c, 0xad7f61, 0xd9c3a0, 0x9fb7a4, 0x7f9aa6};
 const char *const page_names[PAGE_COUNT] = {"PLAY", "RHYTHM", "SOUND", "COMPOSE", "MIX", "SONG", "MIDI"};
@@ -38,7 +41,7 @@ _Static_assert((int)BTN_UP == (int)PN_UP && (int)BTN_A == (int)PN_A && (int)BTN_
 static PadNav pad;
 static int pad_ready;
 int quit, changed, now_ms, toast_ms;
-char toast[48];
+char toast[64];
 
 static int wrap(int x, int n) { return ((x % n) + n) % n; }
 
@@ -366,6 +369,7 @@ static void edit_free(Edit *e)
 void undo_before(void) { undo_pre = song; }
 
 /* what the press (key) changed since undo_before, as a step, or merged into the last one */
+#define UNDO_TAP (1 << 30) /* taps in a row are one step, slow ones too */
 void undo_after(int key)
 {
     if (undo_quiet) {
@@ -376,10 +380,14 @@ void undo_after(int key)
     int n = 0;
     for (int i = 0; i < SONG_WORDS; i++)
         n += a[i] != b[i];
-    if (!n)
-        return;
     Edit *top = nundo ? &undo_st[nundo - 1] : NULL;
-    if (top && top->key == key && now_ms - top->ms < 800) { /* the same control again, at once: one step */
+    int again = top && top->key == key && now_ms - top->ms <= (key == UNDO_TAP ? 2000 : 800);
+    if (!n) {
+        if (again && key == UNDO_TAP)
+            top->ms = now_ms; /* a tap that changed nothing: still tapping */
+        return;
+    }
+    if (again) { /* the same control again, at once: one step */
         int m = top->n;
         for (int i = 0; i < SONG_WORDS; i++) {
             if (a[i] == b[i])
@@ -1464,12 +1472,43 @@ static void set_playmode(int latch)
     say("%s", latch ? "LATCH: L2 PLUCKS, R2 BOWS, AGAIN LETS GO" : "RINGS: THE RHYTHMS PLAY");
 }
 
+/* START + L1: the tempo from the last six taps, as in HI5 and Columbia Street (whole BPM, as the song keeps it) */
+static void tap_tempo(void)
+{
+    static int taps[6], n;
+    if (sync_status()->following || (ui_midi_follows && ui_midi_follows())) {
+        say("FOLLOWING %s: ITS TEMPO", sync_status()->following ? "WI-FI SYNC" : "THE MIDI CLOCK");
+        return;
+    }
+    if (n && now_ms - taps[n - 1] > 2000)
+        n = 0;
+    if (n == 6)
+        memmove(taps, taps + 1, 5 * sizeof taps[0]), n = 5;
+    taps[n++] = now_ms;
+    if (n < 2 || taps[n - 1] == taps[0]) {
+        say("TAP...");
+        return;
+    }
+    song.gp[GP_BPM] = clampi((int)lrintf(60000.f * (float)(n - 1) / (float)(taps[n - 1] - taps[0])), gparam_def(GP_BPM)->min,
+                             gparam_def(GP_BPM)->max);
+    engine_set_bpm((float)song.gp[GP_BPM]);
+    say("TAP  %d BPM", song.gp[GP_BPM]);
+}
+
+/* START + R1: record, and end it. The engine isn't held: this makes the files */
+static void record_toggle(void)
+{
+    char m[600];
+    rec_toggle(m, sizeof m);
+    say("%s", m);
+    toast_ms = 3000, changed = 1;
+}
+
 static void action(int b, int repeats)
 {
     switch (b) {
     case BTN_L1:
     case BTN_R1: /* the previous / next page, everywhere */
-        start_used |= held[BTN_START];
         page = wrap(page + (b == BTN_R1 ? 1 : -1), PAGE_COUNT);
         return;
     case BTN_L2:
@@ -1759,6 +1798,20 @@ void ui_button(int b, int down)
         upd_ate[b] = 0;
         return;
     }
+    if (down && held[BTN_START] && (b == BTN_L1 || b == BTN_R1)) { /* on every page, ROUTING and TUNING too */
+        start_used = 1, presses[b]++;
+        if (b == BTN_R1)
+            record_toggle();
+        else {
+            ui_lock();
+            undo_before();
+            tap_tempo();
+            undo_after(UNDO_TAP);
+            ui_unlock();
+            changed = 1;
+        }
+        return;
+    }
     if (ui_route_is_open() && b != BTN_START && b != BTN_SELECT && !(b == BTN_R2 && !down && bowing >= 0)) {
         if (down && held[BTN_START]) { /* START + X: the help; START's other combos are the pages' */
             start_used = 1;
@@ -1879,6 +1932,12 @@ void ui_tick(int ms)
     }
     if (toast_ms > 0)
         toast_ms -= ms;
+    char ended[600];
+    static int rec_s = -1;
+    if (rec_poll(ended, sizeof ended))
+        say("%s", ended), toast_ms = 5000, changed = 1;
+    if (wr_state() != WR_OFF && rec_s != now_ms / 250) /* the header's light and time, on a still screen too */
+        rec_s = now_ms / 250, changed = 1;
     if (upd && upd->state == UP_AVAILABLE && !upd_asked && splash_ms <= 0) {
         upd_asked = upd_open = 1;
         jdlog("update: v%s is out, this is v%s", upd->latest, JD_VERSION);

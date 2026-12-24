@@ -39,6 +39,9 @@ int ahead_read(int16_t *out, int frames);
 /* the same, and the strings' lanes of those frames (NS floats a frame, silence where missing); lanes may be
  * NULL */
 int ahead_read_lanes(int16_t *out, float *lanes, int frames);
+/* the music's place after the last frame read, as engine_position gives it, and how far it goes in a frame: for the
+ * thread that reads */
+double ahead_place(double *per_frame);
 int ahead_ready(void); /* frames made and waiting */
 /* hold the sound still while its settings change (the thread's lock) */
 void ahead_lock(void);

@@ -386,6 +386,7 @@ double engine_position(void);
 void engine_set_position(double steps);
 void engine_set_rate(double r);
 double engine_steps_per_frame(void); /* how far the position moves each frame */
+int engine_lookahead(void); /* frames the leveller holds the sound back: it leaves that much after its place */
 float engine_bpm(void);
 void engine_set_bpm(float bpm);
 

@@ -162,8 +162,8 @@ static const char *const help_tune[] = {"D-PAD|move", "X B|a cent up / down", "L
                                         "A|hear it on the string", "L1 R1|which string", "R2+A|a note more, above", "R2+Y|take the note away",
                                         "START+LEFT|undo", "START+RIGHT|redo", "SELECT|next chord", "MENU|back", NULL};
 static const char *const help_any[] = {"START|start / stop", "L1 R1|page", "SELECT|next chord", "START+A|RINGS/LATCH",
-                                       "START+LEFT|undo", "START+RIGHT|redo", "START+UP|copy", "START+DOWN|paste",
-                                       "START+B|MIDI learn", "START+X|this help", "START+SEL|the log",
+                                       "START+<>|undo/redo", "START+^v|copy/paste",
+                                       "START+B|MIDI learn", "START+L1|tap tempo", "START+R1|record", "START+X|this help", "START+SEL|the log",
                                        "hold MENU|audio", NULL};
 
 /* a list of "keys|what" in cols columns, rows 19 apart; returns the y below it */

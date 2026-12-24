@@ -42,6 +42,8 @@
 #include "inputs.h"
 #include "blinkauto.h"
 #include "midi.h"
+#include "rec.h"
+#include "wavrec.h"
 #include "route.h"
 #include "sticks.h"
 #include "sync.h"
@@ -204,9 +206,15 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
     aclock_request(t0, len / 4);
     static BlockTime bt; /* the time this block stands for: the MIDI keys on their own frames */
     bt_update(&bt, t0 * 1000, len / 4, rate);
+    static float lanes_buf[NS * REC_MAX]; /* the strings on their own: only for a recording that has them */
+    int want = rec_begin();
+    float *lanes = want & REC_LANES && len / 4 <= REC_MAX ? lanes_buf : NULL;
+    double pos, per;
     if (use_ahead) {
         ahead_clock(bt.t0, bt.npf, len / 4);
-        int got = ahead_read((int16_t *)stream, len / 4);
+        int got = ahead_read_lanes((int16_t *)stream, lanes, len / 4);
+        pos = ahead_place(&per);
+        rec_block(want, (const int16_t *)stream, NULL, lanes, len / 4, rate, pos + (len / 4 - got) * per, per);
         if (got < len / 4)
             aclock_silence(len / 4 - got);
         if (link_audio)
@@ -216,7 +224,9 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
         perf_audio_end(perf_t0);
         return;
     }
-    render_keys((int16_t *)stream, NULL, len / 4, bt.t0, bt.npf);
+    render_keys((int16_t *)stream, lanes, len / 4, bt.t0, bt.npf);
+    pos = engine_position(), per = engine_steps_per_frame();
+    rec_block(want, (const int16_t *)stream, NULL, lanes, len / 4, rate, pos, per);
     if (link_audio)
         link_send_s16((const int16_t *)stream, len / 4, t0);
     perf_audio_output((const int16_t *)stream, len / 4);
@@ -302,8 +312,10 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
         perf_audio_end(perf_t0);
         return; /* (out is already silence) */
     }
-    /* the lanes only when a string has a channel on this interface */
-    float *lanes = route_lanes_on(r) ? lanes_buf : NULL;
+    /* the lanes only when a string has a channel on this interface, or is recorded on its own */
+    int want = rec_begin();
+    float *lanes = route_lanes_on(r) || want & REC_LANES ? lanes_buf : NULL;
+    double pos = 0., per = 0.;
     timing.calls++;
     aclock_request(t0, frames);
     uint64_t bt0; /* the time this block stands for: the MIDI keys on their own frames */
@@ -317,10 +329,12 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
             int got = ahead_read_lanes(s, lanes, n);
             if (got < n)
                 aclock_silence(n - got);
+            pos = ahead_place(&per), pos += (n - got) * per;
         }
         else {
             pthread_mutex_lock(&bio_mx);
             render_keys(s, lanes, n, bt0 + (uint64_t)(done * npf), npf);
+            pos = engine_position(), per = engine_steps_per_frame();
             pthread_mutex_unlock(&bio_mx);
         }
         route_apply(r, s, lanes, out + (size_t)done * (size_t)out_ch, out_ch, n);
@@ -332,6 +346,8 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
         perf_audio_output(s, n); /* JUMP: a click made here */
         track_peak(s, n);
         done += n;
+        if (!input_open)
+            rec_block(want, s, NULL, lanes, n, rate, pos, per);
     }
     if (g0 != 1.f || g1 != 1.f) /* a routing change: the 10 ms dip */
         for (int i = 0; i < frames; i++) {
@@ -341,7 +357,14 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
         }
     if (input_open) { /* the inputs, through their own effects, on top */
         uint64_t t1 = now_us();
+        static float heard[2 * BIO_MAX]; /* what they add, for a recording (a period is BIO_MAX frames at most) */
+        int rec = want && frames <= BIO_MAX;
+        if (rec)
+            memset(heard, 0, sizeof(float) * 2 * (size_t)frames);
+        inputs_tap(rec ? heard : NULL);
         inputs_process(have_input && in_ch > 0 ? in : NULL, in_ch, out, out_ch, frames, in_pair_now, out_pair, input_push);
+        if (rec)
+            rec_block(want, s, heard, lanes, frames, rate, pos, per);
         __atomic_fetch_add(&rt_in_us, (uint32_t)(now_us() - t1), __ATOMIC_RELAXED);
         __atomic_fetch_add(&rt_all_us, (uint32_t)((uint64_t)frames * 1000000u / (uint32_t)rate), __ATOMIC_RELAXED);
     }
@@ -440,7 +463,7 @@ static int any_own(void)
 
 /* The strings' outputs in jaffedrone_routing.cfg, or, the first time, an older Jaffedrone's multichannel=1 as STEMS;
  * the inputs in jaffedrone_inputs.cfg, or, the first time, the old INPUT level as input 1 into the drone's effects.
- * jaffedrone_audio.cfg is still written, for going back to an older version */
+ * jaffedrone_audio.cfg has the pop-up's RECORD row; the rest of it is still written for going back to an older version */
 static void mc_cfg_load(void)
 {
     FILE *f = fopen(AUDIO_CFG, "r");
@@ -450,6 +473,8 @@ static void mc_cfg_load(void)
             multichannel = v != 0;
         if (fscanf(f, " input=%d", &v) == 1)
             input_level = v < 0 ? 0 : v > 10 ? 10 : v;
+        if (fscanf(f, " rec_strings=%d", &v) == 1)
+            rec_strings = v != 0;
         fclose(f);
     }
     ui_route_changed = route_changed;
@@ -476,7 +501,7 @@ static void mc_cfg_save(void)
     SafeFile sf;
     FILE *f = safe_open(&sf, AUDIO_CFG);
     if (f)
-        fprintf(f, "multichannel=%d\ninput=%d\n", any_own(), inputs_to_drone(&in_cfg) ? 10 : 0);
+        fprintf(f, "multichannel=%d\ninput=%d\nrec_strings=%d\n", any_own(), inputs_to_drone(&in_cfg) ? 10 : 0, rec_strings);
     safe_close(&sf, 0);
 }
 static void rt_row_value(char *b, int n, void *ud)
@@ -495,7 +520,20 @@ static void rt_row_press(void *ud)
     uap_open(0);
     ui_route_open(1);
 }
-static const UapRow app_rows[] = {{"ROUTING", rt_row_value, rt_row_adjust, rt_row_press, NULL}};
+/* RECORD: what START + R1 keeps (as HI5's row) */
+static void rec_row_value(char *b, int n, void *ud)
+{
+    (void)ud;
+    snprintf(b, (size_t)n, "%s", rec_strings ? "MIX + EACH STRING" : "MIX");
+}
+static void rec_row_adjust(int dir, void *ud)
+{
+    (void)dir, (void)ud;
+    rec_strings = !rec_strings;
+    mc_cfg_save();
+}
+static const UapRow app_rows[] = {{"ROUTING", rt_row_value, rt_row_adjust, rt_row_press, NULL},
+                                  {"RECORD", rec_row_value, rec_row_adjust, NULL, NULL}};
 
 static void bio_opened(int frames, const char *device)
 {
@@ -1627,6 +1665,7 @@ int main(int argc, char **argv)
               engine_voice_name(song.sp[4][SP_VOICE]), engine_scale_name(song.gp[GP_SCALE]));
         ui_lock = use_ahead ? ahead_lock : lock;
         ui_unlock = use_ahead ? ahead_unlock : unlock;
+        ui_midi_follows = midi_following;
         timing.rt = use_ahead ? ahead_rt() : 0;
         if (use_bio)
             bio_ready = 1;
@@ -1870,6 +1909,7 @@ int main(int argc, char **argv)
     else if (dev)
         SDL_CloseAudioDevice(dev);
     ahead_stop();
+    wr_close(); /* a recording under way ends here, whole */
     SDL_Quit();
     return relaunch_at ? RELAUNCH_STATUS : 0; /* launch.sh starts the new version */
 }

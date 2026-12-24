@@ -124,7 +124,7 @@ extern int lanes;
 extern int harm_s;
 extern int held[BTN_COUNT];
 extern int quit, changed, now_ms, toast_ms;
-extern char toast[48];
+extern char toast[64];
 void say(const char *fmt, ...);
 extern int splash_ms;
 extern const UpdateStatus *upd;

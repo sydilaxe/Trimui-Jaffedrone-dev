@@ -997,6 +997,25 @@ def build(out):
                     "rotation, rate, chance, phase and length), on SOUND its voice and tone, on MIX its level, "
                     "pan, gate, release, accent and LISTEN, and elsewhere everything but its note and fine tuning. Paste is one step to undo.", P),
           PageBreak()]
+    # -------------------------------------------------- recording, tap tempo
+    s += [Paragraph("Record, and tap the tempo", H1),
+          Paragraph("Both work on every page, with " + B("START") + " held.", P),
+          side(Brick("recording", {"START": 1, "R1": 1, "L1": 2}),
+               table([(num(1), B("START") + " + " + B("R1"), "record what you hear; again ends it. The light in the "
+                                                           "header blinks until the bar line, then stays red with the "
+                                                           "time beside it"),
+                      (num(2), B("START") + " + " + B("L1"), "tap the tempo: keep " + B("START") + " held and tap "
+                                                           "on the beat. The last six taps count")],
+                     widths=(9 * mm, 26 * mm, None))),
+          Paragraph("With the drone running, a recording begins on the next bar line. With it stopped, it begins at "
+                    "once, for strings played by hand. It is saved in Jaffedrone's folder as "
+                    "<b>rec/JAFFEDRONE_001.wav</b>, then 002 and on; nothing is written over.", P),
+          Paragraph("To have each string in a file of its own as well, hold " + B("MENU") + " for the audio pop-up and "
+                    "set <b>RECORD</b> to MIX + EACH STRING. These are dry, without the delay, reverb and body, and "
+                    "line up with the mix.", P),
+          Paragraph("The inputs played through the app are in the recording. While a MIDI clock or Wi-Fi sync sets "
+                    "the tempo, it can't be tapped.", P),
+          PageBreak()]
     # -------------------------------------------------- log + quick reference
     s += [Paragraph("Quick reference", H1),
           side(Brick("play", {"START": "S", "SELECT": "s", "MENU": "M", "L1": "1", "R1": "2", "L2": "3",
@@ -1004,6 +1023,7 @@ def build(out):
                table([(B("START"), "start / stop the drone"),
                       (B("L1") + " / " + B("R1"), "previous / next page"),
                       (B("START") + " + " + B("A"), "PLAY MODE: RINGS / LATCH"),
+                      (B("START") + " + " + B("L1") + " / " + B("R1"), "tap the tempo / record, and end it"),
                       ("LATCH " + B("B") + " / " + B("Y") + B("X"), "harmonic (held) / bow attack"),
                       (B("START") + " + " + B("SELECT"), "the log: OFF / BASIC / DETAIL"),
                       (B("START") + " + " + B("B"), "MIDI learn the selected control"),

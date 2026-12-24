@@ -469,6 +469,27 @@ The SONG page holds:
   string's PAN, the sympathetic strings' spread and AURA's seating play from the centre; the settings are kept
   and come back with STEREO. Binaural summed to mono is OMBAK. Presets keep the output settings you have.
 
+## Recording
+
+**START + R1**, on any page, records what you hear; START + R1 again ends it.
+
+- The files are `rec/JAFFEDRONE_001.wav` and on, in Jaffedrone's folder: 16-bit stereo. None is ever written over, and an
+  update keeps them.
+- With the drone running it begins on the next bar line, to the frame, so a take ended by ear is easy to loop. Until then
+  the light in the header blinks; then it is red, with the time beside it. With the drone stopped (strings played by hand,
+  LATCH, MIDI) it begins at once, and starting the drone later is part of the take.
+- The inputs you play through the app (ROUTING) are in it too, whichever outputs they go to.
+- **RECORD** on the audio pop-up (hold MENU) set to MIX + EACH STRING adds a mono file for each string, dry, as its own output on
+  ROUTING would have it (`JAFFEDRONE_001_STRING1.wav` ...). They are as long as the mix and line up with it in a DAW.
+- In mono + clock the recording has the sound on both sides, without the clock.
+- A take cut short by the battery still plays, up to its last few seconds. A minute of the mix is about 11 MB; each string adds half that.
+
+## Tap tempo
+
+**START + L1**, on any page: hold START and tap L1 on the beat. The last six taps count, and a pause of two seconds starts
+afresh. BPM is whole numbers, 40 to 200. The taps in a row are one step to undo (START + ◀). While a MIDI clock or Wi-Fi
+sync sets the tempo, it isn't tapped.
+
 ## Binaural
 
 Binaural is built into the voices, not added as a separate tone. Their sound below about 1 kHz is shifted
@@ -559,6 +580,8 @@ on the shoulder buttons.
 | L1 / R1 | previous / next page |
 | START + B | MIDI learn: on RHYTHM, SOUND, COMPOSE, MIX or SONG, the selected control; then move a knob or slider. Again: cancel |
 | START + A | PLAY MODE: RINGS or LATCH (see Latch) |
+| START + L1 | tap the tempo (see Tap tempo) |
+| START + R1 | record what you hear, and end it (see Recording) |
 | MENU | exit (when it's let go) |
 | hold MENU | the audio pop-up, over any page (see below) |
 
@@ -571,7 +594,7 @@ start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the n
 below); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
 `JD_DRIVER` and `JD_BUFFER` in `launch.sh` still win. Under JAFFEDRONE, Jaffedrone's own row:
 **ROUTING** (left / right step its presets, A opens the ROUTING page: the inputs, their effects, and where
-everything goes); see *Routing* below.
+everything goes); see *Routing* below. **RECORD** chooses what START + R1 keeps: MIX, or MIX + EACH STRING.
 
 <!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
 **CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply:

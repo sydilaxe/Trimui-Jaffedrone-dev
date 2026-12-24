@@ -53,6 +53,7 @@ const char *ui_route_preset_name(void); /* or CUSTOM */
 void ui_route_preset_step(int dir);
 extern void (*ui_route_changed)(void); /* after every change: publish and save */
 int ui_help_open(void); /* START + X: the help is up */
+extern int (*ui_midi_follows)(void); /* a MIDI clock sets the tempo (the platform's): it isn't tapped */
 void ui_notice(const char *msg);
 void ui_set_battery(int pct, int charging); /* the header's gauge (-1: no battery); a word at 15% and 5% */
 /* MIDI CC: a setting by its CC number, as the MIDI page maps them (learned,

@@ -51,4 +51,7 @@ void inputs_init(int rate); /* before the first process */
  * drone's effects, mono. in NULL: silence comes in and the tails ring out */
 void inputs_process(const float *in, int in_ch, float *out, int out_ch, int frames, int in_pair, int out_pair,
                     void (*drone)(const float *mono, int frames));
+/* the audio thread, before inputs_process: what the inputs add to the sound is added here too, in stereo whichever
+ * outputs they go to (the recorder's; not what goes into the drone's effects, which comes back in its mix). NULL: no */
+void inputs_tap(float *stereo);
 float inputs_meter(int k); /* input k's peak since it was last asked */
