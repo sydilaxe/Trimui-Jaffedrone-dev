@@ -871,15 +871,16 @@ void layout(int pg)
         for (int r = 0; r < NSOUNDR; r++)
             for (int s = 0; s < NS; s++)
                 cell2(s * cw + 3, SOUND_Y + r * SOUND_RH, cw - 6, SOUND_RH - 3, CK_S, s, sound_rows[r][0], sound_rows[r][1]);
-        /* the band: COUPLE, BODY and its TYPE, the winds' BORE, CUTOFF; the sympathetic strings: how many
-         * and their tuning, their octave, their level and ring */
+        /* the band: COUPLE, BODY and its TYPE, its BLEND into TYPE 2, the winds' BORE; the sympathetic strings (how
+         * many and their tuning, their octave, their level and ring) and CUTOFF */
         cell(3, BAND_Y, 154, 33, CK_F, 0, FX_SYMP);
         cell2(163, BAND_Y, 154, 33, CK_F, 0, FX_BODY, FX_BTYPE);
-        cell(323, BAND_Y, 154, 33, CK_G, 0, GP_MATERIAL);
-        cell(483, BAND_Y, 154, 33, CK_G, 0, GP_CUTOFF);
-        cell2(3, BAND_Y + 36, 207, 33, CK_F, 0, FX_SCOUNT, FX_STUNE);
-        cell(216, BAND_Y + 36, 207, 33, CK_F, 0, FX_SOCT);
-        cell2(429, BAND_Y + 36, 207, 33, CK_F, 0, FX_SLEVEL, FX_SRING);
+        cell2(323, BAND_Y, 154, 33, CK_F, 0, FX_BBLEND, FX_BTYPE2);
+        cell(483, BAND_Y, 154, 33, CK_G, 0, GP_MATERIAL);
+        cell2(3, BAND_Y + 36, 154, 33, CK_F, 0, FX_SCOUNT, FX_STUNE);
+        cell(163, BAND_Y + 36, 154, 33, CK_F, 0, FX_SOCT);
+        cell2(323, BAND_Y + 36, 154, 33, CK_F, 0, FX_SLEVEL, FX_SRING);
+        cell(483, BAND_Y + 36, 154, 33, CK_G, 0, GP_CUTOFF);
         break;
     case PAGE_RHYTHM:
         for (int r = 0; r < NRHY; r++)
@@ -893,7 +894,7 @@ void layout(int pg)
         }
         for (int l = 0; l < NLFO; l++)
             for (int p = 0; p < NLP; p++)
-                cell(COMP_X + l * COMP_CW, LFO_Y + p * 33, COMP_CW - 6, 30, CK_L, l, p);
+                cell(COMP_X + l * LFO_CW, LFO_Y + p * 33, LFO_CW - 6, 30, CK_L, l, p);
         break;
     case PAGE_SONG:
         for (int i = 0; i < NPRESET; i++)

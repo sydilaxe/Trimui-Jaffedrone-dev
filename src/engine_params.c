@@ -67,13 +67,14 @@ const ParamDef gparams[NGP] = {{"VOICING", 0, 1},   {"SCALE", 0, NSCALE - 1}, {"
                                       {"CLOCK ON", 0, 1},  {"PPQN", 0, NPPQN - 1},    {"PULSE", 1, 20},
                                       {"MIDI", 0, NMIDIMODE - 1}, {"START", 0, 1},
                                       {"MORPH", 0, 100},   {"FADE", 0, NFADE - 1}};
-const ParamDef lparams[NLP] = {{"RATE", 0, 6}, {"SHAPE", 0, NSH - 1}, {"TARGET", 0, NLT - 1}, {"DEPTH", 0, 100}};
+const ParamDef lparams[NLP] = {{"RATE", 0, 6}, {"SHAPE", 0, NSH - 1}, {"TO", 0, NLT - 1}, {"DEPTH", 0, 100}};
 const ParamDef fparams[NFX] = {{"TIME", 0, 7},   {"FEEDBK", 0, 95}, {"MIX", 0, 100},
                                       {"SEND", 0, 100}, {"TIME", 0, 100},  {"TONE", 0, 100},
                                       {"BEAT", 0, NBEAT - 1}, {"DEPTH", 0, 100}, {"MODE", 0, NBINMODE - 1},
                                       {"COUPLE", 0, 100}, {"BODY", 0, 100}, {"TYPE", 0, NBODY - 1},
                                       {"SYMP", 0, NSYMP}, {"S TUNE", 0, NSTUNE - 1}, {"S OCT", -1, 2},
-                                      {"S LEVEL", 0, 100}, {"S RING", 0, 100}, {"AMOUNT", 0, 100}};
+                                      {"S LEVEL", 0, 100}, {"S RING", 0, 100}, {"AMOUNT", 0, 100},
+                                      {"TYPE 2", 0, NBODY - 1}, {"BLEND", 0, 100}};
 /* rhythm step lengths in 16ths */
 /* ring step lengths, in 24ths of a beat: the first six are the old ones
  * (their numbers are in saved songs), then the triplets, dotted and
@@ -143,7 +144,7 @@ const float lfo_div16[7] = {64.f, 32.f, 16.f, 8.f, 4.f, 2.f, 1.f};
 static const char *const lfo_rate_names[7] = {"4 BARS", "2 BARS", "1 BAR", "1/2", "1/4", "1/8", "1/16"};
 static const char *const shape_names[NSH] = {"SINE", "TRI", "SAW", "SQUARE", "RANDOM"};
 static const char *const target_names[NLT] = {"CUTOFF", "LEVEL", "PITCH", "BOW", "DELAY", "REVERB",
-                                                   "SWING", "LOOSE", "PULSES", "ROTATE"};
+                                                   "SWING", "LOOSE", "PULSES", "ROTATE", "BODY"};
 const float dly_div16[8] = {1.f, 2.f, 3.f, 4.f, 6.f, 8.f, 12.f, 16.f};
 static const char *const dly_names[8] = {"1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "1 BAR"};
 /* GLIDE: how long a note change takes to settle, in 16ths of the tempo */
@@ -171,9 +172,9 @@ const int def_gp[NGP] = {MODE_CHORD, 1, 45, 4, 72, 30, 3, 70, 80, SYNC_OFF, 50, 
 static const char *const engine_names[NENGINE] = {"STRINGS", "WIND"};
 static const char *const excite_names[NEXCITE] = {"LIP", "REED", "DOUBLE", "FLUTE", "FREE", "RECORDER", "BANSURI"};
 static const char *const material_names[NMATERIAL] = {"WOOD", "METAL", "CERAMIC", "GLASS"};
-const int def_lfo[NLFO][NLP] = {{2, SH_SINE, LT_CUTOFF, 35}, {4, SH_TRI, LT_LEVEL, 0}};
+const int def_lfo[NLFO][NLP] = {{2, SH_SINE, LT_CUTOFF, 35}, {4, SH_TRI, LT_LEVEL, 0}, {0, SH_SINE, LT_BODY, 0}};
 /* delay MIX and reverb SEND start at 0: the effects off until wanted, like binaural */
-const int def_fx[NFX] = {5, 45, 0, 0, 60, 55, 0, 100, 0, 30, 35, BODY_WOOD, 7, STUNE_CHORD, 1, 45, 70, 0};
+const int def_fx[NFX] = {5, 45, 0, 0, 60, 55, 0, 100, 0, 30, 35, BODY_WOOD, 7, STUNE_CHORD, 1, 45, 70, 0, BODY_BRONZE, 0};
 
 const ParamDef *sparam_def(int p) { return &sparams[p]; }
 /* in WIND the string controls take on their wind meanings */
@@ -444,7 +445,7 @@ void fparam_format(int p, char *b, int n)
     }
     else if (p == FX_BINLOCK)
         snprintf(b, n, "%s", binmode_names[x]);
-    else if (p == FX_BTYPE)
+    else if (p == FX_BTYPE || p == FX_BTYPE2)
         snprintf(b, n, "%s", body_names[x]);
     else if (p == FX_STUNE)
         snprintf(b, n, "%s", stune_names[x]);
@@ -454,7 +455,7 @@ void fparam_format(int p, char *b, int n)
         snprintf(b, n, "OFF");
     else if (p == FX_DFB || p == FX_DMIX || p == FX_VSEND)
         snprintf(b, n, "%d%%", x);
-    else if ((p == FX_SYMP || p == FX_BODY) && x == 0)
+    else if ((p == FX_SYMP || p == FX_BODY || p == FX_BBLEND) && x == 0)
         snprintf(b, n, "OFF");
     else
         snprintf(b, n, "%d", x);

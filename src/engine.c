@@ -174,7 +174,7 @@ float engine_vout_pk[NS]; /* each voice's loudest sound (after its level), for t
 static float air_hist[NS][AIRN];
 static int air_w;
 /* body: five resonant modes per channel */
-static float body_ic[2][NBODYMODE][2];
+static float body_ic[2][NBODYMODE][2], body_blend; /* its filters, and where BLEND is now */
 /* sympathetic strings: plain loops, never plucked or bowed, fed only by
  * the bridge; they ring when the played strings hit their pitches */
 #define SB 2048
@@ -205,6 +205,7 @@ static int la_w;
 static float f_ic1[2], f_ic2[2];
 static float lfo_rand[NLFO];
 static int lfo_cycle[NLFO];
+static uint32_t rng_l; /* the third LFO's RANDOM: numbers of its own, so the sound is the same without it as before it */
 /* tempo delay: up to 4 s per channel */
 #define DLY_MAX (1 << 18)
 static float dly[2][DLY_MAX];
@@ -886,7 +887,12 @@ static float lfo_value(int l, double pos16)
     float ph = (float)(cyc - n);
     if (n != lfo_cycle[l]) {
         lfo_cycle[l] = n;
-        lfo_rand[l] = frand();
+        if (l < 2)
+            lfo_rand[l] = frand();
+        else {
+            rng_l = rng_l * 1664525u + 1013904223u;
+            lfo_rand[l] = (rng_l >> 8) * (1.f / 16777216.f);
+        }
     }
     switch (P[LP_SHAPE]) {
     case SH_SINE: return 0.5f - 0.5f * cosf(ph * 6.2831853f);
@@ -1630,7 +1636,7 @@ typedef struct {
     int playing;
 } VoiceOut;
 typedef struct {
-    float cut, dly, verb; /* the LFOs on TONE, delay and reverb */
+    float cut, dly, verb, body; /* the LFOs on TONE, delay, reverb and the body's BLEND */
     float sy_target[NSYMP]; /* where each sympathetic string is tuned */
 } SubMod;
 struct EngineBlock {
@@ -1827,7 +1833,7 @@ void engine_voices(EngineBlock *b, int frames)
         SubMod *sm = &b->m[n0 / SUB];
         /* modulation, once per sub-block */
         double pos16 = engine_position();
-        float m_cut = 0.f, m_lvl = 1.f, m_pitch = 0.f, m_bow = 1.f, m_dly = 1.f, m_verb = 1.f;
+        float m_cut = 0.f, m_lvl = 1.f, m_pitch = 0.f, m_bow = 1.f, m_dly = 1.f, m_verb = 1.f, m_body = 0.f;
         mod_swing = mod_loose = mod_pulses = mod_rot = 0.f;
         for (int l = 0; l < NLFO; l++) {
             float v = lfo_value(l, pos16), depth = song.lfo[l][LP_DEPTH] / 100.f;
@@ -1843,9 +1849,10 @@ void engine_voices(EngineBlock *b, int frames)
             case LT_LOOSE: mod_loose += depth * (v - 0.5f); break;
             case LT_PULSES: mod_pulses += depth * (v - 0.5f); break;
             case LT_ROTATE: mod_rot += depth * (v - 0.5f); break;
+            case LT_BODY: m_body += depth * (v - 0.5f); break;
             }
         }
-        sm->cut = m_cut + ex_tone, sm->dly = m_dly, sm->verb = m_verb * (1.f + ex_space);
+        sm->cut = m_cut + ex_tone, sm->dly = m_dly, sm->verb = m_verb * (1.f + ex_space), sm->body = m_body;
         for (int s = 0; s < NV; s++) {
             if (s == NS)
                 rng_keep = rng, rng = rng_k;
@@ -2280,31 +2287,40 @@ void engine_set_fx_order(const unsigned char *o)
     __atomic_store_n(&fx_want, engine_fx_order_ok(o) ? FX_WORD(o[0], o[1], o[2], o[3], o[4]) : FX_USUAL, __ATOMIC_RELAXED);
 }
 
-/* BODY: the five modes of the song's body TYPE as state-variable filters. WOOD and GOURD are fixed boxes, BRONZE
- * rings inharmonically and HARMONIC on the overtones, both tuned to the root (the inputs' BODY uses them too) */
-void body_modes(float *bm_a1, float *bm_a2, float *bm_a3, float *bm_g)
+/* mode i of body type bt: its pitch and its Q. WOOD and GOURD are fixed boxes, BRONZE rings inharmonically and TUNED on
+ * the overtones, both tuned to the root; the rest are bodies of the bore materials */
+static void body_mode(int bt, int i, float root_hz, float *f, float *q)
 {
     static const float wood_f[NBODYMODE] = {105, 210, 330, 480, 1100}, wood_q[NBODYMODE] = {12, 10, 10, 8, 6};
     static const float gourd_f[NBODYMODE] = {140, 290, 520, 960, 2400}, gourd_q[NBODYMODE] = {8, 9, 10, 8, 5};
     static const float bronze_r[NBODYMODE] = {1.f, 2.76f, 5.40f, 8.93f, 13.34f};
+    switch (bt) {
+    case BODY_WOOD: *f = wood_f[i], *q = wood_q[i]; break;
+    case BODY_GOURD: *f = gourd_f[i], *q = gourd_q[i]; break;
+    case BODY_BRONZE: *f = root_hz * 2.f * bronze_r[i], *q = 70.f; break;
+    case BODY_TUNED: *f = root_hz * (i + 1), *q = 40.f; break;
+    default: {
+        const Material *mt = &materials[MAT_METAL + bt - BODY_METAL];
+        *f = mt->root_rel ? root_hz * mt->f[i] : mt->f[i], *q = mt->q[i];
+    }
+    }
+}
+
+/* BODY: the five modes as state-variable filters, blend of the way from TYPE to TYPE 2: each slides in pitch (evenly
+ * by ear) and in how long it rings (the inputs' BODY uses them too) */
+void body_modes(float blend, float *bm_a1, float *bm_a2, float *bm_a3, float *bm_g)
+{
     static const float gain[NBODYMODE] = {1.f, 0.8f, 0.65f, 0.5f, 0.35f};
     float root_hz = midi_hz((float)song.gp[GP_ROOT]);
     while (root_hz < 90.f)
         root_hz *= 2.f;
-    int bt = song.fx[FX_BTYPE];
-    const Material *mt = &materials[bt >= BODY_METAL ? MAT_METAL + bt - BODY_METAL : MAT_WOOD];
     for (int i = 0; i < NBODYMODE; i++) {
         float f, q;
-        if (bt >= BODY_METAL) { /* a body of the bore materials */
-            f = mt->root_rel ? root_hz * mt->f[i] : mt->f[i];
-            q = mt->q[i];
-        }
-        else
-        switch (song.fx[FX_BTYPE]) {
-        case BODY_WOOD: f = wood_f[i], q = wood_q[i]; break;
-        case BODY_GOURD: f = gourd_f[i], q = gourd_q[i]; break;
-        case BODY_BRONZE: f = root_hz * 2.f * bronze_r[i], q = 70.f; break;
-        default: f = root_hz * (i + 1), q = 40.f; break;
+        body_mode(song.fx[FX_BTYPE], i, root_hz, &f, &q);
+        if (blend > 0.f) {
+            float f2, q2;
+            body_mode(song.fx[FX_BTYPE2], i, root_hz, &f2, &q2);
+            f *= powf(f2 / f, blend), q *= powf(q2 / q, blend);
         }
         f = fminf(f, 0.45f * sr);
         float g = tanf(3.14159265f * f / sr), k = 1.f / q;
@@ -2365,7 +2381,7 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
     int agc_hold = b->agc_hold;
     float body_amt = song.fx[FX_BODY] / 100.f, bm_a1[NBODYMODE], bm_a2[NBODYMODE], bm_a3[NBODYMODE], bm_g[NBODYMODE];
     if (body_amt > 0.f)
-        body_modes(bm_a1, bm_a2, bm_a3, bm_g);
+        body_modes(body_blend, bm_a1, bm_a2, bm_a3, bm_g);
     /* binaural: the beat in hertz; LOCK puts it on the nearest power-of-two
      * multiple of the beat rate, so it pulses with the rhythm */
     float bin_hz = beat_hz[song.fx[FX_BINBEAT]], bin_mix = song.fx[FX_BINDEPTH] / 100.f;
@@ -2428,6 +2444,13 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
             fx_dip = fminf(1.f, fx_dip + nn / (0.01f * sr));
         else if (fx_have != __atomic_load_n(&fx_want, __ATOMIC_RELAXED))
             fx_going = 1;
+        if (body_amt > 0.f) { /* BLEND and the LFO on it, eased over about 30 ms */
+            float to = clampf(song.fx[FX_BBLEND] / 100.f + sm->body, 0.f, 1.f), d = to - body_blend;
+            if (d != 0.f) {
+                body_blend = fabsf(d) < 0.0005f ? to : body_blend + d * (1.f - expf(-nn / (0.03f * sr)));
+                body_modes(body_blend, bm_a1, bm_a2, bm_a3, bm_g);
+            }
+        }
         float dly_mix = dly_mix_p * sm->dly, vsend = verb_send * sm->verb;
         float fdn_mv = 8.f * sinf(verb.mod); /* the reverb's slow wobble, once a sub-block */
         float sy_dD[NSYMP];
@@ -2703,6 +2726,7 @@ void engine_init(int sample_rate)
     memset(la_buf, 0, sizeof la_buf);
     memset(la_lane, 0, sizeof la_lane);
     memset(body_ic, 0, sizeof body_ic);
+    body_blend = song.fx[FX_BBLEND] / 100.f;
     memset(sy, 0, sizeof sy);
     verb_reset(&verb, sr);
     bin_c = 1.f, bin_s = 0.f;
@@ -2722,7 +2746,7 @@ void engine_init(int sample_rate)
     memset(lfo_rand, 0, sizeof lfo_rand);
     memset(lfo_cycle, 0, sizeof lfo_cycle);
     bin_journey_t = 0.0;
-    rng = 0x9e3779b9u;
+    rng = rng_l = 0x9e3779b9u;
     rng_d = 0x2545f491u;
     /* the progression starts afresh too: a fresh start sounds the same every time */
     ch_root = ch_away = ch_kind = 0;

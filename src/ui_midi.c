@@ -248,7 +248,7 @@ void ui_midi_load(void)
     int nsp, ngp, nlp, nfx, same = 0, n = 0, maps = -1;
     CcMap m[NCCM];
     if (fgets(ln, sizeof ln, f) && sscanf(ln, "jdmidi 1 %d %d %d %d", &nsp, &ngp, &nlp, &nfx) == 4)
-        same = nsp <= NSP && ngp == NGP && nlp == NLP && nfx == NFX; /* the map's numbers mean the same (new string params come last) */
+        same = nsp <= NSP && ngp == NGP && nlp == NLP && nfx <= NFX; /* the map's numbers mean the same (new string and effect params come last) */
     while (fgets(ln, sizeof ln, f)) {
         int a[5];
         if (sscanf(ln, "vch %d %d %d %d %d", &a[0], &a[1], &a[2], &a[3], &a[4]) == 5)

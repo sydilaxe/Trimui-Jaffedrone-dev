@@ -375,6 +375,7 @@ static void draw_toast(void)
 }
 
 /* the colour of a cell: its string's, or its section's */
+static const uint32_t lfo_col[NLFO] = {C_COPPER, C_SAND, C_SEA};
 static uint32_t cell_col(const Cell *c)
 {
     if (c->kind == CK_S)
@@ -382,8 +383,8 @@ static uint32_t cell_col(const Cell *c)
     if (c->kind == CK_M)
         return c->b < M_KEYS ? scol[c->b - M_VCH] : c->b >= M_OCH ? scol[c->b - M_OCH] : C_SEA;
     if (c->kind == CK_L)
-        return c->a ? C_SAND : C_COPPER;
-    if (c->kind == CK_F && c->b >= FX_SCOUNT)
+        return lfo_col[c->a];
+    if (c->kind == CK_F && c->b >= FX_SCOUNT && c->b <= FX_AIR)
         return C_SEA;
     if (c->kind == CK_F && c->b >= FX_SYMP)
         return C_SAND;
@@ -596,15 +597,15 @@ static void draw_compose(void)
         for (int i = 0; i < bars; i++)
             para(px + 14 + i * (bw + 4), FOOTER_Y - 26, bw, 12, 3, i <= done ? C_COPPER : C_PANEL2);
     }
-    /* the controls: harmony and time, the algorithm, then two LFOs */
+    /* the controls: harmony and time, the algorithm, then the LFOs */
     for (int l = 0; l < NLFO; l++) {
-        int x = COMP_X + l * COMP_CW;
+        int x = COMP_X + l * LFO_CW;
         char t[12];
         snprintf(t, sizeof t, "LFO %d", l + 1);
-        gfx_text(x + 4, LFO_Y - 22, t, l ? C_SAND : C_COPPER, FONT_SMALL);
-        int bw = COMP_CW - 70;
+        gfx_text(x + 4, LFO_Y - 22, t, lfo_col[l], FONT_SMALL);
+        int bw = LFO_CW - 70;
         gfx_fill(x + 60, LFO_Y - 13, bw, 4, C_PANEL2);
-        gfx_fill(x + 60, LFO_Y - 13, (int)(bw * live.lfo_val[l]), 4, song.lfo[l][LP_DEPTH] ? (l ? C_SAND : C_COPPER) : C_LINE);
+        gfx_fill(x + 60, LFO_Y - 13, (int)(bw * live.lfo_val[l]), 4, song.lfo[l][LP_DEPTH] ? lfo_col[l] : C_LINE);
     }
     draw_cells();
 }

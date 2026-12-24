@@ -225,7 +225,7 @@ static void shared(void)
         moved |= n != P.notes[k];
         P.notes[k] = n;
     }
-    body_modes(P.a1, P.a2, P.a3, P.g);
+    body_modes(song.fx[FX_BBLEND] / 100.f, P.a1, P.a2, P.a3, P.g);
     P.sy_rho = 0.97f + 0.0295f * sqrtf(song.fx[FX_SRING] / 100.f);
     if (moved) {
         /* modes against the note, seconds each rings, how loud: a singing bowl, a gong (its note low, a shimmer

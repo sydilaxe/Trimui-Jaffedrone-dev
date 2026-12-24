@@ -1,7 +1,7 @@
 /* Jaffedrone audio engine: five Karplus-Strong strings kept ringing by a
  * noise bow and plucked by a Euclidean rhythm each, tuned to a scale (equal,
  * just, raga, gamelan), coupled through a shared bridge (sympathetic
- * resonance) into a resonant body, with two beat-synced LFOs, a tempo-synced
+ * resonance) into a resonant body, with three beat-synced LFOs, a tempo-synced
  * delay, a reverb, and Wi-Fi tempo sync compatible with HI5. Chord changes
  * follow a progression that fits the scale. */
 #pragma once
@@ -25,9 +25,9 @@
 #define NGP 36 /* global params */
 #define NPROG 16 /* chords in the progression memory */
 #define NPRESET 10
-#define NLFO 2
+#define NLFO 3
 #define NLP 4  /* params per LFO */
-#define NFX 18 /* effect params */
+#define NFX 20 /* effect params */
 #define NSYMP 12 /* most sympathetic strings */
 
 /* SP_NOTE is a scale degree above the root (in EQUAL, a semitone). Each
@@ -127,7 +127,10 @@ enum { LP_RATE, LP_SHAPE, LP_TARGET, LP_DEPTH };
  * in the right by half the beat each, so every partial beats between the
  * ears. BEAT in half hertz (0 = off), DEPTH, LOCK (beat locked to tempo). */
 enum { FX_DTIME, FX_DFB, FX_DMIX, FX_VSEND, FX_VTIME, FX_VTONE, FX_BINBEAT, FX_BINDEPTH, FX_BINLOCK, FX_SYMP, FX_BODY,
-       FX_BTYPE, FX_SCOUNT, FX_STUNE, FX_SOCT, FX_SLEVEL, FX_SRING, FX_AIR };
+       FX_BTYPE, FX_SCOUNT, FX_STUNE, FX_SOCT, FX_SLEVEL, FX_SRING, FX_AIR,
+       FX_BTYPE2, FX_BBLEND };
+/* FX_BBLEND: the body between its TYPE (0) and TYPE 2 (100): each mode slides from the one's pitch and ring to the
+ * other's, so in between it is a body of neither kind. */
 /* FX_BINLOCK (MODE): FREE, TEMPO (locked to the beat), two journeys, and
  * OMBAK, the beat played in the air for both ears, as Balinese paired
  * instruments beat (pengumbang and pengisep) */
@@ -147,8 +150,10 @@ enum { MODE_MONO, MODE_CHORD };
  * belong to the unit, like WIFI SYNC: loading a preset keeps them. */
 enum { MIDI_AUTO, MIDI_SEND, MIDI_FOLLOW, MIDI_OFF, NMIDIMODE };
 /* LT_SWING .. LT_ROTATE move the rings: SWING and LOOSE up or down by half the depth, each ring's pulses
- * and rotation up to half its steps either way (every string alike; the song's values in the middle) */
-enum { LT_CUTOFF, LT_LEVEL, LT_PITCH, LT_BOW, LT_DELAY, LT_VERB, LT_SWING, LT_LOOSE, LT_PULSES, LT_ROTATE, NLT };
+ * and rotation up to half its steps either way (every string alike; the song's values in the middle).
+ * LT_BODY moves the body's BLEND, half the depth either way of where it is set */
+enum { LT_CUTOFF, LT_LEVEL, LT_PITCH, LT_BOW, LT_DELAY, LT_VERB, LT_SWING, LT_LOOSE, LT_PULSES, LT_ROTATE, LT_BODY,
+       NLT };
 enum { SH_SINE, SH_TRI, SH_SAW, SH_SQUARE, SH_RANDOM, NSH };
 
 typedef struct {
