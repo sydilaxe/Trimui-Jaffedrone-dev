@@ -29,6 +29,9 @@ from any page.
 
 `JD_MIDI=0` in `launch.sh` turns MIDI off.
 
+Each key starts on the exact moment it came in, a fixed time later (the sound buffer and the output's own delay), so playing
+keeps its feel at any buffer size.
+
 ## Fixed CCs
 
 | CC | Does |

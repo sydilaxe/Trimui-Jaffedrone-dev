@@ -82,4 +82,9 @@ The log (`src/log.c`, `jaffedrone_log.txt`) and `dist/Jaffedrone/sysinfo.sh` (`s
 troubleshooting and tuning on the Brick and Brick Pro. `sysinfo.sh` is shared with HI5 and RadioScan; keep the
 copies the same. The audio thread only fills counters; all writing happens in the main thread.
 
+MIDI's keys land on their own frame: `midi_raw` queues each with its arrival time, and the thread that makes the voices
+cuts its piece where the next key is due (`midi_block`, `midi_block_next`), in the request (`render_keys`) or ahead of it
+(`ahead_keys`, `ahead_clock`: a frame made ahead stands for its callback's time less what is made ahead). With no sound
+being made they play at once. The harness's "midi keys on their frame" line checks all three ways.
+
 Only MustardOS is built for, on the Brick (and Brick Hammer) and the Brick Pro: no TrimUI OS or Knulli packages.

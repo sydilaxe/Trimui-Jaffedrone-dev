@@ -29,6 +29,7 @@
 #include <unistd.h>
 
 #include "aclock.h"
+#include "blocktime.h"
 #include "ahead.h"
 #include "engine.h"
 #include "gfx.h"
@@ -124,6 +125,16 @@ static void render_marked_lanes(int16_t *out, float *lanes, int frames)
     aclock_made(frames, engine_position(), engine_steps_per_frame());
 }
 
+/* made in the device's request: cut where a MIDI key is due, so each sounds on its own frame (the lock held) */
+static void render_keys(int16_t *out, float *lanes, int frames, uint64_t t0_ns, double npf)
+{
+    midi_block(t0_ns, npf, frames);
+    for (int at = 0, to; at < frames; at = to) {
+        to = midi_block_next(at);
+        render_marked_lanes(out + 2 * at, lanes ? lanes + NS * at : NULL, to - at);
+    }
+}
+
 /* the output's peak on each channel since the main thread last took it, for
  * the top bar's level meter (bits of a float, kept with an atomic max) */
 static volatile uint32_t out_peak[2];
@@ -191,7 +202,10 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
     made_us += timing.buffer_us;
     timing.calls++;
     aclock_request(t0, len / 4);
+    static BlockTime bt; /* the time this block stands for: the MIDI keys on their own frames */
+    bt_update(&bt, t0 * 1000, len / 4, rate);
     if (use_ahead) {
+        ahead_clock(bt.t0, bt.npf, len / 4);
         int got = ahead_read((int16_t *)stream, len / 4);
         if (got < len / 4)
             aclock_silence(len / 4 - got);
@@ -202,7 +216,7 @@ static void audio_cb(void *ud, Uint8 *stream, int len)
         perf_audio_end(perf_t0);
         return;
     }
-    render_marked((int16_t *)stream, len / 4);
+    render_keys((int16_t *)stream, NULL, len / 4, bt.t0, bt.npf);
     if (link_audio)
         link_send_s16((const int16_t *)stream, len / 4, t0);
     perf_audio_output((const int16_t *)stream, len / 4);
@@ -292,6 +306,11 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
     float *lanes = route_lanes_on(r) ? lanes_buf : NULL;
     timing.calls++;
     aclock_request(t0, frames);
+    uint64_t bt0; /* the time this block stands for: the MIDI keys on their own frames */
+    double npf;
+    ua_block_time(&bt0, &npf);
+    if (use_ahead)
+        ahead_clock(bt0, npf, frames);
     for (int done = 0; done < frames;) {
         int n = frames - done < BIO_MAX ? frames - done : BIO_MAX;
         if (use_ahead) {
@@ -301,7 +320,7 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
         }
         else {
             pthread_mutex_lock(&bio_mx);
-            render_marked_lanes(s, lanes, n);
+            render_keys(s, lanes, n, bt0 + (uint64_t)(done * npf), npf);
             pthread_mutex_unlock(&bio_mx);
         }
         route_apply(r, s, lanes, out + (size_t)done * (size_t)out_ch, out_ch, n);
@@ -1586,6 +1605,7 @@ int main(int argc, char **argv)
         have_audio = open_output(pick_output(), 0);
         perf_log("AUDIO", "path: SDL (JD_AUDIO_PATH=sdl)");
     }
+    ahead_keys(midi_block, midi_block_next);
     if (have_audio && ahead > 0) {
         if (split)
             use_ahead = ahead_start_split(rate, chunk, ahead, 1, pin ? 2 : -1, pin ? 3 : -1);

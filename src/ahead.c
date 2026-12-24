@@ -38,6 +38,7 @@ static uint64_t now_us(void)
 #define NBLK 3
 static int split;
 static EngineBlock *blk[NBLK];
+static int blen[NBLK]; /* its frames: a chunk, or a piece of one */
 static volatile uint32_t vdone, edone, vpos; /* blocks made by each stage; frames the voices have made */
 static pthread_t th_e;
 static pthread_mutex_t eng_fx; /* the effects stage's own lock */
@@ -62,13 +63,51 @@ static void count(uint32_t spent, volatile uint32_t *sum)
         st.us_max_buf = scaled;
 }
 
+/* ---- the MIDI keys on their own frames */
+static void (*keys_block)(uint64_t, double, int);
+static int (*keys_next)(int);
+static struct {
+    uint64_t t0;
+    double npf;
+    uint32_t frame; /* the ring's frame the stretch starts at */
+    int behind;     /* how far before a frame is heard it is made: what the keys wait, the same for every one */
+} anchor;           /* (under mx) */
+
+void ahead_keys(void (*block)(uint64_t, double, int), int (*next)(int)) { keys_block = block, keys_next = next; }
+
+void ahead_clock(uint64_t t0_ns, double ns_per_frame, int frames)
+{
+    pthread_mutex_lock(&mx);
+    anchor.t0 = t0_ns, anchor.npf = ns_per_frame, anchor.frame = rpos;
+    /* a chunk may reach past what is asked for when they aren't multiples: by less than a chunk */
+    anchor.behind = ahead_ + (ahead_ % chunk_ || frames % chunk_ ? chunk_ : 0);
+    pthread_mutex_unlock(&mx);
+}
+
+/* a chunk from ring frame `frame` is about to be made (the engine's lock held); 1 if its time is known */
+static int keys_begin(uint32_t frame)
+{
+    if (!keys_block)
+        return 0;
+    pthread_mutex_lock(&mx);
+    double npf = anchor.npf;
+    uint64_t t0 = anchor.t0 + (int64_t)((double)((int32_t)(frame - anchor.frame) - anchor.behind) * npf);
+    pthread_mutex_unlock(&mx);
+    if (npf <= 0.0)
+        return 0;
+    keys_block(t0, npf, chunk_);
+    return 1;
+}
+
 static void *loop_voices(void *arg)
 {
     (void)arg;
     pin(core_v);
+    int at = 0, timed = 0; /* a chunk is cut where a key is due: each piece a block of its own */
+    uint32_t spent = 0;
     while (running) {
         pthread_mutex_lock(&mx);
-        while (running && (vdone - edone >= NBLK || vpos - rpos >= (uint32_t)ahead_))
+        while (running && (vdone - edone >= NBLK || (!at && vpos - rpos >= (uint32_t)ahead_)))
             pthread_cond_wait(&want, &mx);
         uint32_t i = vdone;
         pthread_mutex_unlock(&mx);
@@ -76,15 +115,22 @@ static void *loop_voices(void *arg)
             break;
         uint64_t t0 = now_us();
         pthread_mutex_lock(&eng);
-        engine_voices(blk[i % NBLK], chunk_);
+        if (!at)
+            timed = keys_begin(vpos);
+        int n = (timed ? keys_next(at) : chunk_) - at;
+        engine_voices(blk[i % NBLK], n);
         /* the voices move the music on; these frames reach the speaker in
          * this order, a block later, so the audio clock counts them here */
-        aclock_made(chunk_, engine_position(), engine_steps_per_frame());
+        aclock_made(n, engine_position(), engine_steps_per_frame());
         pthread_mutex_unlock(&eng);
-        count((uint32_t)(now_us() - t0), &st.us_voices);
+        spent += (uint32_t)(now_us() - t0);
+        at += n;
+        if (at >= chunk_)
+            count(spent, &st.us_voices), at = 0, spent = 0;
+        blen[i % NBLK] = n;
         pthread_mutex_lock(&mx);
         vdone = i + 1;
-        vpos += chunk_;
+        vpos += (uint32_t)n;
         pthread_cond_signal(&ready);
         pthread_mutex_unlock(&mx);
     }
@@ -97,6 +143,8 @@ static void *loop_effects(void *arg)
     pin(core_e);
     static int16_t piece[4096 * 2];
     static float lpiece[4096 * NS];
+    int at = 0;
+    uint32_t spent = 0;
     while (running) {
         pthread_mutex_lock(&mx);
         while (running && edone == vdone)
@@ -109,18 +157,22 @@ static void *loop_effects(void *arg)
         pthread_mutex_lock(&eng_fx);
         engine_effects_lanes(blk[i % NBLK], piece, lpiece);
         pthread_mutex_unlock(&eng_fx);
-        count((uint32_t)(now_us() - t0), &st.us_effects);
+        int n = blen[i % NBLK];
+        spent += (uint32_t)(now_us() - t0);
+        at += n;
+        if (at >= chunk_)
+            count(spent, &st.us_effects), at = 0, spent = 0;
         uint32_t w = wpos;
-        for (int k = 0; k < chunk_; k++) {
+        for (int k = 0; k < n; k++) {
             uint32_t r = (w + k) & (RING - 1);
             ring[2 * r] = piece[2 * k];
             ring[2 * r + 1] = piece[2 * k + 1];
         }
-        for (int k = 0; k < chunk_; k++)
+        for (int k = 0; k < n; k++)
             memcpy(&lring[NS * ((w + k) & (RING - 1))], &lpiece[NS * k], sizeof(float) * NS);
         __sync_synchronize(); /* the frames before the count that shows them */
         pthread_mutex_lock(&mx);
-        wpos = w + chunk_;
+        wpos = w + (uint32_t)n;
         edone = i + 1;
         pthread_cond_signal(&have);
         pthread_cond_signal(&want); /* a block free again */
@@ -146,11 +198,15 @@ static void *loop(void *arg)
             break;
         uint64_t t0 = now_us();
         pthread_mutex_lock(&eng);
-        if (render_l_)
-            render_l_(piece, lpiece, chunk_);
-        else {
-            render_(piece, chunk_);
-            memset(lpiece, 0, sizeof(float) * NS * (size_t)chunk_);
+        int timed = keys_begin(wpos);
+        for (int at = 0, to; at < chunk_; at = to) {
+            to = timed ? keys_next(at) : chunk_;
+            if (render_l_)
+                render_l_(piece + 2 * at, lpiece + NS * at, to - at);
+            else {
+                render_(piece + 2 * at, to - at);
+                memset(lpiece + NS * at, 0, sizeof(float) * NS * (size_t)(to - at));
+            }
         }
         pthread_mutex_unlock(&eng);
         uint32_t spent = (uint32_t)(now_us() - t0);
@@ -223,6 +279,7 @@ int ahead_start_split(int rate, int chunk, int ahead, int rt, int cv, int ce)
         if (!blk[i] && !(blk[i] = engine_block_new(4096)))
             return 0;
     wpos = rpos = vpos = vdone = edone = 0;
+    anchor.npf = 0.0;
     memset(&st, 0, sizeof st);
     core_v = cv, core_e = ce;
     split = 1;
@@ -268,6 +325,7 @@ static int ahead_start_any(void (*render)(int16_t *, int), int rate, int chunk, 
     chunk_ = chunk < 16 ? 16 : chunk > 4096 ? 4096 : chunk;
     ahead_ = ahead < chunk_ ? chunk_ : ahead > RING / 2 ? RING / 2 : ahead;
     wpos = rpos = 0;
+    anchor.npf = 0.0;
     memset(&st, 0, sizeof st);
     init_locks();
     running = 1;

@@ -51,7 +51,7 @@ src/logo_data.h: tools/mklogo.py
 src/font_data.h: tools/mkfont.py
 	python3 tools/mkfont.py /usr/share/fonts/google-noto/NotoSansMono-Bold.ttf $@
 
-$(APP)/splash.jdi: tools/mksplash.py art/roofline.jpg src/logo_data.h src/ui.c
+$(APP)/splash.jdi: tools/mksplash.py art/roofline.jpg src/logo_data.h src/ui_draw.c
 	python3 tools/mksplash.py art/roofline.jpg $@
 
 # a stand-in for the device's libSDL2-2.0.so.0, to link against (the device has the real one)
