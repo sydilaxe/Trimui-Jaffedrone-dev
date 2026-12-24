@@ -101,11 +101,13 @@ static const char *const help_fx[NFX] = {
     [FX_SLEVEL] = "How loud the sympathetic strings are.",
     [FX_SRING] = "How long the sympathetic strings ring.",
     [FX_AIR] = "AURA: how strongly the listening voices hear the others.",
+    [FX_BTYPE2] = "The body BLEND goes to: any of the seven types.",
+    [FX_BBLEND] = "The body between its TYPE and TYPE 2: its resonances slide from one to the other. An LFO can move it (TO BODY).",
 };
 static const char *const help_lp[NLP] = {
     "The LFO's speed, a note value of the tempo (4 bars to 1/16).",
     "Its shape: sine, triangle, saw, square, random.",
-    "What it moves: tone, level, pitch, bow, delay, reverb, swing, loose, pulses, rotate.",
+    "What it moves: tone, level, pitch, bow, delay, reverb, swing, loose, pulses, rotate, body.",
     "How far it moves it.",
 };
 static const char *const help_m[NM] = {

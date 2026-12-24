@@ -78,10 +78,13 @@ static void shot(const char *out, const char *name, uint32_t *fb)
  * snapshots) */
 static size_t jdr20(const Song *g, unsigned char *out)
 {
-    size_t gp = offsetof(Song, gp), rest = gp + NGP * sizeof(int), end = offsetof(Song, snap_has);
-    memcpy(out, g, gp + 34 * sizeof(int));
-    memcpy(out + gp + 34 * sizeof(int), (const unsigned char *)g + rest, end - rest);
-    return gp + 34 * sizeof(int) + end - rest;
+    size_t gp = offsetof(Song, gp), n = gp + 34 * sizeof(int); /* 34 globals, 2 LFOs, 18 effect settings, no snapshots */
+    memcpy(out, g, n);
+    memcpy(out + n, g->lfo, 2 * NLP * sizeof(int)), n += 2 * NLP * sizeof(int);
+    memcpy(out + n, g->fx, 18 * sizeof(int)), n += 18 * sizeof(int);
+    size_t prog = offsetof(Song, prog_n), len = offsetof(Song, snap_has) - prog;
+    memcpy(out + n, (const unsigned char *)g + prog, len);
+    return n + len;
 }
 
 /* INPUT's test source: a 330 Hz tone (or nothing), counting the frames asked for */
@@ -932,7 +935,7 @@ int main(int argc, char **argv)
     /* save compatibility: a v0.0.1 four-string file loads, string 5 gets defaults */
     {
         enum { NGP_OLD = 7, NSPO = 10, LEVELO = 2 }; /* before GLIDE; v0.0.3 string layout */
-        int32_t old[1 + 4 + 4 * NSPO + NGP_OLD + NLFO * NLP + 9];
+        int32_t old[1 + 4 + 4 * NSPO + NGP_OLD + 2 * NLP + 9];
         memset(old, 0, sizeof old);
         old[0] = 0x4a445203; /* JDR3 */
         for (int s = 0; s < 4; s++)
@@ -941,7 +944,7 @@ int main(int argc, char **argv)
         old[1 + 4 + 3 * NSPO + LEVELO] = 77;
         old[1 + 4 + 4 * NSPO + 2] = 99; /* bpm */
         old[1 + 4 + 4 * NSPO + 4] = 33; /* cutoff, which GLIDE now sits before */
-        old[1 + 4 + 4 * NSPO + NGP_OLD + NLFO * NLP + FX_DMIX] = 66;
+        old[1 + 4 + 4 * NSPO + NGP_OLD + 2 * NLP + FX_DMIX] = 66;
         snprintf(path, sizeof path, "%s/old_v3.sav", out);
         FILE *f = fopen(path, "wb");
         fwrite(old, 1, sizeof old, f);
@@ -952,7 +955,7 @@ int main(int argc, char **argv)
                ok, song.on[1], song.sp[1][SP_NOTE], song.sp[3][SP_LEVEL], song.gp[GP_BPM], song.gp[GP_CUTOFF],
                song.gp[GP_GLIDE], song.fx[FX_DMIX], song.sp[4][SP_LEVEL], song.on[4]);
         /* a v0.0.2 file: five strings, seven globals */
-        int32_t old4[1 + NS + NS * NSPO + NGP_OLD + NLFO * NLP + 9];
+        int32_t old4[1 + NS + NS * NSPO + NGP_OLD + 2 * NLP + 9];
         memset(old4, 0, sizeof old4);
         old4[0] = 0x4a445204; /* JDR4 */
         for (int s = 0; s < NS; s++)
@@ -969,7 +972,7 @@ int main(int argc, char **argv)
         printf("save compat v0.0.2: load=%d note5=%d cutoff=%d sync=%d glide=%d\n", ok, song.sp[4][SP_NOTE],
                song.gp[GP_CUTOFF], song.gp[GP_SYNC], song.gp[GP_GLIDE]);
         /* a v0.0.3 file: PLUCK 1 BAR on string 1 becomes a one-pulse ring of one bar */
-        int32_t old5[1 + NS + NS * NSPO + 8 + NLFO * NLP + 9];
+        int32_t old5[1 + NS + NS * NSPO + 8 + 2 * NLP + 9];
         memset(old5, 0, sizeof old5);
         old5[0] = 0x4a445205; /* JDR5 */
         for (int s = 0; s < NS; s++)
@@ -993,7 +996,7 @@ int main(int argc, char **argv)
     /* a v0.1 save (JDR6): loads as it was, with nothing new switched on */
     {
         enum { NSP6 = 19, NGP6 = 10, NFX6 = 12 };
-        int32_t v6[1 + NS + NS * NSP6 + NGP6 + NLFO * NLP + NFX6];
+        int32_t v6[1 + NS + NS * NSP6 + NGP6 + 2 * NLP + NFX6];
         song_default();
         memset(v6, 0, sizeof v6);
         v6[0] = 0x4a445206;
@@ -1006,7 +1009,7 @@ int main(int argc, char **argv)
         for (int p = 0; p < NGP6; p++)
             v6[k++] = song.gp[p];
         v6[1 + NS + NS * NSP6 + GP_SCALE] = 6; /* YAMAN */
-        k += NLFO * NLP;
+        k += 2 * NLP;
         v6[k + FX_BODY] = 77;
         char p6[512];
         snprintf(p6, sizeof p6, "%s/old_v6.sav", out);
@@ -1088,6 +1091,44 @@ int main(int argc, char **argv)
             zc += (pcm[2 * i] >= 0) != (pcm[2 * i - 2] >= 0);
         printf("body %-8s: rms %.0f, zero crossings/s %d\n", b < 0 ? "OFF" : (const char *[]){"WOOD", "GOURD", "BRONZE", "TUNED", "METAL", "CERAMIC", "GLASS"}[b],
                rms_of(pcm, RATE, RATE * 3), zc / 4);
+    }
+
+    /* the body's BLEND from TYPE to TYPE 2, and the third LFO on it: OFF is TYPE alone whatever TYPE 2 says, 100 is TYPE 2,
+     * halfway is neither; the sweep moves the sound with no step in it; at DEPTH 0 the LFO changes nothing, RANDOM too */
+    {
+        enum { BN = RATE * 3 };
+        static int16_t take[6][BN * 2];
+        for (int k = 0; k < 6; k++) { /* TYPE wood, TYPE bronze, OFF, 100, 50, the LFO */
+            song_default();
+            song.gp[GP_CHANGES] = 0;
+            song.fx[FX_BODY] = 100, song.fx[FX_BTYPE] = k == 1 ? BODY_BRONZE : BODY_WOOD;
+            song.fx[FX_BTYPE2] = k ? BODY_BRONZE : BODY_GLASS;
+            song.fx[FX_BBLEND] = k == 3 ? 100 : k >= 4 ? 50 : 0;
+            song.lfo[2][LP_SHAPE] = k == 5 ? SH_SQUARE : SH_RANDOM; /* square: the hardest sweep */
+            song.lfo[2][LP_RATE] = k ? 5 : 0; /* (the first take: no new cycle in it, so no random number) */
+            song.lfo[2][LP_TARGET] = LT_BODY, song.lfo[2][LP_DEPTH] = k == 5 ? 100 : 0;
+            engine_init(RATE);
+            engine_set_playing(1);
+            engine_render(take[k], BN);
+        }
+        float err[3] = {0}, lev = 0; /* 100 against bronze; 50 against each end */
+        int jump[2] = {0}, full = 0; /* the biggest step between samples: at rest, swept */
+        for (int i = RATE; i < BN * 2; i++) {
+            float d1 = take[3][i] - take[1][i], d2 = take[4][i] - take[0][i], d3 = take[4][i] - take[1][i];
+            err[0] += d1 * d1, err[1] += d2 * d2, err[2] += d3 * d3, lev += (float)take[1][i] * take[1][i];
+        }
+        for (int k = 0; k < 2; k++)
+            for (int i = RATE; i < BN * 2; i++) {
+                int j = abs(take[k ? 5 : i & 2 ? 0 : 1][i] - take[k ? 5 : i & 2 ? 0 : 1][i - 2]);
+                jump[k] = j > jump[k] ? j : jump[k];
+                full |= k && abs(take[5][i]) >= 32767;
+            }
+        for (int k = 0; k < 3; k++)
+            err[k] = sqrtf(err[k] / lev);
+        int off = !memcmp(take[0], take[2], sizeof take[0]), moved = memcmp(take[4], take[5], sizeof take[4]) != 0;
+        printf("body blend: OFF is TYPE alone %d; 100 is TYPE 2 to %.5f, 50 is off each by %.2f %.2f; LFO 3 sweeps it %d, "
+               "biggest step %d against %d at rest: %d\n", off, err[0], err[1], err[2], moved, jump[1], jump[0],
+               off && err[0] < 0.01f && err[1] > 0.05f && err[2] > 0.05f && moved && !full && jump[1] < jump[0] * 3 / 2);
     }
 
     /* rings: count plucks and bow openings over 4 bars */
@@ -1205,7 +1246,7 @@ int main(int argc, char **argv)
         {
             struct {
                 uint32_t magic;
-                int on[NS], sp[NS][28], gp[34], lfo[NLFO][NLP], fx[NFX];
+                int on[NS], sp[NS][28], gp[34], lfo[2][NLP], fx[18];
                 int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
                 char prog_name[NPROG][24];
             } o18;
@@ -1346,7 +1387,7 @@ int main(int argc, char **argv)
         snprintf(p19, sizeof p19, "%s/v19.jds", out);
         struct {
             uint32_t magic;
-            int on[NS], sp[NS][29], gp[34], lfo[NLFO][NLP], fx[NFX];
+            int on[NS], sp[NS][29], gp[34], lfo[2][NLP], fx[18];
             int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
             char prog_name[NPROG][24];
         } o19;
@@ -2165,7 +2206,7 @@ int main(int argc, char **argv)
         rms = sqrt(rms / (RATE * 8)) / 32768.0;
         struct {
             uint32_t magic;
-            int on[NS], sp[NS][24], gp[27], lfo[NLFO][NLP], fx[17]; /* 17 effect settings before AIR */
+            int on[NS], sp[NS][24], gp[27], lfo[2][NLP], fx[17]; /* 17 effect settings before AIR */
             int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
             char prog_name[NPROG][24];
         } old;
@@ -2391,7 +2432,7 @@ int main(int argc, char **argv)
     {
         struct {
             uint32_t magic;
-            int on[NS], sp[NS][25], gp[27], lfo[NLFO][NLP], fx[17]; /* 17 effect settings before AIR */
+            int on[NS], sp[NS][25], gp[27], lfo[2][NLP], fx[17]; /* 17 effect settings before AIR */
             int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
             char prog_name[NPROG][24];
         } o13;
@@ -2579,7 +2620,7 @@ int main(int argc, char **argv)
     {
         struct {
             uint32_t magic;
-            int on[NS], sp[NS][26], gp[28], lfo[NLFO][NLP], fx[17]; /* 17 effect settings before AIR */
+            int on[NS], sp[NS][26], gp[28], lfo[2][NLP], fx[17]; /* 17 effect settings before AIR */
             int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
             char prog_name[NPROG][24];
         } o14;
@@ -2602,7 +2643,7 @@ int main(int argc, char **argv)
     {
         struct {
             uint32_t magic;
-            int on[NS], sp[NS][27], gp[28], lfo[NLFO][NLP], fx[17];
+            int on[NS], sp[NS][27], gp[28], lfo[2][NLP], fx[17];
             int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
             char prog_name[NPROG][24];
         } o15;
@@ -2628,7 +2669,7 @@ int main(int argc, char **argv)
     {
         struct {
             uint32_t magic;
-            int on[NS], sp[NS][28], gp[28], lfo[NLFO][NLP], fx[NFX];
+            int on[NS], sp[NS][28], gp[28], lfo[2][NLP], fx[18];
             int prog_n, prog_pos, prog_note[NPROG][NS], prog_fine[NPROG][NS];
             char prog_name[NPROG][24];
         } o16;
@@ -2739,7 +2780,8 @@ int main(int argc, char **argv)
             fclose(f);
         }
         song_default();
-        int raw = song_load(pj) && song.gp[GP_BPM] == 133 && song.sp[4][SP_BLEN] == 5;
+        int raw = song_load(pj) && song.gp[GP_BPM] == 133 && song.sp[4][SP_BLEN] == 5 && song.lfo[1][LP_DEPTH] == 61 &&
+                  song.fx[FX_AIR] == 44 && song.lfo[2][LP_DEPTH] == 0 && song.fx[FX_BBLEND] == 0;
         song_default();
         printf("song file: saved %d as JDS2 %d, the same back %d; newer %d, older %d, cut short refused %d, raw "
                "JDR20 %d: %d\n", saved, !memcmp(head, "JDS2", 4), same, newer, older, cut, raw,
@@ -3429,16 +3471,32 @@ int main(int argc, char **argv)
             int got = ui_midi_cc(3, 40, 127); /* channel 4: voice 3's BRIGHT */
             int b3 = song.sp[2][SP_BRIGHT], b1 = song.sp[0][SP_BRIGHT];
             ui_tick(1200); /* written */
+            char cp[512];
+            snprintf(cp, sizeof cp, "%s/midi.cfg", out);
+            { /* as the version before TYPE 2 and BLEND wrote it: its map still holds */
+                static char old[8192];
+                FILE *f = fopen(cp, "r");
+                size_t n = f ? fread(old, 1, sizeof old - 1, f) : 0;
+                if (f)
+                    fclose(f);
+                old[n] = 0;
+                char *rest = strchr(old, '\n');
+                if (rest && (f = fopen(cp, "w"))) {
+                    fprintf(f, "jdmidi 1 %d %d %d 18%s", NSP, NGP, NLP, rest);
+                    fclose(f);
+                }
+            }
             midi_cfg = keep;
             midi_cfg.bend = 7;
+            for (int i = 0; i < nccm; i++) /* not in memory any more: only the file has it */
+                if (ccm[i].cc == 40)
+                    ccm[i].cc = 41;
             ui_midi_load();
             int kept = midi_cfg.vch[2] == 4 && midi_cfg.bend == 2;
             song.sp[2][SP_BRIGHT] = 50;
             midi_cfg.vch[2] = 4;
             ui_midi_cc(3, 40, 0);
             int kept_map = song.sp[2][SP_BRIGHT] == 0;
-            char cp[512];
-            snprintf(cp, sizeof cp, "%s/midi.cfg", out);
             remove(cp);
             midi_cfg = keep;
             while (ui_page() != PAGE_PLAY)

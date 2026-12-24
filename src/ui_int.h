@@ -74,6 +74,7 @@ const Cell *sel_part(void); /* the selected cell as the buttons edit it: a pair'
 #define COMP_X 268
 #define COMP_CW 184
 #define LFO_Y (BODY_Y + 260)
+#define LFO_CW 123 /* three across, under the two columns */
 #define MIX_FX_Y (BODY_Y + 236)
 #define MIX_FXC_Y (BODY_Y + 304)
 #define MIX_FXW 160

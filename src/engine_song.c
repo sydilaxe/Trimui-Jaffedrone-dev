@@ -27,12 +27,14 @@
 #define NGP_V5 8  /* mode, root, bpm, drift, glide, cutoff, master, sync */
 #define NGP_V4 7  /* no GLIDE */
 #define NFX_V5 9
+#define NLFO_V20 2 /* the LFOs of every raw song */
+#define NFX_V20 18 /* effect params of JDR16 .. JDR20 (before TYPE 2 and BLEND) */
 typedef struct {
     uint32_t magic;
     int on[NS_V3];
     int sp[NS_V3][NSP_V5];
     int gp[NGP_V4];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V5];
 } SongV3;
 typedef struct {
@@ -40,7 +42,7 @@ typedef struct {
     int on[NS];
     int sp[NS][NSP_V5];
     int gp[NGP_V4];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V5];
 } SongV4;
 typedef struct {
@@ -48,7 +50,7 @@ typedef struct {
     int on[NS];
     int sp[NS][NSP_V5];
     int gp[NGP_V5];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V5];
 } SongV5;
 #define NSP_V6 19
@@ -66,7 +68,7 @@ typedef struct {
     int on[NS];
     int sp[NS][NSP_V6];
     int gp[NGP_V6];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V6];
 } SongV6;
 typedef struct {
@@ -74,7 +76,7 @@ typedef struct {
     int on[NS];
     int sp[NS][20];
     int gp[14];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V15];
 } SongV7;
 typedef struct {
@@ -82,7 +84,7 @@ typedef struct {
     int on[NS];
     int sp[NS][NSP_V12];
     int gp[16];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V15];
 } SongV8;
 typedef struct {
@@ -90,7 +92,7 @@ typedef struct {
     int on[NS];
     int sp[NS][NSP_V12];
     int gp[22];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V15];
 } SongV10;
 typedef struct { /* JDR11 and JDR12: the song before SP_VOICE */
@@ -98,7 +100,7 @@ typedef struct { /* JDR11 and JDR12: the song before SP_VOICE */
     int on[NS];
     int sp[NS][NSP_V12];
     int gp[27];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V15];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
@@ -109,7 +111,7 @@ typedef struct { /* JDR13: the song before LATCH and RELEASE */
     int on[NS];
     int sp[NS][25];
     int gp[27];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V15];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
@@ -120,7 +122,7 @@ typedef struct { /* JDR14: the song before the LATCH bow ATTACK */
     int on[NS];
     int sp[NS][26];
     int gp[28];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V15];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
@@ -132,7 +134,7 @@ typedef struct { /* JDR15: the song before AIR */
     int on[NS];
     int sp[NS][NSP_V15];
     int gp[28];
-    int lfo[NLFO][NLP];
+    int lfo[NLFO_V20][NLP];
     int fx[NFX_V15];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
@@ -144,8 +146,8 @@ typedef struct { /* JDR16: the song before the mono + clock output */
     int on[NS];
     int sp[NS][NSP_V18];
     int gp[28];
-    int lfo[NLFO][NLP];
-    int fx[NFX];
+    int lfo[NLFO_V20][NLP];
+    int fx[NFX_V20];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
     char prog_name[NPROG][24];
@@ -156,8 +158,8 @@ typedef struct { /* JDR17: the song before the MIDI clock settings */
     int on[NS];
     int sp[NS][NSP_V18];
     int gp[32];
-    int lfo[NLFO][NLP];
-    int fx[NFX];
+    int lfo[NLFO_V20][NLP];
+    int fx[NFX_V20];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
     char prog_name[NPROG][24];
@@ -168,8 +170,8 @@ typedef struct { /* JDR19: the song before the rings' motion */
     int on[NS];
     int sp[NS][NSP_V19];
     int gp[NGP_V20];
-    int lfo[NLFO][NLP];
-    int fx[NFX];
+    int lfo[NLFO_V20][NLP];
+    int fx[NFX_V20];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
     char prog_name[NPROG][24];
@@ -180,8 +182,8 @@ typedef struct { /* JDR18: the song before the new rates and ACCENT */
     int on[NS];
     int sp[NS][NSP_V18];
     int gp[NGP_V20];
-    int lfo[NLFO][NLP];
-    int fx[NFX];
+    int lfo[NLFO_V20][NLP];
+    int fx[NFX_V20];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
     char prog_name[NPROG][24];
@@ -192,8 +194,8 @@ typedef struct { /* JDR20: the last raw song, before JDS2 */
     int on[NS];
     int sp[NS][NSP_V20];
     int gp[NGP_V20];
-    int lfo[NLFO][NLP];
-    int fx[NFX];
+    int lfo[NLFO_V20][NLP];
+    int fx[NFX_V20];
     int prog_n, prog_pos;
     int prog_note[NPROG][NS], prog_fine[NPROG][NS];
     char prog_name[NPROG][24];
@@ -248,7 +250,7 @@ static void from_v7(Song *s, const SongV7 *o)
     for (int i = 0; i < NS; i++)
         memcpy(s->sp[i], o->sp[i], sizeof o->sp[i]);
     memcpy(s->gp, o->gp, sizeof o->gp);
-    memcpy(s->lfo, o->lfo, sizeof s->lfo);
+    memcpy(s->lfo, o->lfo, sizeof o->lfo);
     memcpy(s->fx, o->fx, sizeof o->fx);
     neutral_v03(s);
 }
@@ -263,7 +265,7 @@ static void from_v7(Song *s, const SongV7 *o)
         for (int i = 0; i < NS; i++)                                                                                   \
             memcpy(s->sp[i], o->sp[i], sizeof o->sp[i]);                                                               \
         memcpy(s->gp, o->gp, sizeof o->gp);                                                                            \
-        memcpy(s->lfo, o->lfo, sizeof s->lfo);                                                                         \
+        memcpy(s->lfo, o->lfo, sizeof o->lfo);                                                                         \
         memcpy(s->fx, o->fx, sizeof o->fx);                                                                            \
         s->prog_n = o->prog_n, s->prog_pos = o->prog_pos;                                                              \
         memcpy(s->prog_note, o->prog_note, sizeof s->prog_note);                                                       \
@@ -293,7 +295,7 @@ static void from_v12(Song *s, const SongV12 *o)
     for (int i = 0; i < NS; i++)
         memcpy(s->sp[i], o->sp[i], sizeof o->sp[i]);
     memcpy(s->gp, o->gp, sizeof o->gp);
-    memcpy(s->lfo, o->lfo, sizeof s->lfo);
+    memcpy(s->lfo, o->lfo, sizeof o->lfo);
     memcpy(s->fx, o->fx, sizeof o->fx);
     s->prog_n = o->prog_n, s->prog_pos = o->prog_pos;
     memcpy(s->prog_note, o->prog_note, sizeof s->prog_note);
@@ -308,7 +310,7 @@ static void from_v10(Song *s, const SongV10 *o)
     for (int i = 0; i < NS; i++)
         memcpy(s->sp[i], o->sp[i], sizeof o->sp[i]);
     memcpy(s->gp, o->gp, sizeof o->gp);
-    memcpy(s->lfo, o->lfo, sizeof s->lfo);
+    memcpy(s->lfo, o->lfo, sizeof o->lfo);
     memcpy(s->fx, o->fx, sizeof o->fx);
 }
 
@@ -319,7 +321,7 @@ static void from_v8(Song *s, const SongV8 *o)
     for (int i = 0; i < NS; i++)
         memcpy(s->sp[i], o->sp[i], sizeof o->sp[i]);
     memcpy(s->gp, o->gp, sizeof o->gp);
-    memcpy(s->lfo, o->lfo, sizeof s->lfo);
+    memcpy(s->lfo, o->lfo, sizeof o->lfo);
     memcpy(s->fx, o->fx, sizeof o->fx);
 }
 
@@ -340,7 +342,7 @@ static void from_v6(Song *s, const SongV6 *o)
     for (int i = 0; i < NS; i++)
         memcpy(s->sp[i], o->sp[i], sizeof o->sp[i]);
     memcpy(s->gp, o->gp, sizeof o->gp);
-    memcpy(s->lfo, o->lfo, sizeof s->lfo);
+    memcpy(s->lfo, o->lfo, sizeof o->lfo);
     memcpy(s->fx, o->fx, sizeof o->fx);
     legacy_quiet(s);
 }
@@ -365,7 +367,7 @@ static void from_v5(Song *s, const SongV5 *o)
     s->gp[GP_MODE] = g[0], s->gp[GP_SCALE] = 0, s->gp[GP_ROOT] = g[1], s->gp[GP_CHANGES] = 0;
     s->gp[GP_BPM] = g[2], s->gp[GP_DRIFT] = g[3], s->gp[GP_GLIDE] = g[4], s->gp[GP_CUTOFF] = g[5];
     s->gp[GP_MASTER] = g[6], s->gp[GP_SYNC] = g[7];
-    memcpy(s->lfo, o->lfo, sizeof s->lfo);
+    memcpy(s->lfo, o->lfo, sizeof o->lfo);
     memcpy(s->fx, o->fx, sizeof o->fx);
     s->fx[FX_SYMP] = s->fx[FX_BODY] = 0;
     s->fx[FX_BTYPE] = BODY_WOOD;
@@ -390,7 +392,7 @@ static int load_v4(SongV5 *s, const unsigned char *buf, size_t got)
     memcpy(s->on, o.on, sizeof s->on);
     memcpy(s->sp, o.sp, sizeof s->sp);
     gp_from_v4(s, o.gp);
-    memcpy(s->lfo, o.lfo, sizeof s->lfo);
+    memcpy(s->lfo, o.lfo, sizeof o.lfo);
     memcpy(s->fx, o.fx, sizeof s->fx);
     return 1;
 }
@@ -410,7 +412,7 @@ static int load_v3(SongV5 *s, const unsigned char *buf, size_t got)
     s->on[4] = 1;
     memcpy(s->sp[4], s5, sizeof s5);
     gp_from_v4(s, o.gp);
-    memcpy(s->lfo, o.lfo, sizeof s->lfo);
+    memcpy(s->lfo, o.lfo, sizeof o.lfo);
     memcpy(s->fx, o.fx, sizeof s->fx);
     return 1;
 }

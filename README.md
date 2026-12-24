@@ -91,6 +91,9 @@ Shared by all five strings (SOUND page, bottom rows):
   - **METAL, CERAMIC, GLASS:** the wind materials as a body (see BORE below).
 
   BRONZE, TUNED and METAL follow the root note.
+- **BLEND** and **TYPE 2** (R2 + B / X on BLEND) turn the body into another. Each of its resonances slides in pitch
+  and in how long it rings, from TYPE (OFF) to TYPE 2 (100), so in between it is a body of neither kind. An LFO with
+  **TO** on **BODY** sweeps it, half its DEPTH either way: BLEND 50 and DEPTH 100 go the whole way and back.
 - **BORE:** what the wind voices are made of (see Wind).
 - **TONE:** the master lowpass.
 
@@ -310,7 +313,7 @@ moves a little (string 2's pluck ring turns every 8 bars, string 5 lilts loosely
 - **B LEN:** how long each bow pulse holds the bow open. STEP is as before (until the next step); 1/4, 1/2 or
   3/4 of a step gives short swells; 2, 3, 4 or 8 steps hold it through the rests that follow.
 
-The LFOs (COMPOSE page) can move the rings too: their TARGET can be **SWING**, **LOOSE** (up or down by up to
+The LFOs (COMPOSE page) can move the rings too: with **TO** on **SWING**, **LOOSE** (up or down by up to
 half the depth), **PULSES** or **ROTATE** (each ring up to half its steps either way, every string alike, the
 song's values in the middle). The rings take the change on their next steps.
 
@@ -402,12 +405,12 @@ The strings are not re-plucked on a change. They keep ringing and slide to the n
   sweeps round it from the step sounding to the next.
 - **SOUND:** tone and sound shaping. The engine, exciter and material at the top, then each string's note,
   harmonic touch, bow, decay, brightness, fold,
-  stiffness, pick position and buzz, then coupling, body, tone and the sympathetic strings.
+  stiffness, pick position and buzz, then coupling, body, its BLEND, the winds' bore, the sympathetic strings and tone.
 - **COMPOSE:** the algorithmic side. On the left, the scale is drawn as a polygon, each degree at its true
   angle in the octave. The current chord is a shape inside it, the sympathetic strings are dots outside, and
   below are the chord, the chords before it and the bars until the next change. On the right: scale, root,
   voicing, changes, CHANCE, glide, tempo, MOTION, HOME, COLOR, EVOLVE, RELATE, drift, Wi-Fi sync and the
-  two LFOs.
+  three LFOs: each has a RATE, a SHAPE, what it moves (TO) and a DEPTH.
 - **SONG:** ten presets, the chord memory, key lock and mode, and the drone's attack and release.
 - **MIX:** each string's level, pan, gate, accent and AURA with a meter, master, the sympathetic strings' level, the
   undertones (SUB, SUB DIV, SUB RES), then delay,

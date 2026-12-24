@@ -459,7 +459,7 @@ def build(out):
                  ("LOOSE", "hits a little late at random (up to about 15 ms) and their strength more varied: "
                            "a hand, not a machine")], widths=(48 * mm, None)),
           Spacer(1, 6),
-          Paragraph("The LFOs (COMPOSE) can move the rings too, with TARGET <b>SWING</b>, <b>LOOSE</b>, "
+          Paragraph("The LFOs (COMPOSE) can move the rings too, with TO on <b>SWING</b>, <b>LOOSE</b>, "
                     "<b>PULSES</b> or <b>ROTATE</b>: every string alike, the song's values in the middle, each "
                     "ring's pulses and rotation up to half its steps either way.", SMALL),
           Paragraph("The default song moves a little: string 2's pluck ring turns a step every 8 bars and "
@@ -568,13 +568,14 @@ def build(out):
                          "while " + B("R2") + " is held. A string: NOTE · HARM, BOW, DECAY, BRIGHT, STIFF · POS, "
                          "FOLD · BUZZ; a wind: NOTE · REG, BREATH, AIR, BRIGHT, EMBOUCH · VIBRATO, FOLD · GROWL; a "
                          "struck voice: NOTE · SING, BOW, RING, MALLET, STRETCH · SPOT, FOLD · SIZZLE. The shared "
-                         "row holds COUPLE, BODY · TYPE, the winds' BORE and CUTOFF; the last row the sympathetic "
-                         "strings: how many · their tuning, their octave, LEVEL · RING.", P))]
+                         "row holds COUPLE, BODY · TYPE, BLEND · TYPE 2 and the winds' BORE; the last row the sympathetic "
+                         "strings (how many · their tuning, their octave, LEVEL · RING) and CUTOFF. BLEND slides the "
+                         "body's resonances from TYPE to TYPE 2: in between it is a body of neither kind.", P))]
     s += [Spacer(1, 4),
           Table([[ImageFlow("compose", 230), ImageFlow("mix", 230)],
                  [Paragraph("<b>COMPOSE</b>: the scale and root (a wheel of the scale's notes, the chord "
                             "lit), how often chords change and how: MOTION, HOME, COLOR, CHANCE, RELATE, "
-                            "EVOLVE, GLIDE, tempo, Wi-Fi sync and two LFOs.", SMALL),
+                            "EVOLVE, GLIDE, tempo, Wi-Fi sync and three LFOs (TO BODY sweeps the body's BLEND).", SMALL),
                   Paragraph("<b>MIX</b>: each voice's LEVEL, PAN, GATE (RELEASE in LATCH), ACCENT (how its pluck ring's "
                             "hits stand out: the bow lifts, the hit is louder) and AURA, the master, "
                             "undertones (SUB), then AURA, delay, reverb and binaural, and MORPH and FADE "

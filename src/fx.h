@@ -152,9 +152,9 @@ static inline float shift_tick(ShiftCh *h, float x, float lk, float c, float s, 
     return i_all + (i_ * c + q_ * s - i_) * mix;
 }
 
-/* the song's body TYPE as five filters (engine.c) */
+/* the song's body, blend (0 .. 1) of the way from its TYPE to its TYPE 2, as five filters (engine.c) */
 #define NBODYMODE 5
-void body_modes(float *a1, float *a2, float *a3, float *g);
+void body_modes(float blend, float *a1, float *a2, float *a3, float *g);
 /* what the body makes of one channel's sample; ic: the filters' state */
 static inline float body_tick(float (*ic)[2], float x, const float *a1, const float *a2, const float *a3, const float *g)
 {
