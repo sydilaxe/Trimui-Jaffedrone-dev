@@ -47,6 +47,7 @@ typedef struct {
 } UiRouteNow;
 void ui_route_open(int on);
 int ui_route_is_open(void);
+int ui_tune_is_open(void); /* the TUNING page (ui_tune.c), over whatever page shows until MENU */
 void ui_route_now(const UiRouteNow *n);
 const char *ui_route_preset_name(void); /* or CUSTOM */
 void ui_route_preset_step(int dir);

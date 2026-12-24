@@ -12,7 +12,7 @@ audio on the host into `build/test`, built with `-funsigned-char` as plain `char
 keep a negative number in one. Without zig on the path, `pip install ziglang==0.14.1`.
 
 The engine is `src/engine.c` (the voices, rings and effects), `src/engine_params.c` (the scales and the
-settings' names, ranges and defaults), `src/engine_harmony.c` (the chords) and `src/engine_song.c` (the song file),
+settings' names, ranges and defaults), `src/engine_harmony.c` (the chords), `src/tuning.c` (the song's own tuning, Scala files) and `src/engine_song.c` (the song file),
 sharing `src/engine_int.h`; the UI is `src/ui.c` (buttons, cells, presets), `src/ui_midi.c` (the MIDI page and CC
 map) and `src/ui_draw.c` (the pages drawn), sharing `src/ui_int.h`. The platform layer is `src/main_trimui.c` (SDL2: video scaled 1.6x from the 640x480 pages, the buttons of
 MustardOS's "muOS-Keys" controller (the Brick's or the Brick Pro's numbering, found at run time as in Columbia Street and HI5), USB
@@ -42,7 +42,9 @@ count its chunk carries in `from_jds2`. The raw songs before (JDR3 .. JDR20) sti
 as are the triplet, dotted and quintuple ring rates, `SP_ACCENT` and the rings' motion (JDR20). The Miyoo
 version has none of them and no JDS2 reader yet, so its loader rejects a song saved here. Like WIFI SYNC and the output, they belong to the Brick: loading a preset keeps them. The sound snapshots (`snap_*` in
 `Song`, the JDS2 chunk SNAP, GP_MORPH and GP_FADE) are the song's: MORPH is applied in `ui.c` on the main thread,
-only while it moves, as ordinary edits; the engine knows nothing of it. The raw JDR20 song is `SongV20`, frozen:
+only while it moves, as ordinary edits; the engine knows nothing of it. The song's own tuning is `song.own` (GP_SCALE `SCALE_OWN`, the chunks TUNE and TNAM; the TUNING page is
+`src/ui_tune.c`): the engine reads the copy `engine_tuning_changed` makes, so call it whenever `song` is written by hand.
+The raw JDR20 song is `SongV20`, frozen:
 `Song` may grow. The preset chain (`ui.c`, its bars in `chain.cfg` beside the presets) loads the next
 preset in the bar's last step from `ui_tick`; `ui_keeps_time()` keeps the main loop ticking every 33 ms while it
 (or a crossfade) runs. An input sent to the drone's effects (`engine_input`) feeds the effects stage
@@ -67,7 +69,7 @@ The app updates itself from this repo's latest GitHub release (brickio's `appupd
 `dist/Jaffedrone/cacert.pem`; the same updater in every app): releases must be full releases marked
 Latest with a `v<number>...` tag higher than the last, and the package names and the `Jaffedrone/` folder in
 them must stay as they are, or installed copies stop finding their updates. An update never writes the
-user's files (`*.sav*`, `*.jds`, `*.cfg`, the logs): keep `mine` in `src/update.c` in step with any new
+user's files (`*.sav*`, `*.jds`, `*.cfg`, `*.scl`, the logs): keep `mine` in `src/update.c` in step with any new
 one. `make update-test` (CI runs it) checks it end to end. `mux_launch.sh` holds MustardOS's idle off while
 the app is open (its Idle Mute would stop the sound two minutes after the last press); the block is the
 same in Columbia Street, HI5, RadioScan and Conduit: keep the copies the same.

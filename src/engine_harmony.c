@@ -17,7 +17,7 @@ static const float reg_center[NS] = {-1200.f, 0.f, 700.f, 1200.f, 1900.f};
 
 static int clamp_deg(int d) { return d < -24 ? -24 : d > 24 ? 24 : d; }
 
-static int nearest_degree(const Scale *sc, float cents)
+int nearest_degree(const Scale *sc, float cents)
 {
     int best = 0;
     float bd = 1e9f;
@@ -29,17 +29,22 @@ static int nearest_degree(const Scale *sc, float cents)
     return best;
 }
 
-void engine_set_scale(int sc)
+void chords_home(void)
 {
-    if (sc < 0 || sc >= NSCALE)
-        return;
-    const Scale *from = cur_scale(), *to = &scales[sc];
-    for (int s = 0; s < NS; s++)
-        song.sp[s][SP_NOTE] = nearest_degree(to, deg_cents(from, song.sp[s][SP_NOTE]));
-    song.gp[GP_SCALE] = sc;
     ch_root = ch_away = 0;
     ch_prev = -1;
     name_standing();
+}
+
+void engine_set_scale(int sc)
+{
+    if (sc < 0 || sc > SCALE_OWN || (sc == SCALE_OWN && !song.own.n))
+        return;
+    const Scale *from = cur_scale(), *to = sc == SCALE_OWN ? &own_scale : &scales[sc];
+    for (int s = 0; s < NS; s++)
+        song.sp[s][SP_NOTE] = nearest_degree(to, deg_cents(from, song.sp[s][SP_NOTE]));
+    song.gp[GP_SCALE] = sc;
+    chords_home();
 }
 
 static int pick_weighted(const int *w, int n)
@@ -54,14 +59,18 @@ static int pick_weighted(const int *w, int n)
     return 0;
 }
 
-/* the degrees chords are built from: the scale's own, or in EQUAL the mode
+/* the degrees chords are built from: the scale's own, or in EQUAL (and a tuning of 12 notes) the mode
  * MODE asks for */
 static const int modes12[NMODAL][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 9, 10},
                                        {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 6, 7, 9, 11}, {0, 2, 4, 5, 7, 9, 10},
                                        {0, 2, 3, 5, 7, 8, 10}, {0, 1, 3, 5, 6, 8, 10}};
+int engine_scale_modal(void)
+{
+    return song.gp[GP_SCALE] == 0 || (song.gp[GP_SCALE] == SCALE_OWN && own_scale.n == 12);
+}
 static const int *harm_list(const Scale *sc, int *m)
 {
-    if (sc == &scales[0]) {
+    if (engine_scale_modal()) {
         *m = 7;
         return modes12[song.gp[GP_MODALITY]];
     }
@@ -224,7 +233,7 @@ static void next_chord_harmony(const Scale *sc)
     if (m == 7) {
         static const char *const up[7] = {"I", "II", "III", "IV", "V", "VI", "VII"};
         static const char *const lo[7] = {"i", "ii", "iii", "iv", "v", "vi", "vii"};
-        float third = fmodf(sc->cents[tones[1]] - sc->cents[tones[0]] + 1200.f, 1200.f);
+        float third = fmodf(sc->cents[tones[1]] - sc->cents[tones[0]] + sc_period(sc), sc_period(sc));
         snprintf(t, sizeof t, "%s%s", ch_kind == 2 || third > 350.f ? up[ch_root] : lo[ch_root],
                  ch_kind == 1 ? "7" : ch_kind == 2 ? "sus" : "");
     }
@@ -313,7 +322,7 @@ static void next_chord_gamelan(const Scale *sc)
     song.sp[1][SP_NOTE] = nr;
     song.sp[2][SP_NOTE] = nr + k;
     song.sp[3][SP_NOTE] = nr; /* the pair, tuned apart so they beat (ombak) */
-    song.sp[4][SP_NOTE] = nr + k + sc->n;
+    song.sp[4][SP_NOTE] = nr + k + (nr + k + sc->n > 24 ? 0 : sc->n); /* (a tuning of 11 or 12: no higher than NOTE goes) */
     song.sp[0][SP_FINE] = 0;
     song.sp[1][SP_FINE] = -om;
     song.sp[3][SP_FINE] = om;
@@ -518,6 +527,7 @@ void symp_tune(const Scale *sc, int count)
 int engine_symp_degree(int k) { return k >= 0 && k < NSYMP ? symp_deg[k] : 0; }
 float engine_symp_meter(int k) { return k >= 0 && k < NSYMP ? symp_pk[k] : 0.f; }
 int engine_scale_n(void) { return cur_scale()->n; }
+float engine_scale_period(void) { return sc_period(cur_scale()); }
 float engine_scale_cents(int i) { return cur_scale()->cents[i]; }
 void engine_pc_name(int pc, char *b, int n) { deg_name_noct(cur_scale(), pc, b, n); }
 

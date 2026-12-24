@@ -273,6 +273,8 @@ static void draw_footer(void)
         snprintf(hint, sizeof hint, "%s %s%s", hints[page], pluck[kind], page == PAGE_RHYTHM ? "" : " L1/R1:PAGE");
     if (page == PAGE_MIX && c && c->kind == CK_G && (c->b == GP_MORPH || c->b == GP_FADE))
         h = "A:CROSSFADE B:- X:+ START+L2:STORE A START+R2:STORE B";
+    if (c && page != PAGE_PLAY && c->kind == CK_G && c->b == GP_SCALE)
+        h = "D-PAD:MOVE B:- X:+ Y:DICE A:TUNING, SCALA FILES";
     /* a pair selected: what B / X and R2 + B / X move */
     if (page != PAGE_PLAY && c && c->b2 >= 0) {
         Cell c2 = cell_half(c, 1);
@@ -422,8 +424,8 @@ static void cell_part(const Cell *c, Part *o)
         on = 0; /* no winds, no bore */
     if (c->kind == CK_G && (c->b == GP_SUBDIV || c->b == GP_SUBRES) && !song.gp[GP_SUB])
         on = 0;
-    if (c->kind == CK_G && c->b == GP_MODALITY && song.gp[GP_SCALE] != 0)
-        on = 0; /* modes are for EQUAL */
+    if (c->kind == CK_G && c->b == GP_MODALITY && !engine_scale_modal())
+        on = 0; /* modes are for EQUAL, and tunings of 12 notes */
     if (c->kind == CK_G && song.gp[GP_KEYLOCK] && (c->b == GP_SCALE || c->b == GP_ROOT || c->b == GP_MODALITY))
         on = 0; /* locked */
     if (c->kind == CK_G && c->b > GP_OUTPUT && c->b <= GP_PULSE && song.gp[GP_OUTPUT] != OUT_MONO_CLOCK)
@@ -529,18 +531,14 @@ static void draw_rhythm(void)
     draw_cells();
 }
 
-static void draw_compose(void)
+/* the scale as a polygon round (cx, cy): each degree at its true angle in the octave; the chord joined inside
+ * it, the sympathetic strings as dots; mark: a degree to point at, or -1 */
+void scale_wheel(float cx, float cy, float r, int mark)
 {
-    /* the scale as a polygon: each degree at its true angle in the octave;
-     * the chord joined inside it, the sympathetic strings as dots */
-    int px = 6, pw = 252;
-    roof(px, BODY_Y, pw, FOOTER_Y - 6 - BODY_Y, 20, C_PANEL);
-    slant(px, BODY_Y, px + pw, BODY_Y + 20, 2, C_COPPER);
-    gfx_text(px + 10, BODY_Y + 22, engine_scale_name(song.gp[GP_SCALE]), C_DIM, FONT_SMALL);
     int n = engine_scale_n();
-    float cx = px + pw / 2.f, cy = BODY_Y + 150, r = 74.f, vx[12], vy[12];
+    float vx[12], vy[12];
     for (int i = 0; i < n; i++) {
-        float a = -1.5707963f + 6.2831853f * engine_scale_cents(i) / 1200.f;
+        float a = -1.5707963f + 6.2831853f * engine_scale_cents(i) / engine_scale_period();
         vx[i] = cx + r * cosf(a);
         vy[i] = cy + r * sinf(a);
     }
@@ -566,6 +564,8 @@ static void draw_compose(void)
         sym[((d % n) + n) % n]++;
     }
     for (int i = 0; i < n; i++) {
+        if (i == mark)
+            diamond(vx[i], vy[i], 10.f, C_SEA);
         diamond(vx[i], vy[i], has[i] ? 6.f : 3.f, has[i] ? C_TEXT : C_DIM);
         /* the strings on a degree step inward, the sympathetic strings outward */
         for (int s = 0, j = 0; s < NS; s++)
@@ -576,9 +576,19 @@ static void draw_compose(void)
         char nm[12];
         engine_pc_name(i, nm, sizeof nm);
         float lx = cx + (vx[i] - cx) * 1.5f, ly = cy + (vy[i] - cy) * 1.42f;
-        if (n <= 8 || has[i])
-            gfx_text((int)lx - gfx_text_w(nm, FONT_SMALL) / 2, (int)ly - 11, nm, has[i] ? C_SAND : C_DIM, FONT_SMALL);
+        if (n <= 8 || has[i] || i == mark)
+            gfx_text((int)lx - gfx_text_w(nm, FONT_SMALL) / 2, (int)ly - 11, nm, i == mark ? C_SEA : has[i] ? C_SAND : C_DIM, FONT_SMALL);
     }
+}
+
+static void draw_compose(void)
+{
+    int px = 6, pw = 252;
+    roof(px, BODY_Y, pw, FOOTER_Y - 6 - BODY_Y, 20, C_PANEL);
+    slant(px, BODY_Y, px + pw, BODY_Y + 20, 2, C_COPPER);
+    gfx_text(px + 10, BODY_Y + 22, engine_scale_name(song.gp[GP_SCALE]), C_DIM, FONT_SMALL);
+    float cx = px + pw / 2.f;
+    scale_wheel(cx, BODY_Y + 150, 74.f, -1);
     /* the chord now, and the ones before it fading down the roof */
     const char *cn = engine_chord_name();
     gfx_text((int)cx - gfx_text_w(cn, FONT_LARGE) / 2, BODY_Y + 254, cn[0] ? cn : "-", C_SAND, FONT_LARGE);
@@ -711,9 +721,9 @@ static void fit_to(char *o, int n, const char *s, int room)
 }
 /* a scale's name on a preset tile, in room pixels: the long ones cut to a word that still reads, and beside
  * a chain's bars without the space, then to what fits */
-static void tile_scale(int sc, int room, char *t, int n)
+static void tile_scale(int sc, const char *own, int room, char *t, int n)
 {
-    const char *s = engine_scale_name(sc);
+    const char *s = sc == SCALE_OWN ? own : engine_scale_name(sc);
     snprintf(t, n, "%s", !strcmp(s, "JUST MAJOR") ? "JUST MAJ" : !strcmp(s, "JUST MINOR") ? "JUST MIN"
                        : !strcmp(s, "PENTA JUST") ? "PENTA" : s);
     squeeze(t, room);
@@ -764,7 +774,7 @@ static void draw_song(void)
             if (preset_name[k][0]) /* its name, or else its scale's */
                 fit_to(t, sizeof t, preset_name[k], room);
             else
-                tile_scale(slot_info[k].scale, room, t, sizeof t);
+                tile_scale(slot_info[k].scale, slot_info[k].own, room, t, sizeof t);
             gfx_text(c->x + nx, c->y + 2, t, C_TEXT, FONT_SMALL);
             int w = slot_info[k].winds, pc = slot_info[k].percs, st_ = NS - w - pc; /* how the five voices are split */
             if (w == NS || pc == NS || st_ == NS)
@@ -1221,6 +1231,11 @@ void ui_draw(uint32_t *fb)
     }
     if (ui_route_is_open()) {
         route_draw();
+        draw_update();
+        return;
+    }
+    if (ui_tune_is_open()) {
+        tune_draw();
         draw_update();
         return;
     }

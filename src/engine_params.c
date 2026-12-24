@@ -53,7 +53,7 @@ const ParamDef sparams[NSP] = {
     {"ACCENT", 0, 100}, {"P PHASE", 0, NPHASE - 1}, {"B PHASE", 0, NPHASE - 1}, {"SWING", 0, 100},
     {"FEEL", 0, NFEEL - 1}, {"LOOSE", 0, 100}, {"COMP", 0, NCOMP - 1}, {"B RATE", 0, NRATE},
     {"B LEN", 0, NBLEN - 1}};
-const ParamDef gparams[NGP] = {{"VOICING", 0, 1},   {"SCALE", 0, NSCALE - 1}, {"ROOT", 24, 72},
+const ParamDef gparams[NGP] = {{"VOICING", 0, 1},   {"SCALE", 0, SCALE_OWN}, {"ROOT", 24, 72},
                                       {"CHANGES", 0, 5},   {"BPM", 40, 200},         {"DRIFT", 0, 100},
                                       {"GLIDE", 0, 7},     {"CUTOFF", 0, 100},       {"MASTER", 0, 100},
                                       {"WIFI SYNC", 0, NSYNCMODE - 1}, {"MOTION", 0, 100},
@@ -231,7 +231,7 @@ const ParamDef *fparam_def(int p) { return &fparams[p]; }
 const int ppqn_values[NPPQN] = {1, 2, 4, 8, 16, 24, 32};
 int clk_ppqn_value(int i) { return ppqn_values[i]; }
 int engine_nscales(void) { return NSCALE; }
-const char *engine_scale_name(int sc) { return scales[sc].name; }
+const char *engine_scale_name(int sc) { return sc == SCALE_OWN ? (song.own.name[0] ? song.own.name : "OWN") : scales[sc].name; }
 
 void note_name(int midi, char *b, int n) { snprintf(b, n, "%s%d", note_names[midi % 12], midi / 12 - 1); }
 
@@ -351,7 +351,7 @@ void gparam_format(int p, char *b, int n)
     int x = song.gp[p];
     switch (p) {
     case GP_MODE: snprintf(b, n, "%s", x == MODE_MONO ? "MONO" : "CHORD"); return;
-    case GP_SCALE: snprintf(b, n, "%s", scales[x].name); return;
+    case GP_SCALE: snprintf(b, n, "%s", engine_scale_name(x)); return;
     case GP_ROOT: note_name(x, b, n); return;
     case GP_CHANGES: snprintf(b, n, "%s", change_names[x]); return;
     case GP_GLIDE: snprintf(b, n, "%s", glide_names[x]); return;
@@ -388,7 +388,7 @@ void gparam_format(int p, char *b, int n)
     }
     case GP_MODALITY: {
         static const char *const mn[NMODAL] = {"AUTO", "IONIAN", "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYD", "AEOLIAN", "LOCRIAN"};
-        snprintf(b, n, "%s", song.gp[GP_SCALE] == 0 ? mn[x] : "SCALE");
+        snprintf(b, n, "%s", engine_scale_modal() ? mn[x] : "SCALE");
         return;
     }
     case GP_PROG: {

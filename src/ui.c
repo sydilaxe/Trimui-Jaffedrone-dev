@@ -219,7 +219,7 @@ static void set_scale(int sc)
         say("KEY LOCKED");
         return;
     }
-    engine_set_scale(wrap(sc, engine_nscales()));
+    engine_set_scale(wrap(sc, SCALE_OWN + (song.own.n > 0))); /* the song's own comes last, if it has one */
     say("%s", engine_scale_name(song.gp[GP_SCALE]));
 }
 
@@ -405,9 +405,12 @@ void undo_after(int key)
 static void edit_name(const Edit *e, char *b, int n)
 {
     const int on0 = (int)(offsetof(Song, on) / 4), sp0 = (int)(offsetof(Song, sp) / 4), gp0 = (int)(offsetof(Song, gp) / 4),
-              lf0 = (int)(offsetof(Song, lfo) / 4), fx0 = (int)(offsetof(Song, fx) / 4), pr0 = (int)(offsetof(Song, prog_n) / 4);
+              lf0 = (int)(offsetof(Song, lfo) / 4), fx0 = (int)(offsetof(Song, fx) / 4), pr0 = (int)(offsetof(Song, prog_n) / 4),
+              sn0 = (int)(offsetof(Song, snap_has) / 4), ow0 = (int)(offsetof(Song, own) / 4);
     int i = e->idx[0];
-    if (e->n > 3)
+    if (e->idx[e->n - 1] >= ow0) /* (a change's words are in order) */
+        snprintf(b, n, "TUNING");
+    else if (e->n > 3)
         snprintf(b, n, "%d SETTINGS", e->n);
     else if (i >= on0 && i < sp0)
         snprintf(b, n, "STRING %d ON", i - on0 + 1);
@@ -420,7 +423,7 @@ static void edit_name(const Edit *e, char *b, int n)
     else if (i >= fx0 && i < pr0)
         snprintf(b, n, "%s", fparam_def(i - fx0)->name);
     else
-        snprintf(b, n, "CHORD MEMORY");
+        snprintf(b, n, "%s", i < sn0 ? "CHORD MEMORY" : "SNAPSHOT");
 }
 
 /* undo (dir -1) or redo (+1) a step */
@@ -438,6 +441,7 @@ static void undo_step(int dir)
     int bpm = song.gp[GP_BPM], pm = song.gp[GP_PLAYMODE];
     for (int k = 0; k < e.n; k++)
         w[e.idx[k]] = dir < 0 ? e.was[k] : e.now[k];
+    engine_tuning_changed();
     if (song.gp[GP_BPM] != bpm)
         engine_set_bpm((float)song.gp[GP_BPM]);
     if (song.gp[GP_PLAYMODE] != pm)
@@ -608,6 +612,7 @@ void read_slots(void)
         slot_info[i].used = song_peek(p, &t);
         if (slot_info[i].used) {
             slot_info[i].scale = t.gp[GP_SCALE];
+            memcpy(slot_info[i].own, t.own.name, sizeof slot_info[i].own);
             slot_info[i].winds = engine_wind_count(&t);
             slot_info[i].percs = engine_perc_count(&t);
             slot_info[i].bpm = t.gp[GP_BPM];
@@ -1114,6 +1119,8 @@ static void dice(void)
         nv = engine_rate_at(rand() % NRATE);
     if (c->kind == CK_S && c->b == SP_BRATE)
         nv = rand() % (NRATE + 1) ? engine_rate_at(rand() % NRATE) + 1 : 0;
+    if (c->kind == CK_G && c->b == GP_SCALE)
+        nv = rand() % (SCALE_OWN + (song.own.n > 0));
     set_cell(c, d, v, nv);
     ring_fix(c);
 }
@@ -1181,6 +1188,10 @@ void set_cell(const Cell *c, const ParamDef *d, int *v, int nv)
         return;
     }
     if (c->kind == CK_G && c->b == GP_SCALE) {
+        if (nv == SCALE_OWN && !song.own.n) {
+            say("A MAKES A TUNING OF YOUR OWN");
+            return;
+        }
         set_scale(nv);
         return;
     }
@@ -1644,7 +1655,12 @@ static void action(int b, int repeats)
     case BTN_DOWN: nav(0, 1); return;
     case BTN_LEFT: nav(-1, 0); return;
     case BTN_RIGHT: nav(1, 0); return;
-    case BTN_A: /* mute the string the cell belongs to (RHYTHM: a ring's rows switch the ring) */
+    case BTN_A: /* on SCALE its TUNING page; else mute the string the cell belongs to (RHYTHM: a ring's rows switch the ring) */
+        if (sel() && sel()->kind == CK_G && sel()->b == GP_SCALE) {
+            if (!repeats)
+                tune_open();
+            return;
+        }
         if (page == PAGE_RHYTHM && cs >= 0) {
             const Cell *c = sel();
             int rg = c && c->kind == CK_S ? row_ring(c->b) : -1;
@@ -1734,6 +1750,20 @@ void ui_button(int b, int down)
         }
         else if (down)
             route_button(b, 0);
+        return;
+    }
+    if (ui_tune_is_open() && b != BTN_START && b != BTN_SELECT) {
+        if (down && held[BTN_START]) { /* START + X: the help; START + LEFT / RIGHT: undo and redo */
+            start_used = 1;
+            help_on = b == BTN_X;
+            if (b == BTN_LEFT || b == BTN_RIGHT) {
+                ui_lock();
+                undo_step(b == BTN_LEFT ? -1 : 1);
+                ui_unlock();
+            }
+        }
+        else if (down)
+            tune_button(b, 0);
         return;
     }
     if (b == BTN_R2)
@@ -1852,6 +1882,11 @@ void ui_tick(int ms)
             continue;
         if (ui_route_is_open()) {
             route_button(b, 1);
+            continue;
+        }
+        if (ui_tune_is_open()) {
+            if (!held[BTN_START])
+                tune_button(b, r[i].repeat);
             continue;
         }
         ui_lock();

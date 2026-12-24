@@ -621,6 +621,212 @@ static void test_inputs(const char *out, uint32_t *fb)
     free(in), free(o);
 }
 
+/* the song's own tuning: Scala files read (and refused), a built in scale copied that sounds the same, songs saved
+ * and read back, damaged ones refused, every kind of move in any tuning, and the TUNING page */
+static int scl(const char *t, Tuning *o) { return engine_tuning_scl(t, strlen(t), o) == NULL; }
+static uint32_t render_sum(int own)
+{
+    static int16_t pcm[RATE / 10 * 2];
+    uint32_t h = 2166136261u;
+    engine_init(RATE);
+    engine_set_playing(1);
+    if (own) {
+        Tuning t;
+        engine_tuning_get(&t);
+        engine_tuning_set(&t, 0);
+    }
+    for (int i = 0; i < 40; i++) {
+        engine_render(pcm, RATE / 10);
+        if (i == 10 || i == 25)
+            engine_next_chord();
+        for (int k = 0; k < RATE / 10 * 2; k++)
+            h = (h ^ (uint16_t)pcm[k]) * 16777619u;
+    }
+    return h;
+}
+static void put_file(const char *dir, const char *name, const char *text)
+{
+    char p[600];
+    snprintf(p, sizeof p, "%s/scales", dir);
+    mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/scales/%s", dir, name);
+    FILE *f = fopen(p, "wb");
+    if (f)
+        fputs(text, f), fclose(f);
+}
+static void combo(int hold, int b) { ui_button(hold, 1), press(b), ui_button(hold, 0); }
+static void test_tuning(const char *out, uint32_t *fb)
+{
+    /* the files */
+    Tuning t, u;
+    int ok = scl("! a.scl\n!\nFive notes\n 5\n!\n 9/8\n 5/4 third\n 701.955 cents\n 5/3\n 2/1\n", &t);
+    ok &= t.n == 5 && t.period == 120000 && t.c[1] == 20391 && t.c[2] == 38631 && t.c[3] == 70196 && t.c[4] == 88436;
+    ok &= scl("\r\n3\r\n400.\r\n800.0\r\n2", &t) && t.n == 3 && t.c[2] == 80000 && t.period == 120000; /* no description, CRLF, no last line end */
+    ok &= scl("bp\n3\n3/2\n1.0\n3/1\n", &t) && t.n == 3 && t.period == 190196 && t.c[1] == 100 && t.c[2] == 70196; /* put in order */
+    ok &= scl("two alike\n4\n0.0\n500.\n500.01\n1200.\n", &t) && t.n == 2 && t.c[1] == 50000;
+    static const char *const bad[] = {"", "x", "x\n", "x\nfive\n9/8\n2/1\n", "x\n0\n", "x\n-3\n", "x\n13\n1.\n2.\n", "x\n3\n9/8\n5/4\n",
+                                      "x\n2\n-9/8\n2/1\n", "x\n2\nabc\n2/1\n", "x\n2\n9/0\n2/1\n", "x\n1\n2/1\n", "x\n2\n9/8\n100.0\n",
+                                      "x\n2\n9/8\n5000.0\n", "x\n2\n.\n2/1\n", "x\n2\n1e9\n2/1\n"};
+    int no = 0, nbad = (int)(sizeof bad / sizeof bad[0]);
+    for (int i = 0; i < nbad; i++)
+        no += !scl(bad[i], &t);
+    printf("tuning files: ratios, cents, order, line ends %d; %d of %d that aren't one refused: %d\n", ok, no, nbad,
+           ok && no == nbad);
+
+    /* a scale copied sounds as it did, to the last bit (CHANGES in a scale of each kind) */
+    static const int kinds[4] = {0, 1, 6, 12};
+    int same = 1;
+    for (int k = 0; k < 4; k++) {
+        uint32_t h[2];
+        for (int own = 0; own < 2; own++) {
+            song_default();
+            engine_set_scale(kinds[k]);
+            h[own] = render_sum(own);
+            same &= song.gp[GP_SCALE] == (own ? SCALE_OWN : kinds[k]);
+        }
+        same &= h[0] == h[1];
+    }
+
+    /* the song file: there and back; a damaged tuning is none, and the song still loads */
+    static unsigned char buf[sizeof(Song) * 2];
+    Song g;
+    size_t plain, n;
+    song_default();
+    plain = song_to_mem(&song, buf, sizeof buf);
+    scl("s\n6\n150.5\n9/8\n5/4\n3/2\n7/4\n1210.\n", &t);
+    t.style = ST_RAGA;
+    strcpy(t.name, "STRETCHED");
+    engine_tuning_set(&t, 1);
+    n = song_to_mem(&song, buf, sizeof buf);
+    int saved = n > plain && song_from_mem(buf, n, &g) && !memcmp(&g, &song, sizeof g);
+    static const int hurt[5] = {0, 1, 2, 4, 6}; /* n, the octave, the style, two notes */
+    for (int k = 0; k < 5; k++)
+        for (int v = 0; v < 2; v++) {
+            static unsigned char b2[sizeof buf];
+            memcpy(b2, buf, n);
+            size_t at = plain + 8 + 4 * (size_t)hurt[k]; /* TUNE comes last, but its name */
+            memset(b2 + at, v ? 0xff : 0x7f, 4);
+            saved &= song_from_mem(b2, n, &g) && !g.own.n && g.gp[GP_SCALE] == 0 && g.gp[GP_BPM] == song.gp[GP_BPM];
+        }
+
+    /* any tuning, any kind of move: the notes stay in range, the sound sound */
+    int sound = 1, runs = 0;
+    static int16_t pcm[RATE / 20 * 2];
+    uint32_t r = 7;
+    for (int notes = 2; notes <= TUNING_MAX; notes++)
+        for (int st = 0; st < NSTYLE; st++) {
+            song_default();
+            engine_init(RATE);
+            engine_set_playing(1);
+            memset(&u, 0, sizeof u);
+            u.n = notes, u.style = st;
+            u.period = st == 0 ? TUNING_PMIN : st == 1 ? 190196 : TUNING_PMAX;
+            for (int i = 1; i < notes; i++)
+                r = r * 1664525u + 1013904223u, u.c[i] = u.c[i - 1] + TUNING_GAP + (int)(r >> 8) % (u.period / notes - TUNING_GAP - 1);
+            sound &= engine_tuning_set(&u, 1);
+            song.gp[GP_EVOLVE] = 100, song.fx[FX_SCOUNT] = 8;
+            for (int k = 0; k < 60; k++) {
+                song.gp[GP_RELATE] = k % 4, song.fx[FX_STUNE] = k % NSTUNE, song.gp[GP_HOME] = k * 37 % 101;
+                engine_next_chord();
+                if (k % 20 == 0)
+                    engine_render(pcm, RATE / 20);
+                for (int s = 0; s < NS; s++)
+                    sound &= abs(song.sp[s][SP_NOTE]) <= 24 && isfinite(engine_string_pitch(s));
+                float want = 40.f + k, got = engine_scale_snap(want);
+                sound &= fabsf(got - want) <= u.period / 100.f / 200.f + 0.001f; /* never further than half an octave */
+            }
+            runs++;
+        }
+    printf("own tuning: a scale copied sounds the same %d, saved and read back and damage refused %d, %d tunings through "
+           "every kind of move %d: %d\n", same, saved, runs, sound, same && saved && sound);
+
+    /* the page */
+    put_file(out, "a_five.scl", "five\n5\n9/8\n5/4\n3/2\n5/3\n2/1\n");
+    put_file(out, "b_broken.scl", "no\n99\n");
+    put_file(out, "C_Pelog.SCL", "stretched\n7\n120.\n270.\n540.\n670.\n785.\n950.\n1206.\n");
+    put_file(out, "notes.txt", "not one of them");
+    song_default();
+    engine_init(RATE);
+    ui_set_dir(out);
+    while (ui_page() != PAGE_COMPOSE)
+        press(BTN_R1);
+    engine_set_scale(1); /* JUST MAJOR */
+    layout(PAGE_COMPOSE);
+    for (int i = 0; i < ncell; i++)
+        if (cells[i].kind == CK_G && cells[i].b == GP_SCALE)
+            sel_cell[PAGE_COMPOSE] = i;
+    Song was = song;
+    press(BTN_A);
+    int pg = ui_tune_is_open() && !memcmp(&was, &song, sizeof was); /* looking changes nothing */
+    press(BTN_X); /* note 2, a cent up: the song's own now, the rest as it was */
+    pg &= song.gp[GP_SCALE] == SCALE_OWN && song.own.c[1] == 20491 && song.own.n == 7 && song.own.c[2] == 38631 &&
+          !strcmp(engine_scale_name(SCALE_OWN), "JUST MAJOR*") && !memcmp(was.sp, song.sp, sizeof was.sp);
+    combo(BTN_L2, BTN_B);
+    pg &= song.own.c[1] == 20481;
+    press(BTN_Y); /* the nearest pure: 9/8 */
+    pg &= song.own.c[1] == 20391;
+    for (int i = 0; i < 5; i++)
+        ui_tick(1000);
+    shot(out, "tuning", fb);
+    float before[NS], after[NS];
+    for (int s = 0; s < NS; s++)
+        before[s] = engine_string_pitch(s);
+    combo(BTN_R2, BTN_A); /* a note between it and the next */
+    pg &= song.own.n == 8 && song.own.c[2] == (20391 + 38631) / 2;
+    for (int s = 0; s < NS; s++)
+        after[s] = engine_string_pitch(s), pg &= fabsf(after[s] - before[s]) < 0.001f;
+    combo(BTN_R2, BTN_Y); /* and away */
+    pg &= song.own.n == 7 && song.own.c[2] == 38631;
+    for (int s = 0; s < NS; s++)
+        pg &= fabsf(engine_string_pitch(s) - before[s]) < 0.001f;
+    int undone = 1;
+    combo(BTN_START, BTN_LEFT);
+    undone &= song.own.n == 8 && engine_scale_n() == 8;
+    combo(BTN_START, BTN_RIGHT);
+    undone &= song.own.n == 7 && engine_scale_n() == 7;
+    for (int i = 0; i < 5; i++) /* the five changes */
+        combo(BTN_START, BTN_LEFT);
+    undone &= song.gp[GP_SCALE] == 1 && !memcmp(was.sp, song.sp, sizeof was.sp) && ui_tune_is_open();
+    /* A: the note on the string */
+    press(BTN_R1), press(BTN_A);
+    int hear = 0;
+    for (int s = 0; s < NS; s++)
+        hear += was.sp[s][SP_NOTE] != song.sp[s][SP_NOTE] && ((song.sp[s][SP_NOTE] % 7) + 7) % 7 >= 1;
+    pg &= hear == 1;
+    combo(BTN_START, BTN_LEFT);
+    /* the files: FILE is two rows over the octave */
+    while (engine_scale_n() != 5 && hear++ < 20)
+        press(BTN_UP), press(BTN_X);
+    int fl = song.own.n == 5 && !strcmp(song.own.name, "A_FIVE") && song.own.c[3] == 70196;
+    Tuning five = song.own;
+    press(BTN_X); /* the broken one: said, and nothing changed */
+    fl &= !memcmp(&five, &song.own, sizeof five);
+    press(BTN_X);
+    fl &= song.own.n == 7 && song.own.period == 120600 && !strcmp(song.own.name, "C_PELOG");
+    for (int i = 0; i < 5; i++)
+        ui_tick(1000);
+    shot(out, "tuning_file", fb);
+    press(BTN_X); /* round again */
+    fl &= !memcmp(&five, &song.own, sizeof five);
+    combo(BTN_START, BTN_X);
+    fl &= ui_help_open();
+    shot(out, "tuning_help", fb);
+    press(BTN_A);
+    /* key lock holds it */
+    song.gp[GP_KEYLOCK] = 1;
+    was = song;
+    press(BTN_X), press(BTN_DOWN), press(BTN_DOWN), press(BTN_DOWN), press(BTN_X), press(BTN_Y), press(BTN_A);
+    int locked = !memcmp(&was, &song, sizeof was);
+    song.gp[GP_KEYLOCK] = 0;
+    press(BTN_MENU);
+    int back = !ui_tune_is_open() && !ui_quit_requested() && ui_page() == PAGE_COMPOSE;
+    shot(out, "compose_own", fb);
+    printf("tuning page: notes moved, pure, added and taken away %d, undone %d, the files %d, KEY LOCK %d, back %d: %d\n", pg,
+           undone, fl, locked, back, pg && undone && fl && locked && back);
+    song_default();
+    engine_init(RATE);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "--midi-chart")) { /* the CC table of docs/MIDI.md */
@@ -5106,6 +5312,7 @@ int main(int argc, char **argv)
                opened, PAGE_COUNT + 1, closed, kept, ok);
         song_default();
     }
+    test_tuning(out, fb);
     free(pcm);
     return 0;
 }
