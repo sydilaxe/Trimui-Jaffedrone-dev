@@ -89,6 +89,7 @@ typedef struct {
     float tr_a, tr_b, tr_prev, tr_count, tr_period, corr;
     float midi_cur; /* GLIDE: the pitch slides here toward its target */
     int midi_set;
+    Singer sing;    /* SUNG: its folds and throat */
     float last_y;   /* last loop output, for the bridge */
     int bow_open;   /* bow ring: open on its pulses */
     float bow_env;  /* the bow swell following bow_open */
@@ -166,9 +167,9 @@ int engine_air_hears(int a, int b)
     return ra > 1 && rb && (rb < ra || (rb == ra && b < a));
 }
 float engine_air = 0.f; /* 0 .. 1, off by default */
-float air_k[3] = {1.f, 2.f, 2.f}; /* how strongly each family hears the air: string, wind, struck */
-float air_kb[3] = {0.1f, 1.f, 1.f}; /* the same for a voice that plays too (BOTH): gentler, or played strings pile up */
-float air_send[3] = {1.f, 1.f, 0.3f}; /* how loudly each sends (a struck body less: it would smother a player) */
+float air_k[4] = {1.f, 2.f, 2.f, 2.f}; /* how strongly each family hears the air: string, wind, struck, sung */
+float air_kb[4] = {0.1f, 1.f, 1.f, 1.f}; /* the same for a voice that plays too (BOTH): gentler, or played strings pile up */
+float air_send[4] = {1.f, 1.f, 0.3f, 1.f}; /* how loudly each sends (a struck body less: it would smother a player) */
 float engine_vout_pk[NS]; /* each voice's loudest sound (after its level), for the tests and the AIR sweep */
 #define AIRN 1024                           /* up to 21 ms of travel: about 7 m */
 static float air_hist[NS][AIRN];
@@ -239,6 +240,12 @@ static void string_pluck(String *s, float amp)
         s->chiff_n = (int)(CHIFF_MS * sr);
         return;
     }
+    if (vkind(s->voice_was) == 3) { /* sung: a new syllable, "ma" */
+        s->art_t = 0.f;
+        s->art_amp = amp;
+        sung_syllable(&s->sing);
+        return;
+    }
     int len = s->D_cur > 8.f ? (int)s->D_cur : (int)(0.004f * sr);
     if (len > (int)(0.006f * sr))
         len = (int)(0.006f * sr);
@@ -295,6 +302,13 @@ static void string_hammer(String *s, float amp)
         s->art_amp = fminf(1.f, amp * 1.2f);
         s->chiff = amp * 0.6f;
         s->chiff_n = (int)(CHIFF_MS * sr);
+        s->fl_env = fminf(1.f, amp);
+        s->fl_ph = 0.f;
+        return;
+    }
+    if (vkind(s->voice_was) == 3) { /* sung: a rolled R into the vowel */
+        s->art_t = 0.f;
+        s->art_amp = fminf(1.f, amp * 1.2f);
         s->fl_env = fminf(1.f, amp);
         s->fl_ph = 0.f;
         return;
@@ -948,6 +962,8 @@ static const Material materials[NMATERIAL] = {
 
 typedef struct {
     int ex, reg;
+    int sung; /* a sung voice: the breath's settings below, and its own */
+    SungVoice sv;
     float target_period, tr_k; /* the ear: the period wanted, its lowpass */
     float base, air, lpk, rho, disp, emb, vib, growl;
     float pmax, bp_cap, att_k, art_k, art_hold, bow_k, hand_k, hand_rel, out_g, odc_r;
@@ -970,9 +986,9 @@ static float rd_hermite(const float *buf, int w, float D)
     return ((c3 * fr + c2) * fr + c1) * fr + y1;
 }
 
-/* one sample of a wind voice: y is the bore (for meters and the bridge),
- * o the sound */
-static void wind_tick(String *st, const WindVoice *v, float inj, float *py, float *po)
+/* one sample of a player's breath, for a wind voice or a sung one: atk is a tongued note's attack (1 to 0),
+ * flut how open a flutter tongue leaves the air */
+static float breath_tick(String *st, const WindVoice *v, float *atk, float *flut)
 {
     /* breath: steady blowing (BREATH, opened by the breath ring or the
      * hand), plus tongued notes that push and fall back */
@@ -983,7 +999,8 @@ static void wind_tick(String *st, const WindVoice *v, float inj, float *py, floa
      * moment, lets it go in a quick breathy push (and, on lips, a buzzing
      * rasp), the note holds for most of a step, then lets go. Not a pluck:
      * no decay, the breath shapes it */
-    float stop = 1.f, push = 0.f, atk = 0.f;
+    float stop = 1.f, push = 0.f;
+    *atk = 0.f;
     if (st->art_t >= 0.f) {
         float t = st->art_t / sr, a = st->art_amp;
         const float t_stop = 0.015f, t_atk = 0.05f, t_rel = 0.12f;
@@ -1001,7 +1018,7 @@ static void wind_tick(String *st, const WindVoice *v, float inj, float *py, floa
         else
             st->art_t = -2.f; /* done */
         if (t >= t_stop && t < t_stop + 0.08f)
-            atk = 1.f - (t - t_stop) / 0.08f;
+            *atk = 1.f - (t - t_stop) / 0.08f;
         st->art_t += 1.f;
         if (st->art_t < 0.f)
             st->art_t = -1.f;
@@ -1012,16 +1029,25 @@ static void wind_tick(String *st, const WindVoice *v, float inj, float *py, floa
     st->vph += v->vib_inc;
     if (st->vph >= 1.f)
         st->vph -= 1.f;
-    float p = st->pr * (1.f + v->vib * 0.07f * sin01(st->vph)), flut = 1.f;
+    float p = st->pr * (1.f + v->vib * 0.07f * sin01(st->vph));
+    *flut = 1.f;
     if (st->fl_env > 1e-3f) { /* flutter tongue: the air cut about 24 times a second, the roll slowing as it fades */
         st->fl_ph += (18.f + 8.f * st->fl_env) / sr;
         if (st->fl_ph >= 1.f)
             st->fl_ph -= 1.f;
         float cut = 0.5f + 0.5f * sin01(st->fl_ph); /* 0 .. 1: the tongue against the palate */
-        flut = 1.f - 0.85f * st->fl_env * cut * cut;
-        p *= flut;
+        *flut = 1.f - 0.85f * st->fl_env * cut * cut;
+        p *= *flut;
         st->fl_env *= 1.f - 2.2f / sr; /* the roll fades over about half a second */
     }
+    return p;
+}
+
+/* one sample of a wind voice: y is the bore (for meters and the bridge),
+ * o the sound */
+static void wind_tick(String *st, const WindVoice *v, float inj, float *py, float *po)
+{
+    float atk, flut, p = breath_tick(st, v, &atk, &flut);
     st->gr_lp += (fnoise() - st->gr_lp) * 0.004f; /* growl: a slow rasp, rough at a lip attack */
     p *= 1.f + (v->growl + (v->ex == EX_LIP ? 0.5f * atk : 0.f)) * 4.f * st->gr_lp;
     float bp = fminf(v->pmax * (1.f - exp_neg(-2.5f * fmaxf(p, 0.f))), v->bp_cap);
@@ -1458,6 +1484,20 @@ static float latch_k(const String *st, const int *P, int wind)
     return 1.f - expf(-1.f / (t * sr));
 }
 
+/* how a player breathes, for a wind voice or a sung one */
+static void breath_setup(WindVoice *v, const String *st, const int *P, float sps16, float hand_rel)
+{
+    v->base = P[SP_BOW] / 100.f;
+    v->latch = st >= str + NS ? st->klatch : song.gp[GP_PLAYMODE] == PLAY_LATCH; /* a key voice: its own */
+    v->bow_k = v->latch ? latch_k(st, P, 1) : 1.f - expf(-1.f / fmaxf(0.2f * sps16 * rate16(P[SP_RATE]), 0.03f * sr));
+    v->hand_k = 1.f - expf(-1.f / (0.15f * sr)); /* breath comes quicker than a drawn bow */
+    v->hand_rel = hand_rel;
+    /* a tongued note holds for most of a ring step (0.08 .. 1 s) */
+    v->art_hold = fminf(1.f, fmaxf(0.08f, 0.6f * sps16 * rate16(P[SP_RATE]) / sr));
+    v->art_k = 1.f - expf(-1.f / (0.006f * sr));
+    v->vib_inc = (4.6f + 0.3f * (float)(st - str)) / sr; /* cycles a sample */
+}
+
 #ifndef REED_DAMP
 #define REED_DAMP 10.f /* the reed loop's corner, in multiples of the note */
 #endif
@@ -1469,7 +1509,6 @@ static void wind_setup(WindVoice *v, String *st, const int *P, float hz, float s
     v->reg = P[SP_HARM] + 1;
     if (st->over || st->over_kick > 0) /* overblown by hand, or a hard attack: a reed like a clarinet's jumps a twelfth, the rest an octave */
         v->reg *= ex == EX_REED ? 3 : 2;
-    v->base = P[SP_BOW] / 100.f;
     float d = P[SP_DECAY] / 100.f;
     v->air = 0.015f + 0.2f * d * d * d * d; /* breath is never perfectly still */
     float br = P[SP_BRIGHT] / 100.f;
@@ -1490,14 +1529,7 @@ static void wind_setup(WindVoice *v, String *st, const int *P, float hz, float s
     v->emb = P[SP_STIFF] / 100.f;
     v->vib = P[SP_POS] / 100.f;
     v->growl = P[SP_BUZZ] / 100.f;
-    v->latch = st >= str + NS ? st->klatch : song.gp[GP_PLAYMODE] == PLAY_LATCH; /* a key voice: its own */
-    v->bow_k = v->latch ? latch_k(st, P, 1) : 1.f - expf(-1.f / fmaxf(0.2f * sps16 * rate16(P[SP_RATE]), 0.03f * sr));
-    v->hand_k = 1.f - expf(-1.f / (0.15f * sr)); /* breath comes quicker than a drawn bow */
-    v->hand_rel = hand_rel;
-    /* a tongued note holds for most of a ring step (0.08 .. 1 s) */
-    v->art_hold = fminf(1.f, fmaxf(0.08f, 0.6f * sps16 * rate16(P[SP_RATE]) / sr));
-    v->art_k = 1.f - expf(-1.f / (0.006f * sr));
-    v->vib_inc = (4.6f + 0.3f * (float)(st - str)) / sr; /* cycles a sample */
+    breath_setup(v, st, P, sps16, hand_rel);
     static const float pmax[NEXCITE] = {1.0f, 0.95f, 0.8f, 1.25f, 1.0f, 1.1f, 1.2f};
     static const float att[NEXCITE] = {0.015f, 0.02f, 0.02f, 0.012f, 0.04f, 0.01f, 0.015f};
     static const float outg[NEXCITE] = {1.0f, 1.0f, 1.8f, 0.3f, 0.8f, 0.3f, 0.3f};
@@ -1579,6 +1611,29 @@ static void wind_setup(WindVoice *v, String *st, const int *P, float hz, float s
     if (st->corr <= 0.f)
         st->corr = 1.f;
     st->D = fmaxf(3.f, fminf(loop * st->corr - lp_delay - ap_delay, DL_MAX - 4.f));
+}
+
+/* a sung voice's settings for this sub-block; vowel: how far the LFOs move it (0 .. 1) */
+static void sung_voice_setup(WindVoice *v, String *st, const int *P, float hz, float sps16, float hand_rel, float vowel, int nn)
+{
+    breath_setup(v, st, P, sps16, hand_rel);
+    v->vib = 0.f; /* (its vibrato is in the pitch) */
+    v->att_k = 1.f - expf(-1.f / (0.03f * sr));
+    /* the register; overblown, a jump to the falsetto, an octave up */
+    st->f_sound = hz * (P[SP_HARM] + 1) * (st->over ? 2.f : 1.f);
+    vowel += P[SP_POS] / 100.f;
+    float noise[2];
+    noise[0] = fnoise(), noise[1] = fnoise();
+    sung_setup(&v->sv, &st->sing, st->voice_was - VOICE_SUNG(0), st->f_sound, fmaxf(0.f, fminf(1.f, vowel)), P[SP_BRIGHT] / 100.f,
+               P[SP_DECAY] / 100.f, P[SP_STIFF] / 100.f, P[SP_BUZZ] / 100.f, sr, nn, noise);
+}
+
+static float sung_voice_tick(String *st, const WindVoice *v, float inj)
+{
+    float atk, flut, p = breath_tick(st, v, &atk, &flut);
+    float y = sung_tick(&st->sing, &v->sv, 1.f - exp_neg(-1.6f * fmaxf(p, 0.f)), inj, fnoise());
+    st->env = fmaxf(fabsf(y), st->env * 0.9997f);
+    return y;
 }
 
 /* a voice's pitch from its recent sound: the normalized difference (YIN)
@@ -1836,7 +1891,7 @@ void engine_voices(EngineBlock *b, int frames)
         SubMod *sm = &b->m[n0 / SUB];
         /* modulation, once per sub-block */
         double pos16 = engine_position();
-        float m_cut = 0.f, m_lvl = 1.f, m_pitch = 0.f, m_bow = 1.f, m_dly = 1.f, m_verb = 1.f, m_body = 0.f;
+        float m_cut = 0.f, m_lvl = 1.f, m_pitch = 0.f, m_bow = 1.f, m_dly = 1.f, m_verb = 1.f, m_body = 0.f, m_vow = 0.f;
         mod_swing = mod_loose = mod_pulses = mod_rot = 0.f;
         for (int l = 0; l < NLFO; l++) {
             float v = lfo_value(l, pos16), depth = song.lfo[l][LP_DEPTH] / 100.f;
@@ -1853,6 +1908,7 @@ void engine_voices(EngineBlock *b, int frames)
             case LT_PULSES: mod_pulses += depth * (v - 0.5f); break;
             case LT_ROTATE: mod_rot += depth * (v - 0.5f); break;
             case LT_BODY: m_body += depth * (v - 0.5f); break;
+            case LT_VOWEL: m_vow += depth * (v - 0.5f); break;
             }
         }
         sm->cut = m_cut + ex_tone, sm->dly = m_dly, sm->verb = m_verb * (1.f + ex_space), sm->body = m_body;
@@ -1896,8 +1952,10 @@ void engine_voices(EngineBlock *b, int frames)
                 memset(st->zr, 0, sizeof st->zr);
                 memset(st->zi, 0, sizeof st->zi);
                 st->hm_on = 0;
+                memset(&st->sing, 0, sizeof st->sing);
             }
-            wv_on[s] = vkind(st->voice_was) == 1; /* the voice sounding now, until a change has faded */
+            wv[s].sung = vkind(st->voice_was) == 3;
+            wv_on[s] = vkind(st->voice_was) == 1 || wv[s].sung; /* the voice sounding now, until a change has faded */
             pv_on[s] = vkind(st->voice_was) == 2;
             if (pv_on[s]) {
                 const int *P = ep[s];
@@ -1912,7 +1970,10 @@ void engine_voices(EngineBlock *b, int frames)
                 continue;
             }
             if (wv_on[s]) {
-                wind_setup(&wv[s], st, ep[s], hz, sps16, hand_rel);
+                if (wv[s].sung)
+                    sung_voice_setup(&wv[s], st, ep[s], hz, sps16, hand_rel, m_vow, nn);
+                else
+                    wind_setup(&wv[s], st, ep[s], hz, sps16, hand_rel);
                 if (st->over_kick > 0)
                     st->over_kick -= nn;
                 wv[s].base *= m_bow;
@@ -2025,7 +2086,10 @@ void engine_voices(EngineBlock *b, int frames)
                     goto voice_out;
                 }
                 if (wv_on[s]) { /* air couples more gently than a bridge */
-                    wind_tick(st, &wv[s], 0.3f * couple * (bridge - st->last_y) + hk[1] * air, &y, &o);
+                    if (wv[s].sung) /* a throat rings with what comes in at the mouth */
+                        o = y = sung_voice_tick(st, &wv[s], 0.1f * hk[3] * air);
+                    else
+                        wind_tick(st, &wv[s], 0.3f * couple * (bridge - st->last_y) + hk[1] * air, &y, &o);
                     if (fold_g[s] > 0.f) {
                         float g = 1.f + fold_g[s] * 5.f, xf = o * g, dx = xf - st->fold_x1, f;
                         f = fabsf(dx) > 1e-4f ? (fold_F(xf) - fold_F(st->fold_x1)) / dx : fold_f(0.5f * (xf + st->fold_x1));
@@ -2184,7 +2248,7 @@ void engine_voices(EngineBlock *b, int frames)
                 if (fabsf(o) > engine_vout_pk[s])
                     engine_vout_pk[s] = fabsf(o);
                 if (air_on) /* its sound goes into the air (who hears it: see air_g) */
-                    air_hist[s][air_w] = o * air_send[pv_on[s] ? 2 : wv_on[s] ? 1 : 0];
+                    air_hist[s][air_w] = o * air_send[pv_on[s] ? 2 : !wv_on[s] ? 0 : wv[s].sung ? 3 : 1];
                 float a = fabsf(y);
                 if (a > meter[s])
                     meter[s] = a;
@@ -2253,7 +2317,7 @@ void engine_voices(EngineBlock *b, int frames)
         String *st = &str[s];
         stats.f_target[s] = st->f_sound;
         stats.meter[s] = live.meter[s];
-        stats.breath[s] = engine_voice_wind(s) ? st->pr : fmaxf(st->bow_env, st->hand_env);
+        stats.breath[s] = engine_voice_wind(s) || engine_voice_sung(s) ? st->pr : fmaxf(st->bow_env, st->hand_env);
         stats.corr[s] = st->corr > 0.f ? st->corr : 1.f;
     }
 }

@@ -119,6 +119,7 @@ jobs:
         run: |
           r=build/test/results.txt
           grep -q "struck skipping: .*(want over 60: 1)" $r
+          grep -q "^sung: .*(want 1: 1)" $r
           grep -q "struck cache: same sound as working the modes out every time 1" $r
           grep -q "render ahead: .* made ahead [01] (want under 2); same sound 1" $r
           # the TrimUI's four cores: voices and effects on two threads, the same sound
@@ -230,7 +231,7 @@ jobs:
           grep -q "strike: .*brighter: 1)" $r
           grep -q "both shoulders: LATCH R2 then L2 .*(x2.00), let go .*, still droning 1; L2 then R2 x2.00; RINGS R2 then L2 .*(x2.00)" $r
           grep -q "struck checks: tune 1, drum shorter 1, bowl sings 1, cymbal sings 1, hard brighter 1, touch higher 1" $r
-          grep -q "family jump: LIP -> GENDER -> STRING" $r
+          grep -q "family jump: LIP -> GENDER -> BASS -> STRING" $r
           grep -q "metal drone: RING DRONE, .*(want over 70%: 1); beyond: 3/3 sound" $r
           grep -q "struck limiter: .*(want it levelled off: 1)" $r
           grep -q "latch checks: silent 1, starts 1, drones 1, fades 1, bow swells 1, wind drones 1 and fades 1" $r

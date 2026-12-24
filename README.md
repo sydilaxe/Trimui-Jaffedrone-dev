@@ -149,7 +149,7 @@ as a player does.
 
 The VOICE row also offers twelve **struck** voices: each a physical model of a vibrating body, its resonant
 modes struck by a mallet or bowed. **R2 + B / X** on VOICE jumps between the families (strings, winds,
-struck); B / X alone step one at a time.
+struck, sung); B / X alone step one at a time.
 
 - **The mallet** is a mass on a spring that meets the surface where it strikes, pushes while compressed and
   leaves on its own: a hard mallet makes a short, bright contact, a soft one a long, dark push, and it can
@@ -189,6 +189,33 @@ A struck voice's controls: **RING** (how long it rings, in seconds; DRONE at the
 hard), **STRETCH** (pulls the modes apart: more clangor), **SPOT** (where it is struck and bowed: which modes speak), **SIZZLE** (a rattle
 that follows the ring), **SING** (the mode the bow favours) and **BOW** (bow pressure). The pluck ring
 strikes and the bow ring bows; LATCH, RELEASE and ATTACK work as for strings.
+
+## Sung voices
+
+After the struck voices, VOICE has five that **sing**. Each is a model of a voice: the pulses of the vocal folds
+through the resonances (formants) of a throat and mouth, so the vowel is a setting you can slide. Nothing is sampled.
+
+| Voice | |
+|---|---|
+| BASS, TENOR, SOPRANO | one singer, with the formants of that voice and a vibrato that comes in on a held note |
+| CHOIR | four singers on the note, each a few cents apart and drifting, with a vibrato of their own |
+| THROAT | overtone singing: a tight drone with one of its harmonics whistling above it |
+
+| Strings | Sung | |
+|---|---|---|
+| BOW | BREATH | how strongly the voice holds its note (0 = only syllables and the hand) |
+| DECAY | AIR | breath in the voice, to a whisper |
+| BRIGHT | BRIGHT | from a soft voice to a pressed one that carries |
+| STIFF | HEAD | the size of the head: up to a giant's, on the same note |
+| POS | VOWEL | OO, OH, AH, EH, EE, sliding from one to the next |
+| | HARM | (THROAT, in VOWEL's place) the harmonic that whistles, the 4th to the 16th |
+| BUZZ | RASP | every second pulse weaker: a growl an octave below, as in Tuvan kargyraa |
+| HARM | REG | the register: 1st to 5th |
+
+The pluck ring sings a **syllable**, the lips closed on an M and opening into the vowel; START + L2 rolls an R. The
+bow ring holds the note. L2 + R2 (B in LATCH) jumps to the falsetto, an octave up. An LFO with **TO** on **VOWEL**
+moves every sung voice's vowel, and VOWEL can be put on a MIDI CC or the Brick Pro's right stick (in THROAT, that
+plays the overtones as a melody). A voice on AURA's LISTEN rings with what the others play into its mouth.
 
 ## AURA: voices that listen
 
@@ -818,7 +845,7 @@ PLAY and spring back when let go; nothing they do is saved.
 |---|---|
 | left, up | bow the string by hand, from a light touch to the engine's hardest, half again as hard as R2 (a wind voice: blow) |
 | left, left / right | bend the string, two semitones either way (`JD_BEND=7` for seven) |
-| right, up / down | HARM: up touches higher harmonics, to the 5th; down, lower, to none (a wind voice: its register; struck: the mode the bow sings) |
+| right, up / down | HARM: up touches higher harmonics, to the 5th; down, lower, to none (a wind or sung voice: its register; struck: the mode the bow sings) |
 | right, left / right | the SOUND control mapped to the stick (BRIGHT at first): right up to its most, left down to its least |
 | L3 / R3 (click) | pluck the string / the next chord; on SOUND, R3 maps the row under the cursor to the right stick |
 | START held, right, left / right | on PLAY, scrub the selected ring: it turns back or on, up to half its steps, and springs back when the stick (or START) is let go. The drone doesn't start or stop when START is let go |

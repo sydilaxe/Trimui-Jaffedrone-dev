@@ -88,7 +88,7 @@ int main(int argc, char **argv)
         {"one of each family, twice cymbal", {0, W(FLUTE), S(CYMBAL), W(FREE), S(CYMBAL)}},
     };
     int nmix = (int)(sizeof mixes / sizeof mixes[0]);
-    int nv = 1 + NEXCITE + NPERC, total = nv + nmix;
+    int nv = 1 + NEXCITE + NPERC + NSUNG, total = nv + nmix;
     const char **names = malloc(sizeof(char *) * total);
     double *load = malloc(sizeof(double) * total);
     char(*buf)[48] = malloc(48 * nv);

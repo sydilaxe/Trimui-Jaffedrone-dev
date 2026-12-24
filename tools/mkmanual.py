@@ -558,15 +558,16 @@ def build(out):
                       (num(5), B("L2"), "tapped: pluck the string (to hear a change)")], widths=(9 * mm, 20 * mm, None)),
                Paragraph("SOUND", H2),
                Paragraph("The <b>VOICE</b> row makes each column a <b>STRING</b>, one of seven winds (LIP, "
-                         "REED, DOUBLE, FLUTE, FREE, RECORDER, BANSURI) or one of nine struck voices (see "
-                         "Struck voices). " + B("R2") + " + " + B("B") + " / " + B("X") + " on VOICE jumps to "
+                         "REED, DOUBLE, FLUTE, FREE, RECORDER, BANSURI) one of twelve struck voices or one of five singers (see "
+                         "Struck voices and Sung voices). " + B("R2") + " + " + B("B") + " / " + B("X") + " on VOICE jumps to "
                          "the previous / next family; " + B("B") + " / " + B("X") + " alone step one at a time. "
                          "The rows below follow the voice. Six rows hold its ten settings: two of them share a "
                          "cell, one shown at a time: the first on " + B("B") + " / " + B("X") + ", the second on " + B("R2") + " + " +
                          B("B") + " / " + B("X") + " (and " + B("R2") + " + " + B("Y") + " for its dice), shown "
                          "while " + B("R2") + " is held. A string: NOTE · HARM, BOW, DECAY, BRIGHT, STIFF · POS, "
                          "FOLD · BUZZ; a wind: NOTE · REG, BREATH, AIR, BRIGHT, EMBOUCH · VIBRATO, FOLD · GROWL; a "
-                         "struck voice: NOTE · SING, BOW, RING, MALLET, STRETCH · SPOT, FOLD · SIZZLE. The shared "
+                         "struck voice: NOTE · SING, BOW, RING, MALLET, STRETCH · SPOT, FOLD · SIZZLE; a sung voice: NOTE · REG, BREATH, AIR, BRIGHT, "
+                         "HEAD · VOWEL, FOLD · RASP. The shared "
                          "row holds COUPLE, BODY · TYPE, BLEND · TYPE 2 and the winds' BORE; the last row the sympathetic "
                          "strings (how many · their tuning, their octave, LEVEL · RING) and CUTOFF. BLEND slides the "
                          "body's resonances from TYPE to TYPE 2: in between it is a body of neither kind.", P))]
@@ -574,7 +575,7 @@ def build(out):
           Table([[ImageFlow("compose", 230), ImageFlow("mix", 230)],
                  [Paragraph("<b>COMPOSE</b>: the scale and root (a wheel of the scale's notes, the chord "
                             "lit), how often chords change and how: MOTION, HOME, COLOR, CHANCE, RELATE, "
-                            "EVOLVE, GLIDE, tempo, Wi-Fi sync and three LFOs (TO BODY sweeps the body's BLEND).", SMALL),
+                            "EVOLVE, GLIDE, tempo, Wi-Fi sync and three LFOs (TO BODY sweeps the body's BLEND, TO VOWEL the singers' vowel).", SMALL),
                   Paragraph("<b>MIX</b>: each voice's LEVEL, PAN, GATE (RELEASE in LATCH), ACCENT (how its pluck ring's "
                             "hits stand out: the bow lifts, the hit is louder) and AURA, the master, "
                             "undertones (SUB), then AURA, delay, reverb and binaural, and MORPH and FADE "
@@ -664,6 +665,30 @@ def build(out):
                     "1, 2.9, 5.7, 9.1 for the bowl (Inacio, Henrique and Antunes), a clamped bar for the "
                     "tongue drum, a thin plate's dense series for the cymbal, the Bessel-function modes of a "
                     "membrane for the drum.", SMALL), PageBreak()]
+
+    # -------------------------------------------------- sung voices
+    s += [Paragraph("Sung voices", H1),
+          Paragraph("Five voices sing. Each is a model of a voice, not a sample: the pulses of the vocal folds "
+                    "through the resonances of a throat and mouth, so the vowel is a setting that slides.", P),
+          side(Brick("sung_play", {"L2": 1, "R2": 2, "B": 3}),
+               table([(num(1), B("L2"), "sing a syllable, \"ma\" (" + B("START") + " + " + B("L2") + ": a rolled R)"),
+                      (num(2), B("R2"), "hold the note"),
+                      (num(3), B("L2") + " + " + B("R2") + ", " + B("B"), "the falsetto, an octave up")],
+                     widths=(9 * mm, 24 * mm, None)),
+               Spacer(1, 4),
+               table([("BASS", "a low, dark voice"), ("TENOR", "a higher, warmer voice"), ("SOPRANO", "a high, clear voice"),
+                      ("CHOIR", "four singers, a little apart in pitch and vibrato"),
+                      ("THROAT", "overtone singing: a drone with a harmonic whistling above it")], widths=(22 * mm, None)),
+               Spacer(1, 4),
+               table([("BREATH", "how strongly it holds its note (0: only syllables and the hand)"),
+                      ("AIR", "breath in the voice, to a whisper"),
+                      ("BRIGHT", "from a soft voice to one that carries"),
+                      ("HEAD", "the size of the head, up to a giant's, on the same note"),
+                      ("VOWEL", "OO, OH, AH, EH, EE, sliding from one to the next"),
+                      ("HARM", "in THROAT, in VOWEL's place: the harmonic that whistles, the 4th to the 16th"),
+                      ("RASP", "a growl an octave below"), ("REG", "the register, 1st to 5th")], widths=(24 * mm, None))),
+          Paragraph("An LFO with TO on VOWEL moves every singer's vowel. On a Brick Pro, put VOWEL on the right stick "
+                    "(R3 on its row): in THROAT it plays the overtones as a melody.", P), PageBreak()]
 
     # -------------------------------------------------- SONG
     s += [Paragraph("SONG: presets, chord memory and key", H1),

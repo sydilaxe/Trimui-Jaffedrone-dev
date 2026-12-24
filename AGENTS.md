@@ -12,7 +12,7 @@ audio on the host into `build/test`, built with `-funsigned-char` as plain `char
 keep a negative number in one. Without zig on the path, `pip install ziglang==0.14.1`.
 
 The engine is `src/engine.c` (the voices, rings and effects), `src/engine_params.c` (the scales and the
-settings' names, ranges and defaults), `src/engine_harmony.c` (the chords), `src/tuning.c` (the song's own tuning, Scala files) and `src/engine_song.c` (the song file),
+settings' names, ranges and defaults), `src/engine_harmony.c` (the chords), `src/tuning.c` (the song's own tuning, Scala files), `src/sung.c` (the sung voices) and `src/engine_song.c` (the song file),
 sharing `src/engine_int.h`; the UI is `src/ui.c` (buttons, cells, presets), `src/ui_midi.c` (the MIDI page and CC
 map) and `src/ui_draw.c` (the pages drawn), sharing `src/ui_int.h`. The platform layer is `src/main_trimui.c` (SDL2: video scaled 1.6x from the 640x480 pages, the buttons of
 MustardOS's "muOS-Keys" controller (the Brick's or the Brick Pro's numbering, found at run time as in Columbia Street and HI5), USB
