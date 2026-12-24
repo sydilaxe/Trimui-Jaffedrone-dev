@@ -7,7 +7,7 @@ for meditation.
 
 **Manual:** [docs/Jaffedrone-Manual.pdf](docs/Jaffedrone-Manual.pdf) shows each command on a drawing of the Brick, with the app's screens (`make manual` rebuilds it). From the next release on, each [release](../../releases) also has it as a download of its own.
 
-**Releases:** [all releases](../../releases), the newest at the top
+**Latest release:** [v1.2](../../releases/tag/v1.2) · [all releases](../../releases)
 
 ## Install
 
@@ -903,14 +903,16 @@ Every push runs the **build** workflow:
   memory, key lock and presets work, and Wi-Fi sync locks. The output and screenshots are kept as
   `test-output`.
 
-To publish a release with the two packages and the manual (`Jaffedrone-Manual.pdf`) attached, go to **Actions → build → Run workflow** and fill in a tag such as
+To publish a release with the two packages and the manual (`Jaffedrone-Manual.pdf`) attached, set the new version in `JD_VERSION` (`src/engine.h`) and in
+the **Latest release** line at the top, run `make manual`, and merge that. Then go to **Actions → build → Run workflow** and fill in a tag such as
 `v0.11.0`. Pushing a `v*` tag, or creating a release on the website, does the same. The release text comes from
 `.github/release-notes.md`. Releases are full releases marked Latest, not pre-releases: the app updates
 from GitHub's latest release, which leaves pre-releases out. Tag them `v<number>.<number>...`, higher each
-time. The tag sets the version: CI builds the app and the manual with it
+time. CI builds the app and the manual with it
 (`make package JD_VERSION=0.11.0`, `make manual JD_VERSION=0.11.0`), so the info screen, the log and the
-manual in the packages show the tag's version, with nothing to change in the source first. A local build
-without `JD_VERSION` shows the one in `src/engine.h`.
+manual in the packages show the tag's version. A local build without `JD_VERSION` shows the one in
+`src/engine.h`. CI fails when the tag isn't that version, when the **Latest release** line differs from it, or when it is
+behind the newest tag.
 
 ## License
 
