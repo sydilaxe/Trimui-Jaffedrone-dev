@@ -832,6 +832,7 @@ def build(out):
                            "drone stopped and never start it"),
                  ("Pitch bend", "BEND semitones (2 at first)"),
                  ("Aftertouch, mod wheel", "what TOUCH and MOD move (BOW at first)"),
+                 ("Program change", "1-10 load the presets 1-10, at once (gear that counts from 0: 0-9)"),
                  ("CC64", "sustain"), ("CC74", "TONE: darker / brighter"), ("CC91", "more / less reverb"),
                  ("Clock", "the tempo follows it (fitted over the last four beats of ticks, so USB's jitter "
                            "averages out; a new tempo taken in a beat), its phase held on the sound as it is heard; "
@@ -902,6 +903,7 @@ def build(out):
           Paragraph("In <b>launch.sh</b> in the app folder: <b>JD_MIDI_NOTES=CHANNELS</b> gives voices 1-5 "
                     "channels 1-5 until the MIDI page sets them; <b>JD_MIDI_CLOCK=0</b> never sends clock; <b>JD_MIDI_FOLLOW=0</b> never "
                     "follows it, whatever MIDI is set to; <b>JD_MIDI_RELAY=0</b> doesn't pass on a clock it follows; "
+                    "<b>JD_MIDI_PROGRAM=0</b> ignores program changes; "
                     "<b>JD_AUDIO=internal</b> keeps the sound on the speaker and headphones; <b>JD_BUFFER=256</b> fixes "
                     "the interface's buffer; <b>JD_AUDIO_PATH=sdl</b> plays through the system's mixer as before.", SMALL),
           PageBreak()]

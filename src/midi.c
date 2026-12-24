@@ -294,9 +294,20 @@ int midi_take_cc(int *ch, int *cc, int *v)
     uint32_t m = ccq[ccq_r % CCQ];
     __sync_synchronize();
     ccq_r++;
-    *ch = (int)(m >> 16 & 15), *cc = (int)(m >> 8 & 127), *v = (int)(m & 127);
+    *ch = (int)(m >> 16 & 15), *cc = (int)(m >> 8 & 255), *v = (int)(m & 127);
     return 1;
 }
+
+static void put_cc(int ch, int cc, int v)
+{
+    if (ccq_w - ccq_r >= CCQ) /* full: the oldest are kept, a burst's last values dropped */
+        return;
+    ccq[ccq_w % CCQ] = (uint32_t)(ch & 15) << 16 | (uint32_t)cc << 8 | (uint32_t)(v & 127);
+    __sync_synchronize();
+    ccq_w++;
+}
+
+static int program = 1; /* launch.sh's JD_MIDI_PROGRAM */
 
 static void control(int ch, int cc, int v, uint64_t t)
 {
@@ -316,13 +327,7 @@ static void control(int ch, int cc, int v, uint64_t t)
     case 91: engine_express_space((v - 64) / 63.f); break;
     case 120:
     case 123: all_off(t); break;
-    default:
-        if (ccq_w - ccq_r < CCQ) { /* full: the oldest are kept, a burst's last values dropped */
-            ccq[ccq_w % CCQ] = (uint32_t)(ch & 15) << 16 | (uint32_t)(cc & 127) << 8 | (uint32_t)(v & 127);
-            __sync_synchronize();
-            ccq_w++;
-        }
-        break;
+    default: put_cc(ch, cc & 127, v); break;
     }
 }
 
@@ -411,6 +416,10 @@ static void message(uint8_t status, const uint8_t *data, uint64_t t)
         __attribute__((fallthrough));
     case 0x80: note_off(ch, data[0], t); break;
     case 0xb0: control(ch, data[0], data[1], t); break;
+    case 0xc0:
+        if (program)
+            put_cc(ch, CC_PROGRAM, data[0]);
+        break;
     case 0xa0: /* aftertouch of one key */
         for (int k = 0; k < NKEY; k++)
             if (key[k].held && key[k].note == data[0] && key[k].ch == ch) {
@@ -688,6 +697,14 @@ static void *noteout_main(void *ud)
     return NULL;
 }
 
+void midi_settings(void)
+{
+    clock_out = env_on("JD_MIDI_CLOCK");
+    follow = env_on("JD_MIDI_FOLLOW");
+    relay = env_on("JD_MIDI_RELAY");
+    program = env_on("JD_MIDI_PROGRAM");
+}
+
 void midi_io_start(void)
 {
     const char *v = getenv("JD_MIDI_NOTES");
@@ -697,9 +714,7 @@ void midi_io_start(void)
     if (v && !strcasecmp(v, "channels") && none)
         for (int s = 0; s < NS; s++)
             midi_cfg.vch[s] = s + 1;
-    clock_out = env_on("JD_MIDI_CLOCK");
-    follow = env_on("JD_MIDI_FOLLOW");
-    relay = env_on("JD_MIDI_RELAY");
+    midi_settings();
     init_clock(1); /* the reader's clock and SysEx hooks, the links */
     midi_reset();
     apply();

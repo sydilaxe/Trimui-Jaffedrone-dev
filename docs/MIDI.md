@@ -17,7 +17,7 @@ from any page.
 | Aftertouch: channel | none | yes | Moves what TOUCH picks, on the channel's keys without their own. |
 | Pitch bend | none | yes | ±BEND semitones (the MIDI page: 1-24, 2 at first). |
 | Control change | none | yes | Fixed: 1, 64, 74, 91, 120, 123 (below). Settings: the CC map (the defaults below, or learned). |
-| Program change | none | no | |
+| Program change | none | yes | 1-10 load the presets 1-10, on any channel, as A on the SONG page does: at once. An empty preset changes nothing; 11-128 are ignored. `JD_MIDI_PROGRAM=0` in `launch.sh` ignores them all. |
 | System exclusive | yes | yes | Only the Brick link's position (`F0 7D 'T' 'L' ... F7`, 14 bytes, about 50 a second, to linked Bricks only); others pass by. |
 | Song position | none | yes | Places the drone (not with START IN off). |
 | Song select | none | no | |

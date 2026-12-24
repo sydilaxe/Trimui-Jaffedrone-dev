@@ -677,7 +677,7 @@ static void preset_save(int i)
     slots_read = 0;
 }
 
-static void preset_load(int i)
+void preset_load(int i)
 {
     char p[512];
     preset_path(i, p, sizeof p);

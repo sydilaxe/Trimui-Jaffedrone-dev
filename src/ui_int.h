@@ -139,6 +139,7 @@ extern SlotInfo slot_info[NPRESET];
 extern int slots_read;
 #define PRESET_NAME (NP_NAME_MAX + 1)
 extern char preset_name[NPRESET][PRESET_NAME]; /* "" for none */
+void preset_load(int i);
 extern int chain_bars[NPRESET], chain_on, chain_cur; /* the preset chain (ui.c) */
 int chain_bar_count(int k);
 int chain_bar_now(void);

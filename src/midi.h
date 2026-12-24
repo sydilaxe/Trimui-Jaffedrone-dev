@@ -25,6 +25,7 @@
  *   CC74           TONE, darker / brighter;  CC91 more / less reverb
  *   CC120, CC123   everything let go
  *   other CCs      the important settings (ui_midi_cc; see docs/MIDI.md)
+ *   program change 1-10 load the presets
  *   clock          the tempo follows it (fitted over the last four beats of
  *                  ticks), its phase held on the audio clock; START,
  *                  CONTINUE, STOP and song position start, stop and place
@@ -45,7 +46,8 @@
  * their own tempo whatever IN DIV says.
  * Settings, in launch.sh: JD_MIDI=0 turns it off, JD_MIDI_NOTES=CHANNELS
  * gives voices 1-5 channels 1-5 (unless the MIDI page has set channels),
- * JD_MIDI_CLOCK=0 never sends clock, JD_MIDI_FOLLOW=0 never follows it. */
+ * JD_MIDI_CLOCK=0 never sends clock, JD_MIDI_FOLLOW=0 never follows it,
+ * JD_MIDI_PROGRAM=0 ignores program changes. */
 #pragma once
 #include <stdint.h>
 
@@ -93,6 +95,7 @@ int midi_channel_voice(int ch); /* the voice channel ch (0-15) plays: its own, t
  * (JD_LINK=0 leaves it alone) and the clock's own thread (every millisecond,
  * real time, mclockio). Following a clock on AUTO, the clock goes on to the
  * other ports from this Brick's heard sound (JD_MIDI_RELAY=0: not) */
+void midi_settings(void); /* reads launch.sh's switches; midi_io_start does it */
 void midi_io_start(void);
 void midi_io_stop(void);
 void midi_tick(void); /* main thread, each frame: the MIDI page's clock settings, ports coming and going */
@@ -102,6 +105,7 @@ int midi_take_notice(char *buf, int n);
 int midi_following(void);    /* an outside clock leads */
 /* a message for the screen, any thread (fmt with one %s) */
 void midi_notice(const char *fmt, const char *arg);
+#define CC_PROGRAM 128 /* a program change, in the CCs' queue (v: the program, 0-127), so both keep their order */
 /* the next CC that isn't one of the fixed ones above (for ui_midi_cc), main
  * thread; 0 when there's none */
 int midi_take_cc(int *ch, int *cc, int *v);

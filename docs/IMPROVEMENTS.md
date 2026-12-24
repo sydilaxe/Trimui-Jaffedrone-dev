@@ -125,9 +125,8 @@ first.
 
 ### Performance
 
-- ★ **MIDI program change loads a preset** (S). Program change is "Recognized: no" in `docs/MIDI.md`. PC
-  0-9 (on a chosen channel) → preset 1-10, loaded on the next bar so a sequencer or foot controller can
-  change scenes in time. Also bank select for preset banks, once they exist.
+- **MIDI program change on the next bar** (S). Programs 1-10 load the presets at once (`docs/MIDI.md`); waiting
+  for the bar would let a foot controller change scenes in time. Also bank select, once there are preset banks.
 - ★ **Ring hits as MIDI notes out** (M). The Euclidean rings are a good generative sequencer, but nothing
   goes out but clock. Send each string's pluck (and optionally bow) hits as notes on its own channel, at the
   string's current pitch, velocity from ACCENT/LOOSE, so the Brick can drive external synths and drum
@@ -176,7 +175,7 @@ first.
 
 1. Data safety: `fsync` + `.bak` save, preset confirmations.
 2. Undo, copy/paste a string, reset to default.
-3. MIDI program change → presets; tap tempo.
+3. ~~MIDI program change → presets; tap tempo.~~ Done.
 4. Dirty-flag drawing, screen dim, battery level.
 5. Tagged song format (then Miyoo compatibility, text export, preset sharing).
 6. Ring hits as MIDI notes; record to WAV.

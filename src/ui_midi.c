@@ -1,6 +1,7 @@
 /* The MIDI page: each voice's channel, the keys, the clock settings, and the CC map (the defaults, learning
  * and midi.cfg). */
 #include "ui_int.h"
+#include "midi.h"
 #include "safefile.h" /* lib/brickio: saved whole, or the old file kept */
 
 /* ------------------------------------------------------------- MIDI page
@@ -305,6 +306,17 @@ static int midi_cc_apply(int ch, int cc, int v);
 /* a knob turned is a step to undo, as a press is (one step while it keeps turning) */
 int ui_midi_cc(int ch, int cc, int v)
 {
+    if (cc == CC_PROGRAM) { /* A on a preset of the SONG page: 1-10. The rest are for something else on the cable */
+        if (v >= NPRESET)
+            return 0;
+        ui_lock();
+        undo_before();
+        preset_load(v);
+        undo_after(1000 + cc);
+        ui_unlock();
+        changed = 1;
+        return 1;
+    }
     undo_before();
     int r = midi_cc_apply(ch, cc, v);
     undo_after(1000 + cc);

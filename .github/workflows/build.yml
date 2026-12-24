@@ -138,6 +138,7 @@ jobs:
           grep -q "^midi key play: .*: 1$" $r
           grep -q "^stopped: .*the drone still stopped (1: 1); R2 + up lifts the bow .*(1: 1)$" $r
           grep -q "^midi cc: .*not queued: 1$" $r
+          grep -q "^midi program: .*: 1$" $r
           # the MIDI chart's CC table is the one the app uses
           build/jd_test --midi-chart > cc.md
           sed -n '/<!-- cc table -->/,/<!-- end cc table -->/p' docs/MIDI.md | sed '1d;$d' | diff cc.md -
