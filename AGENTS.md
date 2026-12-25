@@ -80,7 +80,7 @@ one. `make update-test` (CI runs it) checks it end to end. `mux_launch.sh` holds
 the app is open (its Idle Mute would stop the sound two minutes after the last press); the block is the
 same in Columbia Street, HI5, RadioScan and Conduit: keep the copies the same.
 
-Screens are drawn in software on the main thread's cores (`src/gfx.c`), 30 frames a second while anything
+Screens are drawn in software on the main thread's cores (brickio's `gfx.c`), 30 frames a second while anything
 moves: keep a frame cheap. `make uibench` (and `build/brick/jd_uibench` on the device) times each page; check it
 when a page or a drawing primitive changes, and keep the harness's screenshots the same byte for byte when only
 the speed should change. Only the rows that changed are sent to the screen and a picture the same as the last

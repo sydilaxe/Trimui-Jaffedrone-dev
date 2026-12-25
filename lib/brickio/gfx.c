@@ -1,9 +1,11 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The drawing every app with a 640 x 480 framebuffer shares: see gfx.h */
 #include "gfx.h"
 
 #include <math.h>
 #include <string.h>
 
-#include "font_data.h"
+#include "gfx_font.h"
 
 static uint32_t *fb;
 
@@ -219,6 +221,8 @@ void gfx_tri(float x0, float y0, float x1, float y1, float x2, float y2, uint32_
     }
 }
 
+/* A capsule: each pixel's coverage from its distance to the segment. A row is worked out only where the line
+ * can touch it (with a pixel to spare), not across the whole box, so a long slanted line costs its length. */
 void gfx_line(float x0, float y0, float x1, float y1, float t, uint32_t c)
 {
     float r = t * 0.5f, dx = x1 - x0, dy = y1 - y0, ll = dx * dx + dy * dy;
@@ -228,9 +232,16 @@ void gfx_line(float x0, float y0, float x1, float y1, float t, uint32_t c)
     if (by0 < 0) by0 = 0;
     if (bx1 > SCREEN_W) bx1 = SCREEN_W;
     if (by1 > SCREEN_H) by1 = SCREEN_H;
-    for (int y = by0; y < by1; y++)
-        for (int x = bx0; x < bx1; x++) {
-            /* coverage from the distance to the segment: a capsule */
+    int slanted = fabsf(dy) > 0.01f;
+    float k = slanted ? dx / dy : 0.f, reach = slanted ? (r + .5f) * sqrtf(ll) / fabsf(dy) + 1.5f : 0.f;
+    for (int y = by0; y < by1; y++) {
+        int xa = bx0, xb = bx1;
+        if (slanted) {
+            float mid = x0 + (y + .5f - y0) * k;
+            if (mid - reach > (float)xa) xa = mid - reach < (float)bx1 ? (int)(mid - reach) : bx1;
+            if (mid + reach < (float)xb) xb = mid + reach > (float)bx0 ? (int)(mid + reach) + 1 : bx0;
+        }
+        for (int x = xa; x < xb; x++) {
             float px = x + .5f - x0, py = y + .5f - y0;
             float u = ll > 0.f ? (px * dx + py * dy) / ll : 0.f;
             u = u < 0.f ? 0.f : u > 1.f ? 1.f : u;
@@ -239,9 +250,9 @@ void gfx_line(float x0, float y0, float x1, float y1, float t, uint32_t c)
             if (a <= 0.f)
                 continue;
             uint32_t *q = fb + y * SCREEN_W + x;
-            int ai = a >= 1.f ? 255 : (int)(a * 255.f);
-            *q = blend(*q, c, ai);
+            *q = blend(*q, c, a >= 1.f ? 255 : (int)(a * 255.f));
         }
+    }
 }
 
 void gfx_poly_a(const float *xy, int n, uint32_t c, int alpha)
