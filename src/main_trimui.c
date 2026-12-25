@@ -1498,14 +1498,14 @@ static void update_watch(Uint32 now, Uint32 *next_check, int *tries)
     }
 }
 
-int main(int argc, char **argv)
-{
-    (void)argc;
-    (void)argv;
-    signal(SIGTERM, on_signal);
-    signal(SIGINT, on_signal);
+/* ---- starting up, in the order main calls them ---- */
 
-    uint64_t t_start = now_us();
+static uint64_t t_start;
+
+/* the log and the saved song */
+static void log_and_song_start(void)
+{
+    t_start = now_us();
     fprintf(stderr, "jaffedrone v%s for %s\n", JD_VERSION, DEVICE_NAME);
     jdlog_set_clock(now_us() / 1000);
     jdlog_open("jaffedrone_log.txt", "jaffedrone.cfg");
@@ -1519,13 +1519,15 @@ int main(int argc, char **argv)
         fprintf(stderr, "jaffedrone: restored %s\n", SAVE_PATH);
     ui_midi_load(); /* the MIDI page's channels and CC map (midi.cfg) */
     power_init(env_int("JD_DIM", 5) * 60 * 1000);
+}
 
+/* the sound's settings, and its lock: before SDL starts */
+static void sound_settings(void)
+{
     rate = env_int("JD_RATE", 48000);
     bufsz = env_int("JD_BUFFER", 512); /* the SDL path's, and the render ahead's; the A53s have the time */
-    {
-        const char *p = getenv("JD_AUDIO_PATH");
-        use_bio = !(p && !strcasecmp(p, "sdl"));
-    }
+    const char *path = getenv("JD_AUDIO_PATH");
+    use_bio = !(path && !strcasecmp(path, "sdl"));
     /* the Wi-Fi sync (HI5S) needs Wi-Fi: brickio's audio mode leaves it on (JD_WIFI=0 still turns it off) */
     setenv("JD_WIFI", "1", 0);
     if (use_bio) {
@@ -1534,45 +1536,45 @@ int main(int argc, char **argv)
         mc_cfg_load();
         uap_set_rows("JAFFEDRONE", app_rows, (int)(sizeof app_rows / sizeof app_rows[0]));
         route_log();
-    }
-    if (use_bio)
         ua_pin("JD"); /* brickio's output thread a core of its own: before SDL's threads and MIDI's */
+    }
     pthread_mutexattr_t ma;
     pthread_mutexattr_init(&ma);
     pthread_mutexattr_setprotocol(&ma, PTHREAD_PRIO_INHERIT); /* the screen holding it lends the sound its priority */
     pthread_mutex_init(&bio_mx, &ma);
     pthread_mutexattr_destroy(&ma);
-    int cores = ncores();
-    /* JD_SPLIT=0: one thread makes all the sound, as on the Miyoo */
-    int split = env_int("JD_SPLIT", 1) && cores >= 2;
-    int pin = env_int("JD_PIN", 1) && cores >= 4;
+}
 
-    /* 1 GB: the whole program stays in memory, so the sound never waits for
-     * a page (the engine's buffers are a few megabytes) */
-    if (env_int("JD_MLOCK", 1) && mlockall(MCL_CURRENT | MCL_FUTURE) != 0)
-        fprintf(stderr, "jaffedrone: could not lock memory\n");
+/* the system's SDL and its sound, logged: for a device that plays silence */
+static void log_outputs(void)
+{
+    SDL_version v;
+    SDL_GetVersion(&v);
+    char outs[400] = "";
+    int n = SDL_GetNumAudioDevices(0);
+    for (int i = 0; i < n && i < 8; i++) {
+        const char *dn = SDL_GetAudioDeviceName(i, 0);
+        size_t l = strlen(outs);
+        snprintf(outs + l, sizeof outs - l, "%s%s", i ? "; " : "", dn ? dn : "?");
+    }
+    jdlog("sound: SDL %d.%d.%d, driver %s, %d outputs: %s", v.major, v.minor, v.patch,
+          SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "none", n, n > 0 ? outs : "-");
+}
 
+static SDL_Rect view; /* where the picture goes on the screen, before it is turned */
+static int view_rot;  /* JD_ROTATE=90/180/270, for a firmware whose screen is turned */
+
+/* SDL and the window: 0 if there is no screen to draw on */
+static int video_start(void)
+{
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, getenv("JD_SCALE") ? getenv("JD_SCALE") : "linear");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) < 0) {
         fprintf(stderr, "jaffedrone: SDL_Init: %s\n", SDL_GetError());
-        return 1;
+        return 0;
     }
     SDL_ShowCursor(SDL_DISABLE);
-    {
-        /* the system's SDL and its sound: for a device that plays silence */
-        SDL_version v;
-        SDL_GetVersion(&v);
-        char outs[400] = "";
-        int n = SDL_GetNumAudioDevices(0);
-        for (int i = 0; i < n && i < 8; i++) {
-            const char *dn = SDL_GetAudioDeviceName(i, 0);
-            size_t l = strlen(outs);
-            snprintf(outs + l, sizeof outs - l, "%s%s", i ? "; " : "", dn ? dn : "?");
-        }
-        jdlog("sound: SDL %d.%d.%d, driver %s, %d outputs: %s", v.major, v.minor, v.patch,
-              SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "none", n, n > 0 ? outs : "-");
-    }
+    log_outputs();
     SDL_DisplayMode dm;
     int sw = 1024, sh = 768;
     if (SDL_GetCurrentDisplayMode(0, &dm) == 0 && dm.w > 0 && dm.h > 0)
@@ -1585,21 +1587,23 @@ int main(int argc, char **argv)
     if (!tex) {
         fprintf(stderr, "jaffedrone: video: %s\n", SDL_GetError());
         SDL_Quit();
-        return 1;
+        return 0;
     }
-    {
-        SDL_RendererInfo ri;
-        SDL_GetRendererInfo(ren, &ri);
-        SDL_GetRendererOutputSize(ren, &sw, &sh);
-        jdlog("%s: screen %dx%d, drawn by %s, %d cores", DEVICE_NAME, sw, sh, ri.name, cores);
-    }
-    /* JD_ROTATE=90/180/270, for a firmware whose screen is turned */
-    int rot = env_int("JD_ROTATE", 0);
-    int side = rot == 90 || rot == 270;
+    SDL_RendererInfo ri;
+    SDL_GetRendererInfo(ren, &ri);
+    SDL_GetRendererOutputSize(ren, &sw, &sh);
+    jdlog("%s: screen %dx%d, drawn by %s, %d cores", DEVICE_NAME, sw, sh, ri.name, ncores());
+    view_rot = env_int("JD_ROTATE", 0);
+    int side = view_rot == 90 || view_rot == 270;
     float scale = side ? fminf((float)sw / SCREEN_H, (float)sh / SCREEN_W) : fminf((float)sw / SCREEN_W, (float)sh / SCREEN_H);
-    SDL_Rect dst = {0, 0, (int)(SCREEN_W * scale + 0.5f), (int)(SCREEN_H * scale + 0.5f)};
-    dst.x = (sw - dst.w) / 2, dst.y = (sh - dst.h) / 2;
+    view = (SDL_Rect){0, 0, (int)(SCREEN_W * scale + 0.5f), (int)(SCREEN_H * scale + 0.5f)};
+    view.x = (sw - view.w) / 2, view.y = (sh - view.h) / 2;
+    return 1;
+}
 
+/* the buttons, and the Brick Pro's sticks and lights */
+static void pads_start(void)
+{
     joy_map_default();
     open_joysticks();
 #ifdef JD_BRICKPRO
@@ -1612,9 +1616,39 @@ int main(int argc, char **argv)
     if (env_int("JD_LEDS", 1))
         leds = leds_open(getenv("JD_LED_DIR"));
 #endif
+}
+
+/* the output opened, brickio's or SDL's, silent until the render is chosen (sound_start): 0 if there is none */
+static int output_start(void)
+{
+    if (!use_bio) {
+        int opened = open_output(pick_output(), 0);
+        perf_log("AUDIO", "path: SDL (JD_AUDIO_PATH=sdl)");
+        return opened;
+    }
+    UaConfig ac = {.app = "JD", .process_mc = bio_process_mc, .log = perf_log, .settings = "audio.txt",
+                   .opened = bio_opened, .rate = rate, .no_input = !inputs_wanted(&in_cfg)};
+    inputs_init(rate);
+    input_open = inputs_wanted(&in_cfg); /* an input in use at start: the interface's input opened */
+    if (input_open) {
+        engine_input = input_pull;
+        route_publish();
+        perf_log("AUDIO", "inputs: on, the interface's input opened");
+    }
+    ua_start(&ac); /* silent until the render is chosen (bio_ready) */
+    perf_log("AUDIO", "path: brickio (lib/brickio %s); JD_AUDIO_PATH=sdl for the old one", JD_BRICKIO);
+    return 1;
+}
+
+/* the engine and its threads, then the sound let through */
+static void sound_start(void)
+{
+    int cores = ncores();
+    /* JD_SPLIT=0: one thread makes all the sound, as on the Miyoo */
+    int split = env_int("JD_SPLIT", 1) && cores >= 2;
+    int pin = env_int("JD_PIN", 1) && cores >= 4;
 
     engine_init(rate); /* stopped: only START (or a clock's START) starts the drone */
-
     /* JD_AHEAD: frames made ahead of the device (0: made in its request);
      * JD_CHUNK: the pieces they are made in */
     int ahead = env_int("JD_AHEAD", bufsz);
@@ -1624,25 +1658,7 @@ int main(int argc, char **argv)
      * a USB device plugged in later keeps the frames already made ahead. */
     aclock_init(rate, env_int("JD_SYNC_LATENCY", bufsz));
     ahead_frames = ahead;
-    int have_audio;
-    if (use_bio) {
-        UaConfig ac = {.app = "JD", .process_mc = bio_process_mc, .log = perf_log, .settings = "audio.txt",
-                       .opened = bio_opened, .rate = rate, .no_input = !inputs_wanted(&in_cfg)};
-        inputs_init(rate);
-        input_open = inputs_wanted(&in_cfg); /* an input in use at start: the interface's input opened */
-        if (input_open) {
-            engine_input = input_pull;
-            route_publish();
-            perf_log("AUDIO", "inputs: on, the interface's input opened");
-        }
-        ua_start(&ac); /* silent until the render is chosen (bio_ready) */
-        have_audio = 1;
-        perf_log("AUDIO", "path: brickio (lib/brickio %s); JD_AUDIO_PATH=sdl for the old one", JD_BRICKIO);
-    }
-    else {
-        have_audio = open_output(pick_output(), 0);
-        perf_log("AUDIO", "path: SDL (JD_AUDIO_PATH=sdl)");
-    }
+    int have_audio = output_start();
     ahead_keys(midi_block, midi_block_next);
     if (have_audio && ahead > 0) {
         if (split)
@@ -1679,12 +1695,15 @@ int main(int argc, char **argv)
         pin_self(0, 1);
     if (setpriority(PRIO_PROCESS, 0, 10) != 0)
         fprintf(stderr, "jaffedrone: could not lower the screen's priority\n");
+}
 
-    ui_init();
+/* the clocks and MIDI, and the link to other Bricks */
+static void sync_start(void)
+{
     sync_init(wifi_clock()); /* brickio's Wi-Fi sync, on the drone */
     /* the clock out leaves as the sound is heard: the engine runs the render
      * ahead and the device's buffer ahead of it */
-    midi_set_latency((float)((use_ahead ? ahead : 0) + bufsz) / rate);
+    midi_set_latency((float)((use_ahead ? ahead_frames : 0) + bufsz) / rate);
     if (use_bio)
         bio_latency(); /* brickio's own figure for the interface */
     if (env_int("JD_MIDI", 1))
@@ -1697,7 +1716,15 @@ int main(int argc, char **argv)
         bc.ports[0] = (BlinkPort){BLINK_PORT_AUDIO_OUT, 0, 2, "OUT"};
         link_audio = bla_lead_start(&bc, NULL) == 0;
     }
-    int update_auto = env_int("JD_UPDATE", 1) != 0, update_tries = 0;
+}
+
+static int update_auto;
+static Uint32 update_next; /* when the next check is due */
+
+/* the update check */
+static void updates_start(void)
+{
+    update_auto = env_int("JD_UPDATE", 1) != 0;
     if (update_auto) {
         update_setup(&jd_release);
         https_init("Jaffedrone/" JD_VERSION " (TrimUI Brick)", CA_BUNDLE);
@@ -1706,179 +1733,194 @@ int main(int argc, char **argv)
     }
     else
         jdlog("update check off");
-    jdlog("startup: running after %.2f s", (now_us() - t_start) / 1e6);
-    Uint32 last = SDL_GetTicks(), last_save = last, next_draw = last, update_next = last + 5000, relaunch_at = 0;
-    int frames = 0, splash_was = 1;
-    /* the renderer is made again once the screen wake has finished, if one runs */
-    const char *wake_cmd = getenv("JD_SCREEN_WAKE");
-    int screen_rebuild_on = env_int("JD_SCREEN_REBUILD", 1) && wake_cmd && *wake_cmd;
-    static uint32_t fb[SCREEN_W * SCREEN_H];
-    check_sleep();
-    while (!ui_quit_requested() && !got_signal && !sdl_quit) {
-        check_sleep();
-        SDL_Event e;
-        while (SDL_PollEvent(&e))
-            on_event(&e);
-        char note[48];
-        while (midi_take_notice(note, sizeof note))
-            ui_notice(note);
-        int mch, mcc, mv;
-        while (midi_take_cc(&mch, &mcc, &mv))
-            ui_midi_cc(mch, mcc, mv);
-        midi_tick();
-        Uint32 now = SDL_GetTicks();
-        ui_tick((int)(now - last));
-        last = now;
-        if (draw_now) {
-            draw_now = 0;
-            next_draw = now;
-        }
-        int pw = power_tick((int)now);
-        if (pw)
-            backlight(pw > 0);
-        if (uap_menu_tick(now) == UAP_MENU_OPEN && !use_bio) {
-            uap_open(0);
-            ui_notice("THE AUDIO POP-UP NEEDS BRICKIO");
-        }
-        if ((Sint32)(now - next_draw) < 0) {
-            SDL_Delay(2);
-            continue;
-        }
-        sync_poll(now_us());
-        if (use_bio) {
-            int notes = ua_tick(); /* the watchdog, hot-plug, the buffer */
-            char nb[96];
-            for (int bit = 1; bit <= UA_NOTE_LAST; bit <<= 1) /* CLOCK ... NOT LOCKED and any later notes */
-                if ((notes & bit) && ua_note_text(bit, nb, sizeof nb))
-                    ui_notice(nb);
-            bio_latency();
-            route_update(); /* OUT CH for the audio thread (the routing itself goes over in route_box) */
-            route_save(0);
-            if (input_open) { /* the ring's troubles, logged */
-                static unsigned l_short, l_over;
-                static Uint32 l_ms;
-                if ((in_short != l_short || in_over != l_over) && (Sint32)(now - l_ms) >= 10000) {
-                    jdlog("input: %u times short, %u times over (the cushion restarted)", in_short, in_over);
-                    l_short = in_short, l_over = in_over, l_ms = now;
-                }
-            }
-        }
-#ifdef JD_BRICKPRO
-        if (scrub_s >= 0 && ui_scrub_ring(0) < 0) /* START let go with the stick still over: it springs back */
-            sticks_apply();
-#endif
-        if (link_audio) { /* a Brick taking the sound, or no longer */
-            static int peers_was;
-            BlinkHello hh;
-            int np = bla_peers(&hh);
-            if (np > peers_was) {
-                char msg[48];
-                snprintf(msg, sizeof msg, "LINK AUDIO: TO %.24s", hh.name);
-                ui_notice(msg);
-                perf_log("LINK", "the sound goes to %s over the Brick link (%d Brick%s)", hh.name, np, np > 1 ? "s" : "");
-            }
-            peers_was = np;
-        }
-        if (use_ahead) {
-            AheadStats as;
-            ahead_take_stats(&as);
-            timing.us_sum += as.us_sum;
-            if (as.us_max_buf > timing.us_max)
-                timing.us_max = as.us_max_buf;
-            timing.late += as.short_calls;
-        }
-        jdlog_tick(now_us() / 1000, &timing);
-        static Uint32 sys_next, bat_next;
-        if ((Sint32)(now - sys_next) >= 0) {
-            sys_next = now + 1000;
-            system_watch();
-        }
-        if ((Sint32)(now - bat_next) >= 0) { /* the battery, every 30 s */
-            static int bat_was = -2;
-            int chg, pct = power_battery("/sys/class/power_supply", &chg);
-            bat_next = now + 30000;
-            ui_set_battery(pct, chg);
-            if (pct / 10 != bat_was / 10 || bat_was == -2)
-                jdlog("battery: %d%%%s", pct, pct < 0 ? " (none found)" : chg ? ", charging" : "");
-            bat_was = pct;
-        }
-        if (update_auto)
-            update_watch(now, &update_next, &update_tries);
-        if (update_status()->state == UP_INSTALLED && !relaunch_at) {
-            jdlog("update: v%s installed, relaunching", update_status()->latest);
-            relaunch_at = now + 1200; /* long enough to read "restarting" */
-        }
-        if (relaunch_at && (Sint32)(now - relaunch_at) >= 0)
-            break;
+}
 
-#ifdef JD_BRICKPRO
-        leds_update();
-        stick_cfg_save();
-#endif
-        int splash = ui_splash_showing();
-        uint64_t f0 = now_us();
-        ui_draw(fb);
-        if (uap_is_open())
-            pop_draw(fb);
-        /* the same picture as last time isn't sent again (the scale-up and the upload are most of a frame's
-         * work), except through the screen wake and its rebuild, and every 2 s in case the display lost it */
-        static uint32_t shown[SCREEN_W * SCREEN_H];
-        static int same_frames;
-        static Uint32 shown_at;
-        int force = frames < SCREEN_WAKE_FRAME + SCREEN_REBUILD_AFTER + 10 || screen_reset || now - shown_at > 2000;
-        int y0 = SCREEN_H, y1 = -1; /* the rows that changed: only they go up to the texture */
-        for (int y = 0; y < SCREEN_H; y++)
-            if (memcmp(fb + y * SCREEN_W, shown + y * SCREEN_W, SCREEN_W * 4)) {
-                if (y0 == SCREEN_H)
-                    y0 = y;
-                y1 = y;
-            }
-        if (force)
-            y0 = 0, y1 = SCREEN_H - 1;
-        if (y1 < 0)
-            same_frames++;
-        else {
-            memcpy(shown + y0 * SCREEN_W, fb + y0 * SCREEN_W, (size_t)(y1 - y0 + 1) * SCREEN_W * 4);
-            present(fb, &dst, rot, y0, y1);
-            same_frames = 0;
-            shown_at = now;
-        }
-        perf_frame(now_us() - f0);
-        perf_tick();
-        if (++frames == SCREEN_WAKE_FRAME)
-            screen_wake();
-        /* the wake has finished (it runs twice, a second apart): the
-         * renderer is made again in case the display took its picture with
-         * it (JD_SCREEN_REBUILD=0: not) */
-        if (frames == SCREEN_WAKE_FRAME + SCREEN_REBUILD_AFTER && screen_rebuild_on)
-            screen_rebuild(1, "after the screen wake");
-        if (frames == 1 || frames == SCREEN_WAKE_FRAME || (splash_was && !splash))
-            jdlog("screen: %s at frame %d, %.1f s in, window%s%s", frames == 1 ? "first frame" : splash ? "frame"
-                  : "first page", frames, (now_us() - t_start) / 1e6,
-                  SDL_GetWindowFlags(win) & SDL_WINDOW_SHOWN ? " shown" : " not shown",
-                  SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED ? ", minimized" : "");
-        splash_was = splash;
+/* ---- while it runs: the main loop's parts ---- */
 
-        if (now - last_save > 15000) {
-            last_save = now;
-            if (ui_take_changed())
-                song_save(SAVE_PATH);
+/* the buttons, and what MIDI brought */
+static void events_tick(void)
+{
+    SDL_Event e;
+    while (SDL_PollEvent(&e))
+        on_event(&e);
+    char note[48];
+    while (midi_take_notice(note, sizeof note))
+        ui_notice(note);
+    int mch, mcc, mv;
+    while (midi_take_cc(&mch, &mcc, &mv))
+        ui_midi_cc(mch, mcc, mv);
+}
+
+/* brickio's output, the routing and the inputs, looked after */
+static void bio_tick(Uint32 now)
+{
+    int notes = ua_tick(); /* the watchdog, hot-plug, the buffer */
+    char nb[96];
+    for (int bit = 1; bit <= UA_NOTE_LAST; bit <<= 1) /* CLOCK ... NOT LOCKED and any later notes */
+        if ((notes & bit) && ua_note_text(bit, nb, sizeof nb))
+            ui_notice(nb);
+    bio_latency();
+    route_update(); /* OUT CH for the audio thread (the routing itself goes over in route_box) */
+    route_save(0);
+    if (input_open) { /* the ring's troubles, logged */
+        static unsigned l_short, l_over;
+        static Uint32 l_ms;
+        if ((in_short != l_short || in_over != l_over) && (Sint32)(now - l_ms) >= 10000) {
+            jdlog("input: %u times short, %u times over (the cushion restarted)", in_short, in_over);
+            l_short = in_short, l_over = in_over, l_ms = now;
         }
-        Uint32 spent = SDL_GetTicks() - now;
-        timing.ui_frames++;
-        timing.ui_ms_sum += spent;
-        if (spent > timing.ui_ms_max)
-            timing.ui_ms_max = spent;
-        /* 30 frames a second while anything moves (the screen has cores of its own here), fewer when the picture
-         * stands still or the screen is dimmed; a press draws at once. 30 through the start-up's screen wake. */
-        Uint32 frame = frames < SCREEN_WAKE_FRAME + SCREEN_REBUILD_AFTER + 10 ? 33 : (Uint32)power_frame_ms(same_frames);
-        if (ui_keeps_time() && frame > 33)
-            frame = 33; /* the chain's bar line and a crossfade's steps: the screen may stand still, they don't */
-        next_draw = now + (spent + 2 < frame ? frame : spent + 2);
-        SDL_Delay(2);
     }
+}
 
-    /* why it closed: MENU, or the system (a signal, or SDL told to quit) */
+/* a Brick taking the sound, or no longer */
+static void link_tick(void)
+{
+    static int peers_was;
+    BlinkHello hh;
+    int np = bla_peers(&hh);
+    if (np > peers_was) {
+        char msg[48];
+        snprintf(msg, sizeof msg, "LINK AUDIO: TO %.24s", hh.name);
+        ui_notice(msg);
+        perf_log("LINK", "the sound goes to %s over the Brick link (%d Brick%s)", hh.name, np, np > 1 ? "s" : "");
+    }
+    peers_was = np;
+}
+
+/* the render ahead's times, for the log */
+static void ahead_times(void)
+{
+    AheadStats as;
+    ahead_take_stats(&as);
+    timing.us_sum += as.us_sum;
+    if (as.us_max_buf > timing.us_max)
+        timing.us_max = as.us_max_buf;
+    timing.late += as.short_calls;
+}
+
+/* the log, the jack and the outputs each second, the battery every 30 s */
+static void device_tick(Uint32 now)
+{
+    jdlog_tick(now_us() / 1000, &timing);
+    static Uint32 sys_next, bat_next;
+    if ((Sint32)(now - sys_next) >= 0) {
+        sys_next = now + 1000;
+        system_watch();
+    }
+    if ((Sint32)(now - bat_next) >= 0) { /* the battery, every 30 s */
+        static int bat_was = -2;
+        int chg, pct = power_battery("/sys/class/power_supply", &chg);
+        bat_next = now + 30000;
+        ui_set_battery(pct, chg);
+        if (pct / 10 != bat_was / 10 || bat_was == -2)
+            jdlog("battery: %d%%%s", pct, pct < 0 ? " (none found)" : chg ? ", charging" : "");
+        bat_was = pct;
+    }
+}
+
+static Uint32 relaunch_at; /* an update is in: the time to start it, or 0 */
+
+/* the update check, and an update that has been installed: 1 when it is time to start it */
+static int update_tick(Uint32 now)
+{
+    static int tries;
+    if (update_auto)
+        update_watch(now, &update_next, &tries);
+    if (update_status()->state == UP_INSTALLED && !relaunch_at) {
+        jdlog("update: v%s installed, relaunching", update_status()->latest);
+        relaunch_at = now + 1200; /* long enough to read "restarting" */
+    }
+    return relaunch_at && (Sint32)(now - relaunch_at) >= 0;
+}
+
+static int frames;      /* drawn since the start */
+static int same_frames; /* the last ones that were the same picture */
+
+/* still in the start-up's screen wake, or its rebuild */
+static int waking(void) { return frames < SCREEN_WAKE_FRAME + SCREEN_REBUILD_AFTER + 10; }
+
+/* the same picture as last time isn't sent again (the scale-up and the upload are most of a frame's
+ * work), except through the screen wake and its rebuild, and every 2 s in case the display lost it */
+static void send_picture(uint32_t *fb, Uint32 now)
+{
+    static uint32_t shown[SCREEN_W * SCREEN_H];
+    static Uint32 shown_at;
+    int force = waking() || screen_reset || now - shown_at > 2000;
+    int y0 = SCREEN_H, y1 = -1; /* the rows that changed: only they go up to the texture */
+    for (int y = 0; y < SCREEN_H; y++)
+        if (memcmp(fb + y * SCREEN_W, shown + y * SCREEN_W, SCREEN_W * 4)) {
+            if (y0 == SCREEN_H)
+                y0 = y;
+            y1 = y;
+        }
+    if (force)
+        y0 = 0, y1 = SCREEN_H - 1;
+    if (y1 < 0)
+        same_frames++;
+    else {
+        memcpy(shown + y0 * SCREEN_W, fb + y0 * SCREEN_W, (size_t)(y1 - y0 + 1) * SCREEN_W * 4);
+        present(fb, &view, view_rot, y0, y1);
+        same_frames = 0;
+        shown_at = now;
+    }
+}
+
+/* the renderer is made again once the screen wake has finished, if one runs */
+static int wake_rebuilds(void)
+{
+    const char *wake_cmd = getenv("JD_SCREEN_WAKE");
+    return env_int("JD_SCREEN_REBUILD", 1) && wake_cmd && *wake_cmd;
+}
+
+/* a frame: the page and the pop-up, and the start-up's screen wake */
+static void draw_frame(Uint32 now)
+{
+    static uint32_t fb[SCREEN_W * SCREEN_H];
+    static int splash_was = 1;
+    int splash = ui_splash_showing();
+    uint64_t f0 = now_us();
+    ui_draw(fb);
+    if (uap_is_open())
+        pop_draw(fb);
+    send_picture(fb, now);
+    perf_frame(now_us() - f0);
+    perf_tick();
+    if (++frames == SCREEN_WAKE_FRAME)
+        screen_wake();
+    /* the wake has finished (it runs twice, a second apart): the
+     * renderer is made again in case the display took its picture with
+     * it (JD_SCREEN_REBUILD=0: not) */
+    if (frames == SCREEN_WAKE_FRAME + SCREEN_REBUILD_AFTER && wake_rebuilds())
+        screen_rebuild(1, "after the screen wake");
+    if (frames == 1 || frames == SCREEN_WAKE_FRAME || (splash_was && !splash))
+        jdlog("screen: %s at frame %d, %.1f s in, window%s%s", frames == 1 ? "first frame" : splash ? "frame"
+              : "first page", frames, (now_us() - t_start) / 1e6,
+              SDL_GetWindowFlags(win) & SDL_WINDOW_SHOWN ? " shown" : " not shown",
+              SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED ? ", minimized" : "");
+    splash_was = splash;
+}
+
+/* the frame's time counted, and when the next one is due */
+static Uint32 next_frame(Uint32 now)
+{
+    Uint32 spent = SDL_GetTicks() - now;
+    timing.ui_frames++;
+    timing.ui_ms_sum += spent;
+    if (spent > timing.ui_ms_max)
+        timing.ui_ms_max = spent;
+    /* 30 frames a second while anything moves (the screen has cores of its own here), fewer when the picture
+     * stands still or the screen is dimmed; a press draws at once. 30 through the start-up's screen wake. */
+    Uint32 frame = waking() ? 33 : (Uint32)power_frame_ms(same_frames);
+    if (ui_keeps_time() && frame > 33)
+        frame = 33; /* the chain's bar line and a crossfade's steps: the screen may stand still, they don't */
+    return now + (spent + 2 < frame ? frame : spent + 2);
+}
+
+/* ---- closing ---- */
+
+/* why it closed: MENU, or the system (a signal, or SDL told to quit) */
+static void log_quit(void)
+{
     jdlog_set_clock(now_us() / 1000);
     char why[64];
     if (relaunch_at)
@@ -1891,6 +1933,11 @@ int main(int argc, char **argv)
         snprintf(why, sizeof why, "the system closed the app (SDL quit)");
     jdlog("quit: %s", why);
     perf_log("QUIT", "%s", why);
+}
+
+/* the song saved and everything given back */
+static void shut_down(void)
+{
     route_save(1);
     song_save(SAVE_PATH);
     if (power_dimmed())
@@ -1911,5 +1958,84 @@ int main(int argc, char **argv)
     ahead_stop();
     wr_close(); /* a recording under way ends here, whole */
     SDL_Quit();
+}
+
+int main(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    signal(SIGTERM, on_signal);
+    signal(SIGINT, on_signal);
+
+    log_and_song_start();
+    sound_settings();
+    /* 1 GB: the whole program stays in memory, so the sound never waits for
+     * a page (the engine's buffers are a few megabytes) */
+    if (env_int("JD_MLOCK", 1) && mlockall(MCL_CURRENT | MCL_FUTURE) != 0)
+        fprintf(stderr, "jaffedrone: could not lock memory\n");
+    if (!video_start())
+        return 1;
+    pads_start();
+    sound_start();
+    ui_init();
+    sync_start();
+    updates_start();
+    jdlog("startup: running after %.2f s", (now_us() - t_start) / 1e6);
+
+    Uint32 last = SDL_GetTicks(), last_save = last, next_draw = last;
+    update_next = last + 5000;
+    check_sleep();
+    while (!ui_quit_requested() && !got_signal && !sdl_quit) {
+        check_sleep();
+        events_tick();
+        midi_tick();
+        Uint32 now = SDL_GetTicks();
+        ui_tick((int)(now - last));
+        last = now;
+        if (draw_now) {
+            draw_now = 0;
+            next_draw = now;
+        }
+        int pw = power_tick((int)now);
+        if (pw)
+            backlight(pw > 0);
+        if (uap_menu_tick(now) == UAP_MENU_OPEN && !use_bio) {
+            uap_open(0);
+            ui_notice("THE AUDIO POP-UP NEEDS BRICKIO");
+        }
+        if ((Sint32)(now - next_draw) < 0) {
+            SDL_Delay(2);
+            continue;
+        }
+        sync_poll(now_us());
+        if (use_bio)
+            bio_tick(now);
+#ifdef JD_BRICKPRO
+        if (scrub_s >= 0 && ui_scrub_ring(0) < 0) /* START let go with the stick still over: it springs back */
+            sticks_apply();
+#endif
+        if (link_audio)
+            link_tick();
+        if (use_ahead)
+            ahead_times();
+        device_tick(now);
+        if (update_tick(now))
+            break;
+#ifdef JD_BRICKPRO
+        leds_update();
+        stick_cfg_save();
+#endif
+        draw_frame(now);
+        if (now - last_save > 15000) {
+            last_save = now;
+            if (ui_take_changed())
+                song_save(SAVE_PATH);
+        }
+        next_draw = next_frame(now);
+        SDL_Delay(2);
+    }
+
+    log_quit();
+    shut_down();
     return relaunch_at ? RELAUNCH_STATUS : 0; /* launch.sh starts the new version */
 }
