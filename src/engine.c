@@ -681,6 +681,24 @@ static int64_t ring_index(int s, int r, int64_t k, int div, int commit)
     }
     return k / div + off;
 }
+void engine_rings_keep(RingPlaces *p)
+{
+    memcpy(p->off, ring_off, sizeof ring_off);
+    memcpy(p->div, ring_div, sizeof ring_div);
+    memcpy(p->phase, phase_rot, sizeof phase_rot);
+}
+void engine_rings_put(const RingPlaces *p)
+{
+    static const RingPlaces lined_up;
+    if (!p)
+        p = &lined_up;
+    memcpy(ring_off, p->off, sizeof ring_off);
+    memcpy(ring_div, p->div, sizeof ring_div);
+    memcpy(phase_rot, p->phase, sizeof phase_rot);
+    for (int s = 0; s < NS; s++)
+        for (int r = 0; r < NRING; r++)
+            live.phase_rot[s][r] = phase_rot[s][r];
+}
 /* the pluck ring's pulse on 24th k, as set (for COMP to listen to): 1 a pulse where the ring is on and
  * the string not muted */
 static int pluck_pulse(int s, int64_t k)

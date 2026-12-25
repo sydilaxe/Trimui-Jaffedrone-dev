@@ -32,7 +32,8 @@ static const char *const help_sp[NSP] = {
     [SP_BCHANCE] = "The chance each pulse of the bow ring plays.",
     [SP_HARM] = "A light touch at a node: the 2nd to 5th harmonic. Wind, sung: REG, the register. Struck: SING.",
     [SP_GATE] = "How far the voice's sound follows its own bow ring, from a drone to a pulse.",
-    [SP_VOICE] = "What the voice is: a string, a wind (lip, reed ...), a struck body (gong, bowl ...) or a singer.",
+    [SP_VOICE] = "What the voice is: a string, a wind (lip, reed ...), a struck body (gong, bowl ...) or a singer. "
+                 "A opens them by kind, each heard as you come to it; L2 + A mutes.",
     [SP_RELEASE] = "LATCH: how long the string takes to fade when you let it go.",
     [SP_LATK] = "LATCH: how long a bowed or blown string takes to swell in.",
     [SP_LISTEN] = "AURA: plays into the air, LISTEN only hears the others, BOTH plays and hears, OFF stays out.",
@@ -142,9 +143,9 @@ static const char *const help_latch[] = {"LEFT RIGHT|string", "L2|pluck it on / 
                                          "L2+R2|harmonic", "B held|harmonic", "UP DOWN|RELEASE", "X Y|bow ATTACK",
                                          "A|let them all go", "START+L2|mallet", "START+A|back to RINGS", NULL};
 static const char *const help_edit[] = {"D-PAD|move", "X B|more / less", "L2+X B|one step", "Y|dice", "A|mute the string",
-                                        "L2|pluck it", "R2+X B Y|a pair's second", "R2+X B on VOICE|family", NULL};
+                                        "L2|pluck it", "R2+X B Y|a pair's second", "A on VOICE|the voices by kind", "R2+X B on VOICE|family", NULL};
 static const char *const help_rhythm[] = {"D-PAD|move", "X B|more / less", "Y|dice", "A|the ring on / off", "L2|pluck",
-                                          "R2+X B Y|a pair's second", "L2+X B|one step", NULL};
+                                          "R2+X B Y|a pair's second", "L2+X B|one step", "START+Y|ready-made rhythms", NULL};
 static const char *const help_mix[] = {"D-PAD|move", "X B|more / less", "Y|dice", "A|mute the string", "L2|pluck it",
                                        "START+L2|store snapshot A", "START+R2|store snapshot B",
                                        "A on MORPH|crossfade", NULL};
@@ -161,6 +162,9 @@ static const char *const help_route[] = {"D-PAD|move", "X B|more / less", "R2+X 
 static const char *const help_tune[] = {"D-PAD|move", "X B|a cent up / down", "L2+X B|a tenth of a cent", "Y|the nearest pure interval",
                                         "A|hear it on the string", "L1 R1|which string", "R2+A|a note more, above", "R2+Y|take the note away",
                                         "START+LEFT|undo", "START+RIGHT|redo", "SELECT|next chord", "MENU|back", NULL};
+static const char *const help_voices[] = {"LEFT RIGHT|the kind", "UP DOWN|the voice", "L2|hear it", "L1 R1|which string",
+                                          "A|keep it", "B|as it was", "START|start / stop", "SELECT|next chord", NULL};
+static const char *const help_rhythms[] = {"UP DOWN|the rhythm", "START|start / stop", "A|keep it", "SELECT|next chord", "B|yours back", NULL};
 static const char *const help_any[] = {"START|start / stop", "L1 R1|page", "SELECT|next chord", "START+A|RINGS/LATCH",
                                        "START+<>|undo/redo", "START+^v|copy/paste",
                                        "START+B|MIDI learn", "START+L1|tap tempo", "START+R1|record", "START+X|this help", "START+SEL|the log",
@@ -223,7 +227,7 @@ void help_draw(void)
     gfx_fill(0, BODY_Y - 4, SCREEN_W, SCREEN_H - BODY_Y + 4, C_BG);
     int y = BODY_Y + 2;
     char hd[64];
-    snprintf(hd, sizeof hd, "HELP: %s", ui_route_is_open() ? "ROUTING" : ui_tune_is_open() ? "TUNING" : page_names[page]);
+    snprintf(hd, sizeof hd, "HELP: %s", ui_route_is_open() ? "ROUTING" : ui_tune_is_open() ? "TUNING" : ui_voices_open() ? "VOICES" : ui_rhythms_open() ? "RHYTHMS" : page_names[page]);
     gfx_text(12, y, hd, C_COPPER, FONT_SMALL);
     gfx_text(SCREEN_W - 12 - gfx_text_w("ANY BUTTON CLOSES", FONT_SMALL), y, "ANY BUTTON CLOSES", C_DIM, FONT_SMALL);
     y += 30;
@@ -234,6 +238,8 @@ void help_draw(void)
         what = route_help(name, sizeof name);
     else if (ui_tune_is_open())
         what = tune_help(name, sizeof name);
+    else if (ui_pick_open())
+        what = pick_help(name, sizeof name);
     else if (page == PAGE_PLAY) {
         snprintf(name, sizeof name, "STRING %d, %s RING", cur_s + 1, ring ? "BOW" : "PLUCK");
         what = ring ? help_sp[SP_BON] : help_sp[SP_PON];
@@ -271,8 +277,8 @@ void help_draw(void)
         y = wrap_text(16, y, what, 66, C_TEXT);
     y += 6;
     gfx_text(12, y, "BUTTONS HERE", C_COPPER, FONT_SMALL);
-    y = key_list(y + 22, ui_route_is_open() ? help_route : ui_tune_is_open() ? help_tune : page == PAGE_PLAY && latch_on() ? help_latch : help_page[page], 2) + 6;
-    if (ui_route_is_open() || ui_tune_is_open())
+    y = key_list(y + 22, ui_route_is_open() ? help_route : ui_tune_is_open() ? help_tune : ui_voices_open() ? help_voices : ui_rhythms_open() ? help_rhythms : page == PAGE_PLAY && latch_on() ? help_latch : help_page[page], 2) + 6;
+    if (ui_route_is_open() || ui_tune_is_open() || ui_pick_open())
         return;
     gfx_text(12, y, "ANYWHERE", C_COPPER, FONT_SMALL);
     key_list(y + 22, help_any, 3);

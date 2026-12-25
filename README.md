@@ -106,6 +106,12 @@ and its rings show TONGUE and BREATH on the PLAY page. Everything else is shared
 sympathetic strings, the mix and the effects. Changing a voice while it sounds starts it afresh with a short
 fade in.
 
+**A** on VOICE opens the voices by kind: **STRING**, **REEDS** (LIP, REED, DOUBLE, FREE), **FLUTES** (FLUTE, RECORDER,
+BANSURI), **GONGS** (GONG, BONANG, BOWL, GLASS), **PANS** (HANDPAN, STEELPAN, TONGUE, GENDER), **DRUMS** (DRUM, CYMBAL,
+CHORD, ALIEN) and **SUNG** (BASS, TENOR, SOPRANO, CHOIR, THROAT). LEFT / RIGHT pick the kind and UP / DOWN one of its few
+voices, plucked as you come to it; L2 plucks it again and L1 / R1 go to another string. **A** keeps them (one step to
+undo), **B** puts back what was there. L2 + A mutes the string on this row.
+
 A wind voice is a bore: a waveguide closed by a loss filter, driven at the mouthpiece by an exciter:
 
 | Exciter | Like | How it sounds |
@@ -149,7 +155,7 @@ as a player does.
 
 The VOICE row also offers twelve **struck** voices: each a physical model of a vibrating body, its resonant
 modes struck by a mallet or bowed. **R2 + B / X** on VOICE jumps between the families (strings, winds,
-struck, sung); B / X alone step one at a time.
+struck, sung) without opening the list; B / X alone step one at a time.
 
 - **The mallet** is a mass on a spring that meets the surface where it strikes, pushes while compressed and
   leaves on its own: a hard mallet makes a short, bright contact, a soft one a long, dark push, and it can
@@ -348,6 +354,23 @@ The RHYTHM page also has every ring setting of every string to the number (RATE,
 phase, COMP, B RATE and B LEN); B / X lower or raise a row, Y rolls the dice on it and A on a ring's rows switches that ring.
 Its blocks are headed PLUCK, BOW and GROOVE, so the rows there are named without the P or B. Under PLUCK and BOW each
 string's pattern is drawn as it plays: a block for a pulse, a line for a rest, the step playing lit, grey for a ring that is off.
+
+**Ready-made rhythms** (START + Y on RHYTHM): rings for all five strings at once, to start from. UP / DOWN go through
+them, each heard at once if the drone plays (START plays it) and drawn under the list, two bars a string:
+
+| Rhythm | |
+|---|---|
+| HELD | no plucks: every bow holds |
+| TIDE | the bows swell one after another |
+| ROUND | plucked in turn, as a tanpura is |
+| FALLING | five notes run down, then a rest |
+| INTERLOCK | two strings play in each other's gaps, over slower ones |
+| CROSSED | 2, 3, 4, 5 and 7 against each other |
+| DRIFT | one pattern, slowly pulled apart |
+| HEARTBEAT | the low bows pulse and a high note answers |
+
+They set each string's RATE, its two rings, their PHASE, COMP and B RATE; its note, voice, chances and groove stay.
+**A** keeps the rhythm (one step to undo), **B** puts yours back.
 
 **The lanes** (START + Y on PLAY, again for the rings): every string's two rings as lines of hits in time,
 half a bar behind and a bar and a half ahead of the playhead, so the rhythms can be read against each other.
@@ -591,7 +614,7 @@ on the shoulder buttons.
 | L2 + X / Y | rotate the pattern on / back |
 | L2 + A | mute / unmute the string (it fades out and in; a red bar marks it) |
 | START + R2 | the quiet view |
-| START + Y | the lanes / the rings |
+| START + Y | the lanes / the rings (on RHYTHM: ready-made rhythms) |
 | START + right stick left / right (Brick Pro) | turn the selected ring back / on, up to half its steps, springing back when let go |
 | R2 + left / right | previous / next scale |
 | R2 + up / down | tone (cutoff) |
@@ -616,15 +639,17 @@ on the shoulder buttons.
 the drone plays on and START still starts and stops it. Up / down choose a row, left / right (or Y / X) change
 it, A runs it, B or MENU closes it. OUTPUT (AUTO, a USB interface first, or one by name), OUT CH (the pair of a
 multichannel interface), BUFFER (AUTO or 32-2048 frames; A keeps the buffer running now, AUTO's after it grew,
-as that interface's own), AUDIO MODE (full speed, interrupts off the audio cores: OFF at once, ON from the next
-start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the next start), and CLOCK, USB MIDI and IPAD USB when they apply (see
-below); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
+as that interface's own), CLOCK when it applies (see below), and one line that says how it runs (OK or CHECK, the delay,
+the rate, the dropouts). Its **MORE** row (A opens it, B goes back) has what is set once: AUDIO MODE (full speed,
+interrupts off the audio cores: OFF at once, ON from the next start), DRIVER (brickio's newer USB audio driver or the
+kernel's own, from the next start), Wi-Fi, USB MIDI and IPAD USB when they apply, and the status in full. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
 `JD_DRIVER` and `JD_BUFFER` in `launch.sh` still win. Under JAFFEDRONE, Jaffedrone's own row:
 **ROUTING** (left / right step its presets, A opens the ROUTING page: the inputs, their effects, and where
 everything goes); see *Routing* below. **RECORD** chooses what START + R1 keeps: MIX, or MIX + EACH STRING.
 
 <!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
-**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply:
+**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply, the last
+three on the page its **MORE** row opens (A; B goes back):
 
 - **CLOCK**, for an interface with more than one clock source, such as the MCHStreamer: INTERNAL (its own) or ADAT
   (the clock on its ADAT input). **CLOCK ... NOT LOCKED** comes up when the chosen one has no signal: with ADAT, the
@@ -670,7 +695,7 @@ bows; once R2 is used for an edit the bow lifts (in LATCH, the string goes back 
 
 **On SOUND, COMPOSE and MIX:** the d-pad moves to the nearest control in that direction, and B / X lowers or
 raises it (held, they speed up; hold L2 for one step at a time). Y rolls the dice: a random value for the
-control. On a string's control, A mutes or unmutes that string and a tap of L2 plucks it. Elsewhere, L2 plucks
+control. On a string's control, A mutes or unmutes that string (on VOICE, L2 + A: A opens the voices by kind) and a tap of L2 plucks it. Elsewhere, L2 plucks
 the string selected on PLAY. These are the controls the sydilaxe TrimUI apps share (brickio's `padnav`). Hand playing only ever plays the selected string; the others keep to their rings.
 
 Songs from earlier versions load as they sounded:

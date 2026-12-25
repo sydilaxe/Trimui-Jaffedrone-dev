@@ -46,7 +46,9 @@ version has none of them and no JDS2 reader yet, so its loader rejects a song sa
 `Song`, the JDS2 chunk SNAP, GP_MORPH and GP_FADE) are the song's: MORPH is applied in `ui.c` on the main thread,
 only while it moves, as ordinary edits; the engine knows nothing of it. The song's own tuning is `song.own` (GP_SCALE `SCALE_OWN`, the chunks TUNE and TNAM; the TUNING page is
 `src/ui_tune.c`): the engine reads the copy `engine_tuning_changed` makes, so call it whenever `song` is written by hand.
-The raw JDR20 song is `SongV20`, frozen:
+The voices by kind (`src/ui_pick.c`, A on VOICE): a new voice goes into its `kinds` table too, five a kind at most (the
+harness's "voices" line finds one left out). The same file has the ready-made rhythms (START + Y on RHYTHM, `rhythms`): they set
+the rings alone (`its`). The raw JDR20 song is `SongV20`, frozen:
 `Song` may grow. The preset chain (`ui.c`, its bars in `chain.cfg` beside the presets) loads the next
 preset in the bar's last step from `ui_tick`; `ui_keeps_time()` keeps the main loop ticking every 33 ms while it
 (or a crossfade) runs. An input sent to the drone's effects (`engine_input`) feeds the effects stage

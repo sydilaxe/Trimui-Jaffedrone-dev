@@ -287,8 +287,10 @@ static void draw_footer(void)
         h = latch_on() ? latch[kind] : play[kind];
     else if (page == PAGE_SONG || page == PAGE_MIDI)
         h = hints[page];
+    else if (page == PAGE_RHYTHM && c && c->kind == CK_S && c->b == SP_RATE)
+        h = "B:- X:+ Y:DICE A:MUTE START+Y:READY-MADE RHYTHMS";
     else if (page == PAGE_SOUND && vs >= 0 && c->b == SP_VOICE)
-        h = "D-PAD:MOVE B:- X:+ Y:DICE A:MUTE R2+B/X:FAMILY";
+        h = "D-PAD:MOVE A:VOICES B:- X:+ Y:DICE L2+A:MUTE";
     else
         snprintf(hint, sizeof hint, "%s %s%s", hints[page], pluck[kind], page == PAGE_RHYTHM ? "" : " L1/R1:PAGE");
     if (page == PAGE_MIX && c && c->kind == CK_G && (c->b == GP_MORPH || c->b == GP_FADE))
@@ -1305,6 +1307,7 @@ void ui_draw(uint32_t *fb)
     default: draw_mix(); break;
     }
     draw_footer();
+    pick_draw();
     draw_name();
     draw_update();
 }

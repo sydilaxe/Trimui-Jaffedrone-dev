@@ -557,12 +557,12 @@ def build(out):
                table([(num(1), "d-pad", "move between controls"),
                       (num(2), B("B") + " / " + B("X"), "lower / raise the control"),
                       (num(3), B("Y"), "the dice: a random value for the control"),
-                      (num(4), B("A"), "on a string's control: mute or unmute that string"),
+                      (num(4), B("A"), "on a string's control: mute or unmute that string; on VOICE: the voices by kind"),
                       (num(5), B("L2"), "tapped: pluck the string (to hear a change)")], widths=(9 * mm, 20 * mm, None)),
                Paragraph("SOUND", H2),
                Paragraph("The <b>VOICE</b> row makes each column a <b>STRING</b>, one of seven winds (LIP, "
                          "REED, DOUBLE, FLUTE, FREE, RECORDER, BANSURI), one of twelve struck voices or one of five singers (see "
-                         "Struck voices and Sung voices). " + B("R2") + " + " + B("B") + " / " + B("X") + " on VOICE jumps to "
+                         "Struck voices and Sung voices). " + B("A") + " on VOICE opens them by kind (see The voices, by kind); " + B("R2") + " + " + B("B") + " / " + B("X") + " on VOICE jumps to "
                          "the previous / next family; " + B("B") + " / " + B("X") + " alone step one at a time. "
                          "The rows below follow the voice. Six rows hold its ten settings: two of them share a "
                          "cell, one shown at a time: the first on " + B("B") + " / " + B("X") + ", the second on " + B("R2") + " + " +
@@ -773,6 +773,39 @@ def build(out):
                     "SELISIR, and the Balinese gong kebyar tunings BEGBEG, SEDANG and TIRUS (Toth's profiles, "
                     "as reproduced by Vitale and Sethares). Each scale has its own way of moving through "
                     "chords.", P), PageBreak()]
+
+    # -------------------------------------------------- the RHYTHMS pop-up
+    s += [Paragraph("Ready-made rhythms", H1),
+          Paragraph("On RHYTHM, " + B("START") + " + " + B("Y") + " opens rhythms for all five strings at once, to start from. "
+                    "Each is heard as you come to it while the drone plays, and drawn under the list: two bars of each string, "
+                    "its plucks as ticks and its bow as bars.", P),
+          side(Brick("rhythms", {"DPAD": 1, "START": 2, "SELECT": 3, "A": 4, "B": 5}),
+               table([(num(1), B("▲") + " " + B("▼"), "the rhythm"),
+                      (num(2), B("START"), "start or stop the drone, to hear it"),
+                      (num(3), B("SELECT"), "the next chord"),
+                      (num(4), B("A"), "keep it: one step to undo"),
+                      (num(5), B("B"), "put yours back")],
+                     head=("", "Press", "What it does"), widths=(8 * mm, 25 * mm, None))),
+          Spacer(1, 6),
+          Paragraph("A rhythm sets each string's RATE, its two rings, their PHASE, COMP and B RATE. The string's note, voice, "
+                    "chances and groove stay as they are.", P), PageBreak()]
+
+    # -------------------------------------------------- the VOICES pop-up
+    s += [Paragraph("The voices, by kind", H1),
+          Paragraph("On SOUND, put the cursor on a string's <b>VOICE</b> and press " + B("A") + ": the kinds of voice are "
+                    "across the top and the chosen kind's few voices under them. Each is plucked as you come to it, with the "
+                    "string's own settings, over the drone if it plays.", P),
+          side(Brick("voices", {"DPAD": 1, "L2": 2, "L1": 3, "R1": 3, "A": 4, "B": 5}),
+               table([(num(1), B("◀") + " " + B("▶"), "the kind: STRING, REEDS, FLUTES, GONGS, PANS, DRUMS or SUNG"),
+                      ("", B("▲") + " " + B("▼"), "one of its voices"),
+                      (num(2), B("L2"), "hear it again"),
+                      (num(3), B("L1") + " / " + B("R1"), "another string"),
+                      (num(4), B("A"), "keep them: one step to undo"),
+                      (num(5), B("B"), "put back what was there")],
+                     head=("", "Press", "What it does"), widths=(8 * mm, 25 * mm, None))),
+          Spacer(1, 6),
+          Paragraph("Back in a kind, the cursor is on the voice you left. " + B("L2") + " + " + B("A") + " mutes the string "
+                    "on this row, as " + B("A") + " does on the others.", P), PageBreak()]
 
     # -------------------------------------------------- the TUNING page
     s += [Paragraph("Your own tuning, and Scala files", H1),

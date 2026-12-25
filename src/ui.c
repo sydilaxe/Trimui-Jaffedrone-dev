@@ -664,7 +664,7 @@ static int preset_used(int i)
 }
 
 static void chain_write(void);
-static void preset_save(int i)
+void preset_save(int i)
 {
     char p[512];
     preset_path(i, p, sizeof p);
@@ -685,6 +685,7 @@ void preset_load(int i)
     int keep[7] = {song.gp[GP_SYNC], song.gp[GP_OUTPUT], song.gp[GP_CLKSIDE], song.gp[GP_PPQN], song.gp[GP_PULSE],
                    song.gp[GP_MIDI], song.gp[GP_MIDISTART]};
     if (song_load(p)) {
+        pick_close();
         song.gp[GP_SYNC] = keep[0];
         morph_now = -1; /* its snapshots as they are, no glide from the last song's */
         for (int k = 0; k < 6; k++)
@@ -1600,6 +1601,12 @@ static void action(int b, int repeats)
             }
             return;
         }
+        if (held[BTN_START] && page == PAGE_RHYTHM) { /* START + Y on RHYTHM: the ready-made rhythms */
+            start_used = 1;
+            if (!repeats)
+                rhythms_open();
+            return;
+        }
         break;
     case BTN_UP:
     case BTN_DOWN:
@@ -1712,10 +1719,15 @@ static void action(int b, int repeats)
     case BTN_DOWN: nav(0, 1); return;
     case BTN_LEFT: nav(-1, 0); return;
     case BTN_RIGHT: nav(1, 0); return;
-    case BTN_A: /* on SCALE its TUNING page; else mute the string the cell belongs to (RHYTHM: a ring's rows switch the ring) */
+    case BTN_A: /* on SCALE its TUNING page, on VOICE the voices; else mute the string the cell belongs to (RHYTHM: a ring's rows switch the ring) */
         if (sel() && sel()->kind == CK_G && sel()->b == GP_SCALE) {
             if (!repeats)
                 tune_open();
+            return;
+        }
+        if (cs >= 0 && sel()->kind == CK_S && sel()->b == SP_VOICE && !held[BTN_L2]) { /* on VOICE the voices by kind (L2 + A mutes) */
+            if (!repeats)
+                voices_open(cs);
             return;
         }
         if (page == PAGE_RHYTHM && cs >= 0) {
@@ -1823,6 +1835,15 @@ void ui_button(int b, int down)
             route_button(b, 0);
         return;
     }
+    if (ui_pick_open() && b != BTN_START && b != BTN_SELECT) {
+        if (down && held[BTN_START]) { /* START + X: the help */
+            start_used = 1;
+            help_on = b == BTN_X;
+        }
+        else if (down)
+            pick_button(b, 0);
+        return;
+    }
     if (ui_tune_is_open() && b != BTN_START && b != BTN_SELECT) {
         if (down && held[BTN_START]) { /* START + X: the help; START + LEFT / RIGHT: undo and redo */
             start_used = 1;
@@ -1915,6 +1936,7 @@ void ui_tick(int ms)
     page_ms[page] += ms;
     snap_tick(ms);
     chain_tick();
+    pick_tick(ms);
     if (pend_ms >= 0 && (pend_ms += ms) > 700)
         flush_param();
     if (live.chords != last_chords) {
@@ -1959,6 +1981,11 @@ void ui_tick(int ms)
             continue;
         if (ui_route_is_open()) {
             route_button(b, 1);
+            continue;
+        }
+        if (ui_pick_open()) {
+            if (!held[BTN_START])
+                pick_button(b, r[i].repeat);
             continue;
         }
         if (ui_tune_is_open()) {

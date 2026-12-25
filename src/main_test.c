@@ -2708,6 +2708,134 @@ int main(int argc, char **argv)
                seq[1] >= 0 ? engine_voice_name(seq[1]) : "?", seq[2] >= 0 ? engine_voice_name(seq[2]) : "?", seq[3] >= 0 ? engine_voice_name(seq[3]) : "?");
     }
 
+    /* VOICES: A on VOICE opens the voices by kind; each is there once, heard as it is come to; B puts back what
+     * was and leaves nothing to undo, A keeps it as one step; the kind left is where it was; L2 + A mutes */
+    {
+        static uint32_t fb[SCREEN_W * SCREEN_H];
+        song_default();
+        engine_init(RATE);
+        ui_tick(5000);
+        while (ui_page() != PAGE_SOUND)
+            next_page();
+        layout(PAGE_SOUND);
+        for (int i = 0; i < ncell; i++)
+            if (cells[i].kind == CK_S && cells[i].a == 1 && cells[i].b == SP_VOICE)
+                sel_cell[PAGE_SOUND] = i;
+        const Song before = song;
+        int nv = 1 + NEXCITE + NPERC + NSUNG, seen[64] = {0}, all = 1, loud = 1, opened, back, kept, muted, other;
+        press(BTN_A);
+        opened = ui_voices_open() && !memcmp(&before, &song, sizeof before);
+        for (int k = 0; k < 7; k++) {
+            press(BTN_RIGHT);
+            int first = song.sp[1][SP_VOICE], v = first;
+            do {
+                seen[v]++;
+                engine_render(pcm, RATE / 10);
+                ui_tick(70);
+                engine_render(pcm, RATE / 4);
+                loud &= rms_of(pcm, 0, RATE / 4) > 20.0;
+                press(BTN_DOWN);
+                v = song.sp[1][SP_VOICE];
+            } while (v != first);
+        }
+        for (int v = 0; v < nv; v++)
+            all &= seen[v] == 1;
+        press(BTN_RIGHT), press(BTN_RIGHT), press(BTN_RIGHT), press(BTN_DOWN), press(BTN_DOWN); /* GONGS, BOWL */
+        shot(out, "voices", fb);
+        combo(BTN_START, BTN_X);
+        opened &= ui_help_open();
+        shot(out, "voices_help", fb);
+        press(BTN_A);
+        press(BTN_LEFT), press(BTN_RIGHT);
+        other = song.sp[1][SP_VOICE] == VOICE_PERC(PC_BOWL);
+        press(BTN_B);
+        back = !ui_voices_open() && !memcmp(&before, &song, sizeof before);
+        press(BTN_A), press(BTN_RIGHT), press(BTN_DOWN), press(BTN_R1), press(BTN_LEFT), press(BTN_A);
+        kept = !ui_voices_open() && song.sp[1][SP_VOICE] == 1 + EX_REED && song.sp[2][SP_VOICE] == VOICE_SUNG(0);
+        ui_tick(2000);
+        combo(BTN_START, BTN_LEFT); /* both strings' at once */
+        kept &= !memcmp(&before, &song, sizeof before);
+        combo(BTN_START, BTN_RIGHT);
+        kept &= song.sp[1][SP_VOICE] == 1 + EX_REED;
+        combo(BTN_L2, BTN_A);
+        muted = !ui_voices_open() && !song.on[2];
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        printf("voices: opened %d, each of %d once %d and heard %d, a kind left as it was %d, B puts back %d, A keeps and undoes in one %d, "
+               "L2 + A mutes %d: %d\n", opened, nv, all, loud, other, back, kept, muted,
+               opened && all && loud && other && back && kept && muted);
+    }
+
+    /* RHYTHMS: START + Y on RHYTHM: ready-made rings for all five; each is its own and plays, sets rings alone, and is
+     * a pattern the page could have made; B puts yours back, A keeps it as one step; a preset loading closes it */
+    {
+        static uint32_t fb[SCREEN_W * SCREEN_H];
+        song_default();
+        engine_init(RATE);
+        ui_tick(5000);
+        while (ui_page() != PAGE_RHYTHM)
+            next_page();
+        const Song before = song;
+        combo(BTN_START, BTN_Y);
+        int opened = ui_rhythms_open() && !memcmp(&before, &song, sizeof before), own = 1, fits = 1, rest = 1, plays = 1, together = 0, n = 0;
+        static Song seen[16];
+        engine_set_playing(1);
+        do {
+            press(BTN_DOWN);
+            seen[n] = song;
+            if (n == 4) { /* INTERLOCK, at once: string 5 on each 16th string 4 leaves, whatever rates played before */
+                int four = 0, gaps = 0;
+                for (int k = 0; k < 96; k += 6) {
+                    int a = engine_lane_hit(3, RING_PLUCK, k) == 1, b = engine_lane_hit(4, RING_PLUCK, k) == 1;
+                    four += a, gaps += a != b;
+                }
+                together = four == 10 && gaps == 16;
+            }
+            for (int k = 0; k < n; k++)
+                own &= memcmp(seen[k].sp, song.sp, sizeof song.sp) != 0;
+            Song like = song;
+            int hits = 0, bows = 0;
+            for (int s = 0; s < NS; s++) {
+                for (int p = 0; p < NSP; p++) {
+                    const ParamDef *d = sparam_def(p);
+                    fits &= song.sp[s][p] >= d->min && song.sp[s][p] <= d->max;
+                    if ((p >= SP_PON && p <= SP_RATE) || p == SP_PPHASE || p == SP_BPHASE || p == SP_COMP || p == SP_BRATE)
+                        like.sp[s][p] = before.sp[s][p];
+                }
+                fits &= song.sp[s][SP_PPULSES] <= song.sp[s][SP_PSTEPS] && song.sp[s][SP_BPULSES] <= song.sp[s][SP_BSTEPS];
+                for (int k = 0; k < 192 * 4; k++)
+                    hits += engine_lane_hit(s, RING_PLUCK, k) == 1, bows += engine_lane_hit(s, RING_BOW, k) == 1;
+            }
+            rest &= !memcmp(&like, &before, sizeof like);
+            engine_render(pcm, RATE);
+            plays &= (hits || bows || n == 0) && rms_of(pcm, RATE / 2, RATE / 2) > 20.0;
+        } while (++n < 8);
+        press(BTN_DOWN);
+        own &= !memcmp(seen[0].sp, song.sp, sizeof song.sp); /* round again: eight */
+        for (int k = 0; k < 4; k++)
+            press(BTN_DOWN);
+        shot(out, "rhythms", fb);
+        combo(BTN_START, BTN_X);
+        shot(out, "rhythms_help", fb);
+        press(BTN_A);
+        press(BTN_B);
+        int back = !ui_pick_open() && !memcmp(before.sp, song.sp, sizeof before.sp);
+        combo(BTN_START, BTN_Y), press(BTN_UP), press(BTN_UP), press(BTN_A);
+        int kept = !ui_pick_open() && !memcmp(seen[6].sp, song.sp, sizeof song.sp);
+        ui_tick(2000);
+        combo(BTN_START, BTN_LEFT);
+        kept &= !memcmp(before.sp, song.sp, sizeof before.sp);
+        combo(BTN_START, BTN_Y);
+        ui_set_dir(out), preset_save(0), preset_load(0);
+        int shut = !ui_pick_open();
+        engine_set_playing(0);
+        while (ui_page() != PAGE_PLAY)
+            next_page();
+        printf("rhythms: opened %d, each its own %d, in range %d, only the rings %d, all play %d, in step at once %d, B puts back %d, A keeps and undoes in "
+               "one %d, a preset closes it %d: %d\n", opened, own, fits, rest, plays, together, back, kept, shut,
+               opened && own && fits && rest && plays && together && back && kept && shut);
+    }
+
     /* undertones: energy an octave and a twelfth below a 110 Hz voice */
     for (int eng = 0; eng < NENGINE; eng++)
         for (int sub = 0; sub <= 70; sub += 70) {
