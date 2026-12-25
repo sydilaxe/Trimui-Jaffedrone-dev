@@ -2477,6 +2477,390 @@ void body_modes(float blend, float *bm_a1, float *bm_a2, float *bm_a3, float *bm
     }
 }
 
+/* what one engine_effects_lanes works with: the settings as they are for these frames, then what moves every SUB of them */
+typedef struct {
+    float in_g;                /* INPUT, to the effects only; 0 none */
+    float verb_send, fdn_g[FDN], fdn_damp, mod_inc;
+    float master_t, g_ramp;
+    int la_n, agc_hold;        /* the leveller's look-ahead, and the loudness held */
+    float lev_rel, lev_att, lev_slow, agc_k, agc_up, agc_down;
+    int clk_out, clk_left, clk_ppqn;
+    double clk_spp, clk_w;     /* samples per clock pulse, and how many of them it is up */
+    float dly_target, dly_fb, dly_mix_p;
+    float body_amt, bm_a1[NBODYMODE], bm_a2[NBODYMODE], bm_a3[NBODYMODE], bm_g[NBODYMODE];
+    float bin_hz, bin_mix, bin_dc, bin_ds, bin_lk;
+    int ombak;
+    int nsy;
+    float glide_samps, sy_rho, sy_gain, sy_drive, sy_pl[NSYMP], sy_pr[NSYMP];
+    float fa1, fa2, fa3, dly_mix, vsend, fdn_mv, sy_dD[NSYMP]; /* every SUB frames */
+} Fx;
+/* a frame on its way through: the sound, the strings' bridge, how far the drone plays, and the input */
+typedef struct { float L, R, bridge_n, play_n, xin; } FxFrame;
+
+/* the fader and the leveller */
+static void fx_levels(Fx *fx, const EngineBlock *b)
+{
+    /* MASTER is a plain fader up to 80; above that it drives up to +14 dB
+     * into the soft clipper, trading clean peaks for loudness */
+    float m = song.gp[GP_MASTER] / 100.f;
+    fx->master_t = m <= 0.8f ? m * m * 1.3f : 0.832f * exp2f((m - 0.8f) * 12.f);
+    fx->g_ramp = 1.f / (0.02f * sr);
+    /* the gain comes down within the look-ahead (about 3 time constants)
+     * and climbs back slowly */
+    fx->la_n = engine_lookahead();
+    fx->lev_rel = expf(-1.f / (0.15f * sr)), fx->lev_att = 1.f - expf(-3.f / fx->la_n);
+    fx->lev_slow = 1.f - expf(-1.f / (0.08f * sr));
+    fx->agc_k = 1.f - expf(-1.f / (1.0f * sr));
+    fx->agc_up = 1.f - expf(-1.f / (3.f * sr));
+    fx->agc_down = 1.f - expf(-1.f / (0.4f * sr));
+    fx->agc_hold = b->agc_hold;
+}
+
+/* MONO + CLOCK: the sound from the centre on one side, clock pulses on
+ * the other. The pulses go out la_n samples late, with the sound the
+ * look-ahead leveller holds back, so each lands on its beat. */
+static void fx_clock(Fx *fx)
+{
+    fx->clk_out = song.gp[GP_OUTPUT] == OUT_MONO_CLOCK;
+    fx->clk_left = song.gp[GP_CLKSIDE];
+    fx->clk_ppqn = ppqn_values[song.gp[GP_PPQN]];
+    fx->clk_spp = sr * 60.0 / (bpm_f * fx->clk_ppqn); /* samples per clock pulse */
+    fx->clk_w = fmin(song.gp[GP_PULSE] * 0.001 * sr, fx->clk_spp * 0.5);
+}
+
+/* binaural: the beat in hertz; LOCK puts it on the nearest power-of-two
+ * multiple of the beat rate, so it pulses with the rhythm */
+static void fx_binaural_set(Fx *fx, const EngineBlock *b)
+{
+    int frames = b->frames;
+    fx->bin_hz = beat_hz[song.fx[FX_BINBEAT]];
+    fx->bin_mix = song.fx[FX_BINDEPTH] / 100.f;
+    /* journeys: the beat glides down over minutes (alpha to theta, or theta
+     * to delta), the time counted while the drone plays */
+    if (song.fx[FX_BINLOCK] != bin_mode_was || song.fx[FX_BINBEAT] == 0) {
+        bin_mode_was = song.fx[FX_BINLOCK];
+        bin_journey_t = 0.0;
+    }
+    if (song.fx[FX_BINBEAT] && (song.fx[FX_BINLOCK] == BIN_AT || song.fx[FX_BINLOCK] == BIN_TD)) {
+        static const float from[2] = {10.f, 6.f}, to[2] = {6.f, 2.5f}, mins[2] = {10.f, 15.f};
+        int j = song.fx[FX_BINLOCK] - 2;
+        if (frames && b->v[0].playing)
+            bin_journey_t += frames / sr;
+        float u = fminf(1.f, (float)(bin_journey_t / (mins[j] * 60.f)));
+        fx->bin_hz = from[j] * powf(to[j] / from[j], u);
+    }
+    else if (fx->bin_hz > 0.f && song.fx[FX_BINLOCK] == 1) {
+        float bb = bpm_f / 60.f;
+        while (bb * 1.41421f < fx->bin_hz)
+            bb *= 2.f;
+        while (bb > fx->bin_hz * 1.41421f)
+            bb *= 0.5f;
+        fx->bin_hz = bb;
+    }
+    live.bin_hz = fx->bin_hz;
+    fx->ombak = song.fx[FX_BINLOCK] == BIN_OMBAK;
+    fx->bin_dc = cosf(3.14159265f * fx->bin_hz / sr);
+    fx->bin_ds = sinf(3.14159265f * fx->bin_hz / sr); /* half the beat per ear */
+    {
+        float mag = sqrtf(bin_c * bin_c + bin_s * bin_s); /* keep the phasor exactly round */
+        if (mag > 0.f)
+            bin_c /= mag, bin_s /= mag;
+    }
+    fx->bin_lk = 1.f - expf(-6.2831853f * 1000.f / sr);
+}
+
+/* the effects themselves */
+static void fx_set(Fx *fx, const EngineBlock *b)
+{
+    fx->verb_send = song.fx[FX_VSEND] / 100.f;
+    float sps16 = sr * 15.f / bpm_f; /* samples per 16th */
+    fx->glide_samps = fmaxf(sps16 * glide_div16[song.gp[GP_GLIDE]], 0.01f * sr);
+    fx->dly_target = fminf(sps16 * dly_div16[song.fx[FX_DTIME]], DLY_MAX - 4.f);
+    fx->dly_fb = song.fx[FX_DFB] / 100.f;
+    fx->dly_mix_p = song.fx[FX_DMIX] / 100.f;
+    if (dly_time_cur <= 0.f)
+        dly_time_cur = fx->dly_target;
+    fx->body_amt = song.fx[FX_BODY] / 100.f;
+    if (fx->body_amt > 0.f)
+        body_modes(body_blend, fx->bm_a1, fx->bm_a2, fx->bm_a3, fx->bm_g);
+    /* reverb: TIME sets the decay (0.5 .. 10 s), TONE the damping */
+    fx->fdn_damp = verb_set(fx->fdn_g, song.fx[FX_VTIME], song.fx[FX_VTONE], sr);
+    fx->mod_inc = 6.2831853f * 0.13f / sr;
+    /* sympathetic strings: their loop, level and place */
+    fx->nsy = b->nsy;
+    fx->sy_rho = 0.97f + 0.0295f * sqrtf(song.fx[FX_SRING] / 100.f);
+    fx->sy_gain = fx->nsy ? song.fx[FX_SLEVEL] / 100.f * 2.5f / sqrtf((float)fx->nsy) : 0.f;
+    fx->sy_drive = 0.02f;
+    for (int k = 0; k < NSYMP; k++) { /* spread alternately left and right, wider up the set */
+        float pan = fx->clk_out ? 0.f : (k & 1 ? 1.f : -1.f) * (0.25f + 0.6f * (float)k / NSYMP);
+        fx->sy_pl[k] = 1.f - pan, fx->sy_pr[k] = 1.f + pan;
+    }
+}
+
+/* what moves every SUB frames (nn of them): TONE, a new order fading in, BODY, the sends, the sympathetic strings' pitches */
+static void fx_sub(Fx *fx, const SubMod *sm, int nn)
+{
+    float cut = 60.f * powf(300.f, song.gp[GP_CUTOFF] / 100.f) * exp2f(sm->cut);
+    float fg = tanf(3.14159265f * fminf(fmaxf(cut, 30.f), 0.45f * sr) / sr), fk = 1.2f;
+    fx->fa1 = 1.f / (1.f + fg * (fg + fk));
+    fx->fa2 = fg * fx->fa1, fx->fa3 = fg * fx->fa2;
+    if (fx_going) { /* a new order: 10 ms out, changed in the silence, 10 ms in */
+        fx_dip -= nn / (0.01f * sr);
+        if (fx_dip <= 0.f)
+            fx_dip = 0.f, fx_take(__atomic_load_n(&fx_want, __ATOMIC_RELAXED)), fx_going = 0;
+    }
+    else if (fx_dip < 1.f)
+        fx_dip = fminf(1.f, fx_dip + nn / (0.01f * sr));
+    else if (fx_have != __atomic_load_n(&fx_want, __ATOMIC_RELAXED))
+        fx_going = 1;
+    if (fx->body_amt > 0.f) { /* BLEND and the LFO on it, eased over about 30 ms */
+        float to = clampf(song.fx[FX_BBLEND] / 100.f + sm->body, 0.f, 1.f), d = to - body_blend;
+        if (d != 0.f) {
+            body_blend = fabsf(d) < 0.0005f ? to : body_blend + d * (1.f - expf(-nn / (0.03f * sr)));
+            body_modes(body_blend, fx->bm_a1, fx->bm_a2, fx->bm_a3, fx->bm_g);
+        }
+    }
+    fx->dly_mix = fx->dly_mix_p * sm->dly;
+    fx->vsend = fx->verb_send * sm->verb;
+    fx->fdn_mv = 8.f * sinf(verb.mod); /* the reverb's slow wobble, once a sub-block */
+    for (int k = 0; k < fx->nsy; k++) {
+        Symp *q = &sy[k];
+        float target = sm->sy_target[k];
+        if (!q->set) {
+            q->midi = target;
+            q->set = 1;
+        }
+        else
+            q->midi += (target - q->midi) * (1.f - expf(-4.f * nn / fx->glide_samps));
+        float hz = fmaxf(30.f, fminf(midi_hz(q->midi), sr / 8.f));
+        q->D = fmaxf(2.f, fminf(sr / hz - 1.f, SB - 3.f)); /* the lowpass adds about a sample */
+        if (q->D_cur <= 0.f)
+            q->D_cur = q->D;
+        fx->sy_dD[k] = (q->D - q->D_cur) / nn;
+    }
+}
+
+/* the sympathetic strings hear the bridge, spread across the stereo field, and go to the reverb a little more */
+static inline void fx_symp(Fx *fx, FxFrame *s)
+{
+    if (fx->nsy) {
+        float sl = 0.f, sr_ = 0.f;
+        for (int k = 0; k < fx->nsy; k++) {
+            Symp *q = &sy[k];
+            q->D_cur += fx->sy_dD[k];
+            float rp = ring_back(q->w - q->D_cur, SB);
+            int ri = (int)rp, rj = ri + 1 < SB ? ri + 1 : 0;
+            float y = q->buf[ri] + (q->buf[rj] - q->buf[ri]) * (rp - ri);
+            q->lp += (y - q->lp) * 0.5f;
+            q->buf[q->w] = softclip(fx->in_g > 0.f ? q->lp * fx->sy_rho + s->bridge_n * fx->sy_drive + s->xin * 0.05f
+                                               : q->lp * fx->sy_rho + s->bridge_n * fx->sy_drive);
+            q->w = q->w + 1 < SB ? q->w + 1 : 0;
+            sl += y * fx->sy_pl[k];
+            sr_ += y * fx->sy_pr[k];
+            float a = fabsf(y);
+            if (a > q->peak)
+                q->peak = a;
+        }
+        s->L += sl * fx->sy_gain * s->play_n;
+        s->R += sr_ * fx->sy_gain * s->play_n;
+    }
+}
+
+/* the body resonates under the strings */
+static inline void fx_body(Fx *fx, FxFrame *s)
+{
+    if (fx->body_amt > 0.f)
+        for (int ch = 0; ch < 2; ch++) {
+            float x = ch ? s->R : s->L, bo = body_tick(body_ic[ch], x, fx->bm_a1, fx->bm_a2, fx->bm_a3, fx->bm_g);
+            x = x * (1.f - 0.6f * fx->body_amt) + bo * fx->body_amt;
+            if (ch)
+                s->R = x;
+            else
+                s->L = x;
+        }
+}
+
+/* binaural: left a little down, right a little up, so every partial of every string beats between the ears */
+static inline void fx_binaural(Fx *fx, FxFrame *s)
+{
+    if (fx->bin_hz > 0.f) {
+        float nc = bin_c * fx->bin_dc - bin_s * fx->bin_ds;
+        bin_s = bin_s * fx->bin_dc + bin_c * fx->bin_ds;
+        bin_c = nc;
+        for (int ch = 0; ch < 2; ch++) {
+            float x = shift_tick(&shift.c[ch], ch ? s->R : s->L, fx->bin_lk, bin_c, fx->ombak ? 0.f : ch ? -bin_s : bin_s, fx->bin_mix);
+            if (ch)
+                s->R = x;
+            else
+                s->L = x;
+        }
+    }
+}
+
+/* the tempo delay; returns what the reverb hears of it just after it */
+static inline float fx_delay(Fx *fx, FxFrame *s)
+{
+    float post = 0.5f * (s->L + s->R);
+    /* tempo delay, time slewed so tempo changes glide */
+    dly_time_cur += (fx->dly_target - dly_time_cur) * 0.0005f;
+    /* the write position wrapped to the buffer first: a float can't
+     * hold a sample count past 2^24 (5.8 minutes) to the sample */
+    float rp = ring_back((float)(dly_w & (DLY_MAX - 1)) - dly_time_cur, DLY_MAX);
+    uint32_t ri = (uint32_t)rp;
+    float fr = rp - ri;
+    float dl0 = dly[0][ri & (DLY_MAX - 1)] + (dly[0][(ri + 1) & (DLY_MAX - 1)] - dly[0][ri & (DLY_MAX - 1)]) * fr;
+    float dr0 = dly[1][ri & (DLY_MAX - 1)] + (dly[1][(ri + 1) & (DLY_MAX - 1)] - dly[1][ri & (DLY_MAX - 1)]) * fr;
+    dly_lp[0] += (dl0 - dly_lp[0]) * 0.5f;
+    dly_lp[1] += (dr0 - dly_lp[1]) * 0.5f;
+    if (fx->in_g > 0.f) { /* the input echoes, but isn't heard dry */
+        dly[0][dly_w & (DLY_MAX - 1)] = softclip(s->L + dly_lp[1] * fx->dly_fb + s->xin * 0.7f);
+        dly[1][dly_w & (DLY_MAX - 1)] = softclip(s->R + dly_lp[0] * fx->dly_fb + s->xin * 0.7f);
+    }
+    else {
+        dly[0][dly_w & (DLY_MAX - 1)] = softclip(s->L + dly_lp[1] * fx->dly_fb); /* ping-pong */
+        dly[1][dly_w & (DLY_MAX - 1)] = softclip(s->R + dly_lp[0] * fx->dly_fb);
+    }
+    dly_w++;
+    s->L += dl0 * fx->dly_mix;
+    s->R += dr0 * fx->dly_mix;
+    return post + (dl0 + dr0) * 0.5f * fx->dly_mix;
+}
+
+/* the reverb: hears, what goes into it */
+static inline void fx_reverb(Fx *fx, FxFrame *s, float hears)
+{
+    float wl = 0.f, wr = 0.f;
+    verb.mod += fx->mod_inc;
+    if (verb.mod > 6.2831853f)
+        verb.mod -= 6.2831853f;
+    /* the reverb hears the sound after TONE, so a dark tone has dark echoes */
+    float rin = hears * fx->vsend * VERB_IN * 1.4f;
+    if (fx->in_g > 0.f) /* the input into the reverb, at least a quarter send */
+        rin += s->xin * fmaxf(fx->vsend, 0.25f) * VERB_IN * 1.4f;
+    verb_tick(&verb, rin, &wl, &wr, fx->fdn_g, fx->fdn_damp, fx->fdn_mv);
+    s->L += wl;
+    s->R += wr;
+}
+
+/* the master lowpass: 2-pole SVF with a little resonance */
+static inline void fx_tone(Fx *fx, FxFrame *s)
+{
+    for (int ch = 0; ch < 2; ch++) {
+        float x = ch ? s->R : s->L;
+        float v3 = x - f_ic2[ch];
+        float v1 = fx->fa1 * f_ic1[ch] + fx->fa2 * v3;
+        float v2 = f_ic2[ch] + fx->fa2 * f_ic1[ch] + fx->fa3 * v3;
+        f_ic1[ch] = 2.f * v1 - f_ic1[ch];
+        f_ic2[ch] = 2.f * v2 - f_ic2[ch];
+        if (ch)
+            s->R = v2;
+        else
+            s->L = v2;
+    }
+}
+
+/* the effects, in the drone's order (engine_set_fx_order) */
+static inline void fx_chain(Fx *fx, FxFrame *s)
+{
+    float feed = 0.f; /* what the reverb hears of a delay just before it */
+    for (int k = 0; k < NDFX + 1; k++)
+        switch (fx_now[k]) {
+        case DFX_SYMP: fx_symp(fx, s); break;
+        case DFX_BODY: fx_body(fx, s); break;
+        case DFX_BINAURAL: fx_binaural(fx, s); break;
+        case DFX_DELAY: feed = fx_delay(fx, s); break;
+        case DFX_REVERB: fx_reverb(fx, s, k && fx_now[k - 1] == DFX_DELAY ? feed : 0.5f * (s->L + s->R)); break;
+        case DFX_TONE: fx_tone(fx, s); break;
+        }
+    if (fx_dip < 1.f || fx_going) /* the order changing: out, then in again */
+        s->L *= fx_dip, s->R *= fx_dip;
+}
+
+/* the loudness, the leveller and the fader; the strings' own lanes through the same (lanes: this frame's, or NULL) */
+static inline void fx_level(Fx *fx, FxFrame *s, const VoiceOut *vo, float *lanes)
+{
+    /* loudness, slowly: the average level held steady, so a quiet
+     * dark drone is lifted as much as a bright plucked one, without
+     * pumping on each pluck; silence (a stopped drone) is not lifted */
+    agc_ms += (0.5f * (s->L * s->L + s->R * s->R) - agc_ms) * fx->agc_k;
+    if (agc_ms > 1e-7f && s->play_n > 0.5f) {
+        float want = fminf(AGC_MAX, fmaxf(0.5f, AGC_TARGET / sqrtf(agc_ms)));
+        if (want < agc_g || !fx->agc_hold) /* held: it may turn down, never lift */
+            agc_g += (want - agc_g) * (want > agc_g ? fx->agc_up : fx->agc_down);
+    }
+    s->L *= agc_g;
+    s->R *= agc_g;
+    /* then peaks only turned down, a few ms ahead of time */
+    float pk = fmaxf(fabsf(s->L), fabsf(s->R));
+    lev_env = pk > lev_env ? pk : lev_env * fx->lev_rel;
+    float lev_t = fminf(1.f, LIM_CEIL / fmaxf(lev_env, 1e-6f));
+    lev_g += (lev_t - lev_g) * (lev_t < lev_g ? fx->lev_att : fx->lev_slow);
+    la_buf[0][la_w] = s->L;
+    la_buf[1][la_w] = s->R;
+    int la_r = la_w - fx->la_n;
+    if (la_r < 0)
+        la_r += LA_MAX;
+    int la_w_prev = la_w;
+    la_w = la_w + 1 < LA_MAX ? la_w + 1 : 0;
+    s->L = la_buf[0][la_r] * lev_g;
+    s->R = la_buf[1][la_r] * lev_g;
+
+    master_g += (fx->master_t - master_g) * fx->g_ramp;
+    s->L = softclip(s->L * master_g);
+    s->R = softclip(s->R * master_g);
+    if (lanes)
+        for (int k = 0; k < NS; k++) {
+            la_lane[k][la_w_prev] = vo->lane[k] * agc_g;
+            lanes[k] = softclip(la_lane[k][la_r] * lev_g * master_g);
+        }
+}
+
+/* for the meter and the log; returns the peak */
+static inline float fx_stats(const FxFrame *s)
+{
+    float a = fmaxf(fabsf(s->L), fabsf(s->R));
+    /* for the log */
+    stats.rms_acc += 0.5f * (s->L * s->L + s->R * s->R);
+    stats.clips += a > 0.98f;
+    stats.lev_acc += agc_g * lev_g;
+    if (agc_g * lev_g < stats.lev_min)
+        stats.lev_min = agc_g * lev_g;
+    return a;
+}
+
+/* a frame to the output */
+static inline void fx_out(Fx *fx, const FxFrame *s, const VoiceOut *vo, int16_t *out)
+{
+    /* to 16 bits with triangular dither, rounded: quiet tails fade
+     * into soft noise instead of grainy steps */
+    if (fx->clk_out) {
+        float mono_out = 0.5f * (s->L + s->R);
+        double ph = fmod(vo->phase * fx->clk_ppqn - fx->la_n / fx->clk_spp, 1.0);
+        int16_t c = vo->playing && (ph < 0.0 ? ph + 1.0 : ph) * fx->clk_spp < fx->clk_w ? 30400 : 0;
+        int16_t a16 = (int16_t)lrintf(fminf(1.02f, fmaxf(-1.02f, mono_out)) * 32000.f + dither());
+        out[0] = fx->clk_left ? c : a16;
+        out[1] = fx->clk_left ? a16 : c;
+        return;
+    }
+    /* held to 16 bits: past full scale a sample would wrap round to
+     * the other side, a loud click (the leveller should never let it) */
+    out[0] = (int16_t)lrintf(fminf(1.02f, fmaxf(-1.02f, s->L)) * 32000.f + dither());
+    out[1] = (int16_t)lrintf(fminf(1.02f, fmaxf(-1.02f, s->R)) * 32000.f + dither());
+}
+
+/* the sympathetic strings' meters */
+static void fx_symp_meter(int nsy)
+{
+    float smx = 0.f;
+    for (int k = 0; k < NSYMP; k++) {
+        symp_pk[k] = k < nsy ? sy[k].peak : 0.f;
+        sy[k].peak *= 0.5f;
+        if (symp_pk[k] > smx)
+            smx = symp_pk[k];
+    }
+    live.symp_meter = smx;
+}
+
 void engine_effects(const EngineBlock *b, int16_t *out) { engine_effects_lanes(b, out, NULL); }
 
 /* the strings' own lanes (lanes: NS a frame, or NULL): each string dry, through the mix's own leveller,
@@ -2490,328 +2874,32 @@ void engine_effects_lanes(const EngineBlock *b, int16_t *out, float *lanes)
 {
     flush_denormals();
     int frames = b->frames;
+    Fx fxs, *fx = &fxs;
     static float in_buf[IN_MAX];
-    float in_g = engine_input && engine_input_gain > 0.f && frames <= IN_MAX ? engine_input_gain : 0.f;
-    if (in_g > 0.f) {
+    fx->in_g = engine_input && engine_input_gain > 0.f && frames <= IN_MAX ? engine_input_gain : 0.f;
+    if (fx->in_g > 0.f) {
         int got = engine_input(in_buf, frames);
         for (int i = got < 0 ? 0 : got; i < frames; i++)
             in_buf[i] = 0.f;
     }
-    float verb_send = song.fx[FX_VSEND] / 100.f;
-    /* MASTER is a plain fader up to 80; above that it drives up to +14 dB
-     * into the soft clipper, trading clean peaks for loudness */
-    float m = song.gp[GP_MASTER] / 100.f;
-    float master_t = m <= 0.8f ? m * m * 1.3f : 0.832f * exp2f((m - 0.8f) * 12.f);
-    float g_ramp = 1.f / (0.02f * sr);
-    /* the gain comes down within the look-ahead (about 3 time constants)
-     * and climbs back slowly */
-    int la_n = engine_lookahead();
-    float lev_rel = expf(-1.f / (0.15f * sr)), lev_att = 1.f - expf(-3.f / la_n),
-          lev_slow = 1.f - expf(-1.f / (0.08f * sr));
-    float agc_k = 1.f - expf(-1.f / (1.0f * sr)), agc_up = 1.f - expf(-1.f / (3.f * sr)),
-          agc_down = 1.f - expf(-1.f / (0.4f * sr));
+    fx_levels(fx, b);
+    fx_clock(fx);
+    fx_set(fx, b);
+    fx_binaural_set(fx, b);
     float mm = 0.f;
-    float sps16 = sr * 15.f / bpm_f; /* samples per 16th */
-    /* MONO + CLOCK: the sound from the centre on one side, clock pulses on
-     * the other. The pulses go out la_n samples late, with the sound the
-     * look-ahead leveller holds back, so each lands on its beat. */
-    int clk_out = song.gp[GP_OUTPUT] == OUT_MONO_CLOCK, clk_left = song.gp[GP_CLKSIDE];
-    int clk_ppqn = ppqn_values[song.gp[GP_PPQN]];
-    double clk_spp = sr * 60.0 / (bpm_f * clk_ppqn); /* samples per clock pulse */
-    double clk_w = fmin(song.gp[GP_PULSE] * 0.001 * sr, clk_spp * 0.5);
-    float glide_samps = fmaxf(sps16 * glide_div16[song.gp[GP_GLIDE]], 0.01f * sr);
-    float dly_target = fminf(sps16 * dly_div16[song.fx[FX_DTIME]], DLY_MAX - 4.f);
-    float dly_fb = song.fx[FX_DFB] / 100.f, dly_mix_p = song.fx[FX_DMIX] / 100.f;
-    if (dly_time_cur <= 0.f)
-        dly_time_cur = dly_target;
-    int agc_hold = b->agc_hold;
-    float body_amt = song.fx[FX_BODY] / 100.f, bm_a1[NBODYMODE], bm_a2[NBODYMODE], bm_a3[NBODYMODE], bm_g[NBODYMODE];
-    if (body_amt > 0.f)
-        body_modes(body_blend, bm_a1, bm_a2, bm_a3, bm_g);
-    /* binaural: the beat in hertz; LOCK puts it on the nearest power-of-two
-     * multiple of the beat rate, so it pulses with the rhythm */
-    float bin_hz = beat_hz[song.fx[FX_BINBEAT]], bin_mix = song.fx[FX_BINDEPTH] / 100.f;
-    /* journeys: the beat glides down over minutes (alpha to theta, or theta
-     * to delta), the time counted while the drone plays */
-    if (song.fx[FX_BINLOCK] != bin_mode_was || song.fx[FX_BINBEAT] == 0) {
-        bin_mode_was = song.fx[FX_BINLOCK];
-        bin_journey_t = 0.0;
-    }
-    if (song.fx[FX_BINBEAT] && (song.fx[FX_BINLOCK] == BIN_AT || song.fx[FX_BINLOCK] == BIN_TD)) {
-        static const float from[2] = {10.f, 6.f}, to[2] = {6.f, 2.5f}, mins[2] = {10.f, 15.f};
-        int j = song.fx[FX_BINLOCK] - 2;
-        if (frames && b->v[0].playing)
-            bin_journey_t += frames / sr;
-        float u = fminf(1.f, (float)(bin_journey_t / (mins[j] * 60.f)));
-        bin_hz = from[j] * powf(to[j] / from[j], u);
-    }
-    else if (bin_hz > 0.f && song.fx[FX_BINLOCK] == 1) {
-        float bb = bpm_f / 60.f;
-        while (bb * 1.41421f < bin_hz)
-            bb *= 2.f;
-        while (bb > bin_hz * 1.41421f)
-            bb *= 0.5f;
-        bin_hz = bb;
-    }
-    live.bin_hz = bin_hz;
-    int ombak = song.fx[FX_BINLOCK] == BIN_OMBAK;
-    float bin_dc = cosf(3.14159265f * bin_hz / sr), bin_ds = sinf(3.14159265f * bin_hz / sr); /* half the beat per ear */
-    {
-        float mag = sqrtf(bin_c * bin_c + bin_s * bin_s); /* keep the phasor exactly round */
-        if (mag > 0.f)
-            bin_c /= mag, bin_s /= mag;
-    }
-    float bin_lk = 1.f - expf(-6.2831853f * 1000.f / sr);
-    /* reverb: TIME sets the decay (0.5 .. 10 s), TONE the damping */
-    float fdn_g[FDN], fdn_damp = verb_set(fdn_g, song.fx[FX_VTIME], song.fx[FX_VTONE], sr);
-    float mod_inc = 6.2831853f * 0.13f / sr;
-    /* sympathetic strings: their loop, level and place */
-    int nsy = b->nsy;
-    float sy_rho = 0.97f + 0.0295f * sqrtf(song.fx[FX_SRING] / 100.f);
-    float sy_gain = nsy ? song.fx[FX_SLEVEL] / 100.f * 2.5f / sqrtf((float)nsy) : 0.f;
-    float sy_drive = 0.02f, sy_pl[NSYMP], sy_pr[NSYMP];
-    for (int k = 0; k < NSYMP; k++) { /* spread alternately left and right, wider up the set */
-        float pan = clk_out ? 0.f : (k & 1 ? 1.f : -1.f) * (0.25f + 0.6f * (float)k / NSYMP);
-        sy_pl[k] = 1.f - pan, sy_pr[k] = 1.f + pan;
-    }
-
     for (int n0 = 0; n0 < frames; n0 += SUB) {
         int nn = frames - n0 < SUB ? frames - n0 : SUB;
-        const SubMod *sm = &b->m[n0 / SUB];
-        float cut = 60.f * powf(300.f, song.gp[GP_CUTOFF] / 100.f) * exp2f(sm->cut);
-        float fg = tanf(3.14159265f * fminf(fmaxf(cut, 30.f), 0.45f * sr) / sr), fk = 1.2f;
-        float fa1 = 1.f / (1.f + fg * (fg + fk)), fa2 = fg * fa1, fa3 = fg * fa2;
-        if (fx_going) { /* a new order: 10 ms out, changed in the silence, 10 ms in */
-            fx_dip -= nn / (0.01f * sr);
-            if (fx_dip <= 0.f)
-                fx_dip = 0.f, fx_take(__atomic_load_n(&fx_want, __ATOMIC_RELAXED)), fx_going = 0;
-        }
-        else if (fx_dip < 1.f)
-            fx_dip = fminf(1.f, fx_dip + nn / (0.01f * sr));
-        else if (fx_have != __atomic_load_n(&fx_want, __ATOMIC_RELAXED))
-            fx_going = 1;
-        if (body_amt > 0.f) { /* BLEND and the LFO on it, eased over about 30 ms */
-            float to = clampf(song.fx[FX_BBLEND] / 100.f + sm->body, 0.f, 1.f), d = to - body_blend;
-            if (d != 0.f) {
-                body_blend = fabsf(d) < 0.0005f ? to : body_blend + d * (1.f - expf(-nn / (0.03f * sr)));
-                body_modes(body_blend, bm_a1, bm_a2, bm_a3, bm_g);
-            }
-        }
-        float dly_mix = dly_mix_p * sm->dly, vsend = verb_send * sm->verb;
-        float fdn_mv = 8.f * sinf(verb.mod); /* the reverb's slow wobble, once a sub-block */
-        float sy_dD[NSYMP];
-        for (int k = 0; k < nsy; k++) {
-            Symp *q = &sy[k];
-            float target = sm->sy_target[k];
-            if (!q->set) {
-                q->midi = target;
-                q->set = 1;
-            }
-            else
-                q->midi += (target - q->midi) * (1.f - expf(-4.f * nn / glide_samps));
-            float hz = fmaxf(30.f, fminf(midi_hz(q->midi), sr / 8.f));
-            q->D = fmaxf(2.f, fminf(sr / hz - 1.f, SB - 3.f)); /* the lowpass adds about a sample */
-            if (q->D_cur <= 0.f)
-                q->D_cur = q->D;
-            sy_dD[k] = (q->D - q->D_cur) / nn;
-        }
-
+        fx_sub(fx, &b->m[n0 / SUB], nn);
         for (int n = n0; n < n0 + nn; n++) {
             const VoiceOut *vo = &b->v[n];
-            float L = vo->L, R = vo->R, bridge_n = vo->br, play_n = vo->play;
-            float xin = in_g > 0.f ? in_buf[n] * in_g : 0.f; /* INPUT: to the effects only */
-
-            /* the effects, in the drone's order (engine_set_fx_order) */
-            float feed = 0.f; /* what the reverb hears of a delay just before it */
-            for (int k_ = 0; k_ < NDFX + 1; k_++)
-                switch (fx_now[k_]) {
-                case DFX_SYMP: {
-                    /* the sympathetic strings hear the bridge, spread across the
-                     * stereo field, and go to the reverb a little more */
-                    if (nsy) {
-                        float sl = 0.f, sr_ = 0.f;
-                        for (int k = 0; k < nsy; k++) {
-                            Symp *q = &sy[k];
-                            q->D_cur += sy_dD[k];
-                            float rp = ring_back(q->w - q->D_cur, SB);
-                            int ri = (int)rp, rj = ri + 1 < SB ? ri + 1 : 0;
-                            float y = q->buf[ri] + (q->buf[rj] - q->buf[ri]) * (rp - ri);
-                            q->lp += (y - q->lp) * 0.5f;
-                            q->buf[q->w] = softclip(in_g > 0.f ? q->lp * sy_rho + bridge_n * sy_drive + xin * 0.05f
-                                                               : q->lp * sy_rho + bridge_n * sy_drive);
-                            q->w = q->w + 1 < SB ? q->w + 1 : 0;
-                            sl += y * sy_pl[k];
-                            sr_ += y * sy_pr[k];
-                            float a = fabsf(y);
-                            if (a > q->peak)
-                                q->peak = a;
-                        }
-                        L += sl * sy_gain * play_n;
-                        R += sr_ * sy_gain * play_n;
-                    }
-                    break;
-                }
-                case DFX_BODY: {
-                    /* the body resonates under the strings */
-                    if (body_amt > 0.f)
-                        for (int ch = 0; ch < 2; ch++) {
-                            float x = ch ? R : L, bo = body_tick(body_ic[ch], x, bm_a1, bm_a2, bm_a3, bm_g);
-                            x = x * (1.f - 0.6f * body_amt) + bo * body_amt;
-                            if (ch)
-                                R = x;
-                            else
-                                L = x;
-                        }
-                    break;
-                }
-                case DFX_BINAURAL: {
-                    /* binaural: left a little down, right a little up, so every
-                     * partial of every string beats between the ears */
-                    if (bin_hz > 0.f) {
-                        float nc = bin_c * bin_dc - bin_s * bin_ds;
-                        bin_s = bin_s * bin_dc + bin_c * bin_ds;
-                        bin_c = nc;
-                        for (int ch = 0; ch < 2; ch++) {
-                            float x = shift_tick(&shift.c[ch], ch ? R : L, bin_lk, bin_c, ombak ? 0.f : ch ? -bin_s : bin_s, bin_mix);
-                            if (ch)
-                                R = x;
-                            else
-                                L = x;
-                        }
-                    }
-                    break;
-                }
-                case DFX_DELAY: {
-                    float post = 0.5f * (L + R);
-                    /* tempo delay, time slewed so tempo changes glide */
-                    dly_time_cur += (dly_target - dly_time_cur) * 0.0005f;
-                    /* the write position wrapped to the buffer first: a float can't
-                     * hold a sample count past 2^24 (5.8 minutes) to the sample */
-                    float rp = ring_back((float)(dly_w & (DLY_MAX - 1)) - dly_time_cur, DLY_MAX);
-                    uint32_t ri = (uint32_t)rp;
-                    float fr = rp - ri;
-                    float dl0 = dly[0][ri & (DLY_MAX - 1)] + (dly[0][(ri + 1) & (DLY_MAX - 1)] - dly[0][ri & (DLY_MAX - 1)]) * fr;
-                    float dr0 = dly[1][ri & (DLY_MAX - 1)] + (dly[1][(ri + 1) & (DLY_MAX - 1)] - dly[1][ri & (DLY_MAX - 1)]) * fr;
-                    dly_lp[0] += (dl0 - dly_lp[0]) * 0.5f;
-                    dly_lp[1] += (dr0 - dly_lp[1]) * 0.5f;
-                    if (in_g > 0.f) { /* the input echoes, but isn't heard dry */
-                        dly[0][dly_w & (DLY_MAX - 1)] = softclip(L + dly_lp[1] * dly_fb + xin * 0.7f);
-                        dly[1][dly_w & (DLY_MAX - 1)] = softclip(R + dly_lp[0] * dly_fb + xin * 0.7f);
-                    }
-                    else {
-                        dly[0][dly_w & (DLY_MAX - 1)] = softclip(L + dly_lp[1] * dly_fb); /* ping-pong */
-                        dly[1][dly_w & (DLY_MAX - 1)] = softclip(R + dly_lp[0] * dly_fb);
-                    }
-                    dly_w++;
-                    L += dl0 * dly_mix;
-                    R += dr0 * dly_mix;
-                    feed = post + (dl0 + dr0) * 0.5f * dly_mix;
-                    break;
-                }
-                case DFX_REVERB: {
-                    float wl = 0.f, wr = 0.f;
-                    verb.mod += mod_inc;
-                    if (verb.mod > 6.2831853f)
-                        verb.mod -= 6.2831853f;
-                    /* the reverb hears the sound after TONE, so a dark tone has dark echoes */
-                    float rin = (k_ && fx_now[k_ - 1] == DFX_DELAY ? feed : 0.5f * (L + R)) * vsend * VERB_IN * 1.4f;
-                    if (in_g > 0.f) /* the input into the reverb, at least a quarter send */
-                        rin += xin * fmaxf(vsend, 0.25f) * VERB_IN * 1.4f;
-                    verb_tick(&verb, rin, &wl, &wr, fdn_g, fdn_damp, fdn_mv);
-                    L += wl;
-                    R += wr;
-                    break;
-                }
-                case DFX_TONE: {
-                    /* master lowpass: 2-pole SVF with a little resonance */
-                    for (int ch = 0; ch < 2; ch++) {
-                        float x = ch ? R : L;
-                        float v3 = x - f_ic2[ch];
-                        float v1 = fa1 * f_ic1[ch] + fa2 * v3;
-                        float v2 = f_ic2[ch] + fa2 * f_ic1[ch] + fa3 * v3;
-                        f_ic1[ch] = 2.f * v1 - f_ic1[ch];
-                        f_ic2[ch] = 2.f * v2 - f_ic2[ch];
-                        if (ch)
-                            R = v2;
-                        else
-                            L = v2;
-                    }
-                    break;
-                }
-                }
-            if (fx_dip < 1.f || fx_going) /* the order changing: out, then in again */
-                L *= fx_dip, R *= fx_dip;
-
-            /* loudness, slowly: the average level held steady, so a quiet
-             * dark drone is lifted as much as a bright plucked one, without
-             * pumping on each pluck; silence (a stopped drone) is not lifted */
-            agc_ms += (0.5f * (L * L + R * R) - agc_ms) * agc_k;
-            if (agc_ms > 1e-7f && play_n > 0.5f) {
-                float want = fminf(AGC_MAX, fmaxf(0.5f, AGC_TARGET / sqrtf(agc_ms)));
-                if (want < agc_g || !agc_hold) /* held: it may turn down, never lift */
-                    agc_g += (want - agc_g) * (want > agc_g ? agc_up : agc_down);
-            }
-            L *= agc_g;
-            R *= agc_g;
-            /* then peaks only turned down, a few ms ahead of time */
-            float pk = fmaxf(fabsf(L), fabsf(R));
-            lev_env = pk > lev_env ? pk : lev_env * lev_rel;
-            float lev_t = fminf(1.f, LIM_CEIL / fmaxf(lev_env, 1e-6f));
-            lev_g += (lev_t - lev_g) * (lev_t < lev_g ? lev_att : lev_slow);
-            la_buf[0][la_w] = L;
-            la_buf[1][la_w] = R;
-            int la_r = la_w - la_n;
-            if (la_r < 0)
-                la_r += LA_MAX;
-            int la_w_prev = la_w;
-            la_w = la_w + 1 < LA_MAX ? la_w + 1 : 0;
-            L = la_buf[0][la_r] * lev_g;
-            R = la_buf[1][la_r] * lev_g;
-
-            master_g += (master_t - master_g) * g_ramp;
-            L = softclip(L * master_g);
-            R = softclip(R * master_g);
-            if (lanes)
-                for (int k = 0; k < NS; k++) {
-                    la_lane[k][la_w_prev] = vo->lane[k] * agc_g;
-                    lanes[NS * n + k] = softclip(la_lane[k][la_r] * lev_g * master_g);
-                }
-            float a = fmaxf(fabsf(L), fabsf(R));
-            if (a > mm)
-                mm = a;
-            /* for the log */
-            stats.rms_acc += 0.5f * (L * L + R * R);
-            stats.clips += a > 0.98f;
-            stats.lev_acc += agc_g * lev_g;
-            if (agc_g * lev_g < stats.lev_min)
-                stats.lev_min = agc_g * lev_g;
-            /* to 16 bits with triangular dither, rounded: quiet tails fade
-             * into soft noise instead of grainy steps */
-            if (clk_out) {
-                float mono_out = 0.5f * (L + R);
-                double ph = fmod(vo->phase * clk_ppqn - la_n / clk_spp, 1.0);
-                int16_t c = vo->playing && (ph < 0.0 ? ph + 1.0 : ph) * clk_spp < clk_w ? 30400 : 0;
-                int16_t a16 = (int16_t)lrintf(fminf(1.02f, fmaxf(-1.02f, mono_out)) * 32000.f + dither());
-                out[2 * n] = clk_left ? c : a16;
-                out[2 * n + 1] = clk_left ? a16 : c;
-                continue;
-            }
-            /* held to 16 bits: past full scale a sample would wrap round to
-             * the other side, a loud click (the leveller should never let it) */
-            out[2 * n] = (int16_t)lrintf(fminf(1.02f, fmaxf(-1.02f, L)) * 32000.f + dither());
-            out[2 * n + 1] = (int16_t)lrintf(fminf(1.02f, fmaxf(-1.02f, R)) * 32000.f + dither());
+            FxFrame s = {vo->L, vo->R, vo->br, vo->play, fx->in_g > 0.f ? in_buf[n] * fx->in_g : 0.f};
+            fx_chain(fx, &s);
+            fx_level(fx, &s, vo, lanes ? lanes + NS * n : NULL);
+            mm = fmaxf(mm, fx_stats(&s));
+            fx_out(fx, &s, vo, out + 2 * n);
         }
     }
-    {
-        float smx = 0.f;
-        for (int k = 0; k < NSYMP; k++) {
-            symp_pk[k] = k < nsy ? sy[k].peak : 0.f;
-            sy[k].peak *= 0.5f;
-            if (symp_pk[k] > smx)
-                smx = symp_pk[k];
-        }
-        live.symp_meter = smx;
-    }
+    fx_symp_meter(fx->nsy);
     live.master_meter = mm;
     stats.frames += frames;
     if (mm > stats.peak)
