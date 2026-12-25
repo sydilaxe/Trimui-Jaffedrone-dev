@@ -32,7 +32,9 @@ old SDL path (`audio_cb`): keep both working. MIDI is brickio's reader and its m
 the Miyoo version; keep `engine_render` and the split `engine_voices` / `engine_effects` the same sound,
 sample for sample (the harness checks "render split ... same sound 1"), and the strings' lanes
 (`engine_effects_lanes`) never change the mix ("multichannel lanes: the mix the same with them 1"). Nothing in the effects stage may
-feed back into the voices.
+feed back into the voices. `engine_voices` reads in steps: `voices_setup` (a block), `voices_mod` and `voices_tune` (every
+`SUB` samples), `voice_tick` (a sample of one voice; `string_tick` is the string), `voices_finish`. What they share is in
+`Voices` and each voice's `VoiceK`. Call `voice_tick` from one place only: from two, it isn't inlined and costs up to 8% more.
 
 A song is saved as JDS2 (`src/engine_song.c`): "JDS2" and chunks (an id, a length, the values); a reader
 starts from the defaults, takes what it knows and skips the rest. A new setting goes at the end of its enum
