@@ -4,6 +4,20 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**New in 1.5: singers**
+- **BASS, TENOR, SOPRANO, CHOIR and THROAT**, five sung voices on SOUND's VOICE row. They are modelled, not sampled: VOWEL slides
+  from OO to EE, HEAD sets the size of the head, RASP growls an octave below, and THROAT is overtone singing.
+- An LFO's **TO** has VOWEL, which moves every singer's.
+
+**Also in 1.5**
+- **START + R1 records** what you hear to `rec/JAFFEDRONE_001.wav` and on, from the next bar line. RECORD on the audio pop-up (hold
+  MENU) adds a file for each string.
+- **START + L1** taps the tempo, on every page.
+- **MIDI program changes** 1-10 load the presets 1-10 (`JD_MIDI_PROGRAM=0` in `launch.sh` ignores them).
+- **Fewer dropouts on some USB interfaces**: one that asks for more sound than it sends (a 1010music bluebox, for one) no longer
+  runs the output dry (BrickIO 0.9.7).
+- The manual has a readable picture of each page, and is corrected where it had fallen behind.
+
 **New in 1.4: your own tuning**
 - **A on SCALE** (COMPOSE or SONG) opens the new TUNING page: every note of the scale in cents, moved by a cent, a tenth, or to the
   nearest pure interval. 2 to 12 notes, and an octave that can be stretched. It is saved in the song and its presets.

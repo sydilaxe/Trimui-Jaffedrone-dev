@@ -338,9 +338,9 @@ def build(out):
     # -------------------------------------------------- getting started
     s += [Paragraph("Getting started", H1),
           side(Brick("splash", {"START": 1, "L1": 2, "R1": 2, "MENU": 3}),
-               Paragraph("Jaffedrone is a drone of five voices: strings that are bowed and plucked, or wind "
-                         "voices that are blown and tongued, tuned to a scale and moving through chords. Each "
-                         "voice has its own rhythm, or you play it by hand.", P),
+               Paragraph("Jaffedrone is a drone of five voices, tuned to a scale and moving through chords. Each can "
+                         "be a string, bowed and plucked; a wind, blown and tongued; a gong, bowl or other struck "
+                         "body; or a singer. Each has its own rhythm, or you play it by hand.", P),
                Paragraph("Install", H2),
                Paragraph("Jaffedrone runs on MustardOS. Copy <b>Jaffedrone-mustardos-brick.muxapp</b> (TrimUI "
                          "Brick and Brick Hammer) or <b>Jaffedrone-mustardos-brickpro.muxapp</b> (Brick Pro: it adds "
@@ -369,22 +369,25 @@ def build(out):
                       (num(3), B("MENU"), "leave the app")], widths=(9 * mm, 30 * mm, None)),
                Spacer(1, 6),
                Paragraph("Listen on headphones for the deepest low end and for binaural beats; the speaker "
-                         "plays little below about 200 Hz.", SMALL))]
+                         "plays little below about 200 Hz.", SMALL)), PageBreak()]
 
     # -------------------------------------------------- the seven pages
-    s += [Paragraph("The seven pages", H2)]
-    thumbs = [("play", "PLAY: the strings and their rhythms"), ("rhythm", "RHYTHM: the rings to the number, "
-              "and how they move"), ("wind_sound", "SOUND: each voice's tone"),
-              ("compose", "COMPOSE: scale, chords, change"), ("mix", "MIX: levels and effects"),
-              ("song", "SONG: presets, chord memory, key"), ("midi", "MIDI: channels, keys, clock, CC map")]
-    cells = []
-    for name, cap in thumbs:
-        cells.append([ImageFlow(name, 70), Paragraph(cap, CAP)])
-    t = Table([[c[0] for c in cells], [c[1] for c in cells]], colWidths=[74] * 7)
-    t.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("LEFTPADDING", (0, 0), (-1, -1), 2),
-                           ("RIGHTPADDING", (0, 0), (-1, -1), 2)]))
-    s += [t, Paragraph(B("R1") + " moves right along the tabs at the top, " + B("L1") + " left, on every "
-                       "page (round from MIDI to PLAY).", SMALL), PageBreak()]
+    s += [Paragraph("The seven pages", H1),
+          Paragraph(B("R1") + " moves right along the tabs at the top, " + B("L1") + " left, on every page (round "
+                    "from MIDI to PLAY).", P)]
+    thumbs = [("play", "<b>PLAY</b>: the strings and their rhythms"),
+              ("rhythm", "<b>RHYTHM</b>: the rings to the number, and how they move"),
+              ("wind_sound", "<b>SOUND</b>: each voice's instrument and tone"),
+              ("compose", "<b>COMPOSE</b>: scale, chords, tempo, LFOs"),
+              ("mix", "<b>MIX</b>: levels, AURA and effects"),
+              ("song", "<b>SONG</b>: presets, chord memory, key, output"),
+              ("midi", "<b>MIDI</b>: channels, keys, clock, CC map")]
+    cells = [[ImageFlow(name, 172), Paragraph(cap, CAP)] for name, cap in thumbs]
+    cells += [""] * (-len(cells) % 3)
+    t = Table([cells[k:k + 3] for k in range(0, len(cells), 3)], colWidths=[178] * 3)
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 2),
+                           ("RIGHTPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 10)]))
+    s += [t, PageBreak()]
 
     # -------------------------------------------------- PLAY: rings
     s += [Paragraph("PLAY: the rhythm rings", H1),
@@ -430,7 +433,7 @@ def build(out):
                     + B("B") + " / " + B("X") + " (or " + B("Y") + ", the dice) move the second: while "
                     + B("R2") + " is held the page shows every pair's second. The footer names both; a message "
                     "takes its place for a moment.", P),
-          Table([[ImageFlow("rhythm", 240), ImageFlow("rhythm_pair", 240)],
+          Table([[ImageFlow("rhythm", 185), ImageFlow("rhythm_pair", 185)],
                  [Paragraph("RHYTHM: RATE, then the PLUCK ring, the BOW ring and the GROOVE. Under PLUCK and BOW each "
                             "string's pattern as it plays: a block a pulse, a line a rest, grey when it is off.", SMALL),
                   Paragraph(B("R2") + " held on string 1's pattern: STEPS shown, the footer says what each "
@@ -558,7 +561,7 @@ def build(out):
                       (num(5), B("L2"), "tapped: pluck the string (to hear a change)")], widths=(9 * mm, 20 * mm, None)),
                Paragraph("SOUND", H2),
                Paragraph("The <b>VOICE</b> row makes each column a <b>STRING</b>, one of seven winds (LIP, "
-                         "REED, DOUBLE, FLUTE, FREE, RECORDER, BANSURI) one of twelve struck voices or one of five singers (see "
+                         "REED, DOUBLE, FLUTE, FREE, RECORDER, BANSURI), one of twelve struck voices or one of five singers (see "
                          "Struck voices and Sung voices). " + B("R2") + " + " + B("B") + " / " + B("X") + " on VOICE jumps to "
                          "the previous / next family; " + B("B") + " / " + B("X") + " alone step one at a time. "
                          "The rows below follow the voice. Six rows hold its ten settings: two of them share a "
@@ -808,7 +811,12 @@ def build(out):
                       (num(3), B("A"), "on the map: learn the entry's CC again (move a knob)"),
                       (num(4), B("R2") + " + " + B("Y"), "on the map: forget the entry"),
                       (num(5), B("START") + " + " + B("B"), "MIDI learn, on any page's selected control; again "
-                                                             "to cancel")], widths=(9 * mm, 26 * mm, None))),
+                                                             "to cancel")], widths=(9 * mm, 26 * mm, None)),
+               Spacer(1, 6),
+               Paragraph("Each key sounds its voice (its instrument and SOUND settings, level and pan) at its own "
+                         "pitch on one of eight key voices beside the strings, so the drone and the song are "
+                         "untouched and a muted string still plays from the keys. A voice plays four keys at once; a "
+                         "fifth takes the place of its key held longest.", SMALL)),
           table([("VOICE 1-5", "each voice's own channel (OFF, or 1-16): its keys, and its CCs, come on it"),
                  ("OUT 1-5", "NOTE OUT, under each voice: OFF (the default), or the channel its ring hits "
                              "are sent on as notes (below, MIDI out)"),
@@ -827,23 +835,13 @@ def build(out):
                  ("SHIFT", "every key moved, -24 to +24 semitones"),
                  ("SNAP", "SCALE: each key moves to the nearest note of the song's scale and root"),
                  ("POLY", "how many keys a voice plays at once, 1 to 4 (at 1, each key takes the last's place)"),
-                 ("CLOCK IN", "MIDI CLOCK: ON follows a clock that comes in; OFF ignores it"),
-                 ("CLOCK OUT", "ON sends clock while the drone plays (with CLOCK IN on, until one comes in); "
-                               "OFF sends none"),
-                 ("START IN", "ON starts, stops and places the drone with the clock's START, STOP, CONTINUE "
-                              "and song position; OFF keeps the clock's tempo only, so you start and stop it"),
-                 ("START OUT", "ON sends START and STOP with the clock; OFF sends the clock alone"),
-                 ("IN DIV", "the drone at a ratio of the clock coming in, 1/4 to x4 (1/2: half time)"),
-                 ("OUT DIV", "the clock sent at a ratio of the drone's tempo, 1/4 to x4 (x2: double time)"),
+                 ("MIDI CLOCK", "CLOCK IN and OUT, START IN and OUT, IN DIV and OUT DIV: see MIDI CLOCK on the "
+                                "next page"),
                  ("CC MAP", "each CC and what it sets. Select any control on SOUND, COMPOSE, MIX or SONG, "
                             "press " + B("START") + " + " + B("B") + " and move a knob: that CC now sets it. A "
                             "voice's control moves the voice of the channel the CC comes on (the selected one "
                             "on the others). CCs 1, 64, 74, 91, 120 and 123 are fixed")],
                 widths=(24 * mm, None)),
-          Paragraph("Each key sounds its voice (its instrument and SOUND settings, level and pan) at its own "
-                    "pitch on one of eight key voices beside the strings, so the drone and the song are "
-                    "untouched and a muted string still plays from the keys. A voice plays four keys at once; a "
-                    "fifth takes the place of its key held longest.", SMALL),
           PageBreak()]
     s += [Paragraph("USB: MIDI and audio", H1),
           Paragraph("The Brick's USB-C port takes class-compliant MIDI and audio devices (through an OTG adapter "
@@ -1022,7 +1020,7 @@ def build(out):
                     "the song is not a step and stays.", P),
           Paragraph("What is copied follows the page: on RHYTHM the string's rings (their steps, pulses, "
                     "rotation, rate, chance, phase and length), on SOUND its voice and tone, on MIX its level, "
-                    "pan, gate, release, accent and LISTEN, and elsewhere everything but its note and fine tuning. Paste is one step to undo.", P),
+                    "pan, gate, attack, release, accent and AURA, and elsewhere everything but its note and fine tuning. Paste is one step to undo.", P),
           PageBreak()]
     # -------------------------------------------------- recording, tap tempo
     s += [Paragraph("Record, and tap the tempo", H1),
@@ -1051,7 +1049,7 @@ def build(out):
                       (B("L1") + " / " + B("R1"), "previous / next page"),
                       (B("START") + " + " + B("A"), "PLAY MODE: RINGS / LATCH"),
                       (B("START") + " + " + B("L1") + " / " + B("R1"), "tap the tempo / record, and end it"),
-                      ("LATCH " + B("B") + " / " + B("Y") + B("X"), "harmonic (held) / bow attack"),
+                      ("LATCH " + B("B") + " / " + B("Y") + " " + B("X"), "harmonic (held) / bow attack"),
                       (B("START") + " + " + B("SELECT"), "the log: OFF / BASIC / DETAIL"),
                       (B("START") + " + " + B("B"), "MIDI learn the selected control"),
                       (B("START") + " + " + B("X"), "help on the selected control"),
