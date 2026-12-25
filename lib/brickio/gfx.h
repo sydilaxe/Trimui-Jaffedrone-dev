@@ -1,4 +1,8 @@
-/* Minimal software renderer into a 640x480 XRGB8888 buffer. */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Drawing (part of brickio): fills, discs, rings, lines, shapes and text into the app's own 640 x 480 XRGB8888
+ * buffer, for the apps that draw their screen themselves. Everything is clipped to the screen; colours are 0xRRGGBB.
+ * Text is Noto Sans Mono Bold in two sizes (gfx_font.h), ASCII 32 to 126, others as '?'. No SDL, no memory of its
+ * own but the target's address and the font's row table. One thread only. */
 #pragma once
 #include <stdint.h>
 
