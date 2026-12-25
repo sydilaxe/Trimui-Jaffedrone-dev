@@ -47,6 +47,9 @@ typedef struct {
 } UiRouteNow;
 void ui_route_open(int on);
 int ui_route_is_open(void);
+int ui_voices_open(void);  /* the pop-ups that choose by ear (ui_pick.c): VOICES over SOUND, */
+int ui_rhythms_open(void); /* RHYTHMS over RHYTHM, */
+int ui_pick_open(void);    /* either */
 int ui_tune_is_open(void); /* the TUNING page (ui_tune.c), over whatever page shows until MENU */
 void ui_route_now(const UiRouteNow *n);
 const char *ui_route_preset_name(void); /* or CUSTOM */

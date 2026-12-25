@@ -335,6 +335,14 @@ int engine_latch_state(int v); /* LATCH: how voice v (a string or a key voice) d
 void engine_next_chord(void);  /* the next chord of the progression */
 void engine_set_scale(int sc); /* retune: each string moves to the nearest degree */
 void engine_euclid_random(int s, int ring); /* a new simple rhythm for one ring */
+/* where every ring is in its pattern (a ring keeps its own place through a rate change): kept, and put back, or with
+ * NULL all lined up on the bar, as START does. With the sound held (ui_lock) */
+typedef struct {
+    int64_t off[NS][NRING];
+    int div[NS][NRING], phase[NS][NRING];
+} RingPlaces;
+void engine_rings_keep(RingPlaces *p);
+void engine_rings_put(const RingPlaces *p);
 int engine_ring_rate(int s, int ring); /* the rate ring plays at (the bow's own, or RATE) */
 /* the Brick Pro's stick, scrubbing: ring turned on (or back) this many steps while held; 0 lets it spring back */
 void engine_scrub(int s, int ring, int steps);

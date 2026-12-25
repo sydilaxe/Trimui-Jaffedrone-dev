@@ -61,6 +61,14 @@ void tune_open(void);
 void tune_button(int b, int repeat);
 void tune_draw(void);
 const char *tune_help(char *name, int n);
+/* the VOICES and RHYTHMS pop-ups (ui_pick.c) */
+void voices_open(int s);
+void rhythms_open(void);
+void pick_close(void);
+void pick_button(int b, int repeat);
+void pick_tick(int ms);
+void pick_draw(void);
+const char *pick_help(char *name, int n);
 void scale_wheel(float cx, float cy, float r, int mark);
 void undo_before(void);
 void undo_after(int key);
@@ -140,6 +148,7 @@ extern int slots_read;
 #define PRESET_NAME (NP_NAME_MAX + 1)
 extern char preset_name[NPRESET][PRESET_NAME]; /* "" for none */
 void preset_load(int i);
+void preset_save(int i);
 extern int chain_bars[NPRESET], chain_on, chain_cur; /* the preset chain (ui.c) */
 int chain_bar_count(int k);
 int chain_bar_now(void);
