@@ -1729,47 +1729,66 @@ void engine_block_free(EngineBlock *b)
     free(b);
 }
 
-void engine_voices(EngineBlock *b, int frames)
+/* a voice's settings for a block, worked out once from its controls (dD, dl and the undertones' once a SUB) */
+typedef struct {
+    float midi;                                /* its note, before the glide */
+    float lp_k, rho, harm_n, stiff_a, pos_f;   /* the string's loop */
+    float bow_k, bow_amp, bow_col, pk_col, pk_gain;
+    float buzz_th, buzz_k, fold_g;
+    float gate_d, hand_t;                      /* how far its bow gates it; where its hand gate is heading */
+    float sb_k, sb_a1[2], sb_amp[2];           /* its undertones */
+    float dD, dl;                              /* its delay and level, a step a sample */
+    float peak, meter;                         /* its loudest this block, as mixed and as played */
+    int latch;                                 /* it drones by its latch (LATCH, or a key's own) */
+    int blown, struck;                         /* wv or perc_k makes it, not a string */
+    WindVoice wv;
+} VoiceK;
+static PercVoice perc_k[NV]; /* kept: the modes are worked out again only on a change */
+static int played[NV][NSP];  /* the voices' controls as played: the song, and the right stick (or MIDI) on top */
+
+/* what every voice shares for a block */
+typedef struct {
+    int frames, mono, clk_out, latch_mode, nsy;
+    int agc_hold; /* LATCH: see latch_fading */
+    const Scale *sc;
+    float drift_amt, sps16, glide_samps;
+    float play_t, g_ramp, att_k, rel_k, hand_k, hand_rel;
+    float couple;              /* COUPLE: how much of the bridge each string hears */
+    int air_on, air_d[NS][NS]; /* AIR: how long each voice's sound takes to reach each other, */
+    float air_g[NS][NS];       /* and how faint it has grown */
+    const int *sdiv;           /* the undertones: which divisions, how long they ring, how loud */
+    float sub_r, sb_a2, sub_g;
+    float m_lvl, m_pitch, m_bow, m_vow; /* the LFOs on the voices, once a SUB */
+    VoiceK v[NV];
+} Voices;
+
+/* the key voices draw their own random numbers: once before them and once after */
+static void rng_swap(void)
 {
-    flush_denormals();
-    if (frames > b->cap)
-        frames = b->cap;
-    b->frames = frames;
-    float drift_amt = song.gp[GP_DRIFT] / 100.f;
-    float play_t = live.playing ? 1.f : 0.f;
-    float g_ramp = 1.f / (0.02f * sr);
-    /* ATTACK and RELEASE: the drone fades in and out with START */
-    float att_k = 1.f - expf(-3.f / (fade_secs(song.gp[GP_ATTACK]) * sr));
-    float rel_k = 1.f - expf(-3.f / (fade_secs(song.gp[GP_RELEASE]) * sr));
-    float meter[NS] = {0};
-    int mono = song.gp[GP_MODE] == MODE_MONO;
-    float sps16 = sr * 15.f / bpm_f; /* samples per 16th */
-    int clk_out = song.gp[GP_OUTPUT] == OUT_MONO_CLOCK;
-    /* GLIDE OFF still slides over ~10 ms, so a jump never clicks */
-    float glide_samps = fmaxf(sps16 * glide_div16[song.gp[GP_GLIDE]], 0.01f * sr);
-    int latch_mode = song.gp[GP_PLAYMODE] == PLAY_LATCH;
-    /* LATCH: while a string fades over its RELEASE, or when every string
-     * has been let go, the leveller must not lift the sound back up, or a
-     * long release would never die away */
-    int agc_hold = 0;
-    if (latch_mode) {
-        int any_on = 0, fading = 0;
-        for (int s = 0; s < NV; s++) {
-            if (str[s].latched)
-                any_on = 1;
-            else if (str[s].bow_env > 0.002f)
-                fading = 1;
-        }
-        agc_hold = !any_on || fading;
+    uint32_t r = rng;
+    rng = rng_k, rng_k = r;
+}
+
+/* LATCH: while a string fades over its RELEASE, or when every string
+ * has been let go, the leveller must not lift the sound back up, or a
+ * long release would never die away */
+static int latch_fading(void)
+{
+    int any_on = 0, fading = 0;
+    for (int s = 0; s < NV; s++) {
+        if (str[s].latched)
+            any_on = 1;
+        else if (str[s].bow_env > 0.002f)
+            fading = 1;
     }
-    b->agc_hold = agc_hold;
-    /* COUPLE: how much of the bridge each string hears */
-    float couple = song.fx[FX_SYMP] / 100.f;
-    couple = couple * couple * 0.012f;
-    /* AIR: where each voice stands (PAN across 3 m, the voices a little
-     * apart in depth), how long the others' sound takes to reach it and how
-     * faint it has grown */
-    /* from the song: AIR's amount, and which voices listen */
+    return !any_on || fading;
+}
+
+/* AIR: where each voice stands (PAN across 3 m, the voices a little
+ * apart in depth), how long the others' sound takes to reach it and how
+ * faint it has grown */
+static void air_setup(Voices *vs)
+{
     engine_air = song.fx[FX_AIR] / 100.f;
     engine_listen = 0;
     int hearing = 0; /* anyone who hears */
@@ -1777,509 +1796,520 @@ void engine_voices(EngineBlock *b, int frames)
         engine_listen |= (song.sp[a][SP_LISTEN] == AIR_LISTENS) << a;
         hearing |= song.sp[a][SP_LISTEN] == AIR_LISTENS || song.sp[a][SP_LISTEN] == AIR_BOTH;
     }
-    int air_on = engine_air > 0.f && hearing;
-    int air_d[NS][NS];
-    float air_g[NS][NS];
-    if (air_on)
-        for (int a = 0; a < NS; a++)
-            for (int b_ = 0; b_ < NS; b_++) {
-                float dx = clk_out ? 0.f : (song.sp[a][SP_PAN] - song.sp[b_][SP_PAN]) / 50.f * 1.5f, dz = 0.4f + 0.25f * abs(a - b_);
-                float d = sqrtf(dx * dx + dz * dz);
-                air_d[a][b_] = (int)(d / 343.f * sr) + 1;
-                if (air_d[a][b_] > AIRN - 1)
-                    air_d[a][b_] = AIRN - 1;
-                air_g[a][b_] = engine_air_hears(a, b_) ? engine_air * 0.4f / d : 0.f;
-            }
+    vs->air_on = engine_air > 0.f && hearing;
+    if (!vs->air_on)
+        return;
+    for (int a = 0; a < NS; a++)
+        for (int b_ = 0; b_ < NS; b_++) {
+            float dx = vs->clk_out ? 0.f : (song.sp[a][SP_PAN] - song.sp[b_][SP_PAN]) / 50.f * 1.5f, dz = 0.4f + 0.25f * abs(a - b_);
+            float d = sqrtf(dx * dx + dz * dz);
+            vs->air_d[a][b_] = (int)(d / 343.f * sr) + 1;
+            if (vs->air_d[a][b_] > AIRN - 1)
+                vs->air_d[a][b_] = AIRN - 1;
+            vs->air_g[a][b_] = engine_air_hears(a, b_) ? engine_air * 0.4f / d : 0.f;
+        }
+}
 
-    /* static per-string settings for this block */
-    float lp_k[NV], rho[NV], bow_amp[NV], bow_col[NV], base_midi[NV], fold_g[NV], stiff_a[NV], pos_f[NV];
-    float buzz_th[NV], buzz_k[NV], bow_k[NV], pk_col[NV], pk_gain[NV];
-    const Scale *sc = cur_scale();
+/* what every voice shares, from the song's controls */
+static void voices_shared(Voices *vs, int frames)
+{
+    vs->frames = frames;
+    vs->drift_amt = song.gp[GP_DRIFT] / 100.f;
+    vs->play_t = live.playing ? 1.f : 0.f;
+    vs->g_ramp = 1.f / (0.02f * sr);
+    /* ATTACK and RELEASE: the drone fades in and out with START */
+    vs->att_k = 1.f - expf(-3.f / (fade_secs(song.gp[GP_ATTACK]) * sr));
+    vs->rel_k = 1.f - expf(-3.f / (fade_secs(song.gp[GP_RELEASE]) * sr));
+    vs->mono = song.gp[GP_MODE] == MODE_MONO;
+    vs->sps16 = sr * 15.f / bpm_f; /* samples per 16th */
+    vs->clk_out = song.gp[GP_OUTPUT] == OUT_MONO_CLOCK;
+    /* GLIDE OFF still slides over ~10 ms, so a jump never clicks */
+    vs->glide_samps = fmaxf(vs->sps16 * glide_div16[song.gp[GP_GLIDE]], 0.01f * sr);
+    vs->latch_mode = song.gp[GP_PLAYMODE] == PLAY_LATCH;
+    vs->agc_hold = vs->latch_mode && latch_fading(); /* (before the voices are set up: that stops a listener's bow) */
+    /* COUPLE: how much of the bridge each string hears */
+    vs->couple = song.fx[FX_SYMP] / 100.f;
+    vs->couple = vs->couple * vs->couple * 0.012f;
     /* the hand bow is drawn slowly across the string: it swells over about
      * two seconds and lets go in about half a second */
-    float hand_k = 1.f - expf(-1.f / (0.6f * sr)), hand_rel = 1.f - expf(-1.f / (0.15f * sr));
-    /* undertones: which divisions, how long they ring, how loud */
+    vs->hand_k = 1.f - expf(-1.f / (0.6f * sr));
+    vs->hand_rel = 1.f - expf(-1.f / (0.15f * sr));
+    vs->sc = cur_scale();
+    vs->nsy = song.fx[FX_SCOUNT];
     static const int sub_divs[NSUBDIV][2] = {{2, 0}, {3, 0}, {4, 0}, {2, 3}};
-    const int *sdiv = sub_divs[song.gp[GP_SUBDIV]];
-    float sub_g = song.gp[GP_SUB] / 100.f * 3.f;
-    float sub_r = expf(-1.f / ((0.06f + 1.5f * song.gp[GP_SUBRES] / 100.f) * sr));
-    float sb_a1[NV][2], sb_a2 = sub_r * sub_r, sb_amp[NV][2], sb_k[NV];
-    WindVoice wv[NV];
-    int wv_on[NV];
-    static PercVoice pv[NV]; /* kept: the modes are worked out again only on a change */
-    int pv_on[NV];
-    float harm_n[NV], gate_d[NV];
-    float vpk[NV] = {0}; /* each voice's loudest this block */
-    float ht[NV];        /* where each string's hand gate is heading (strings stopped, played by hand) */
-    uint32_t rng_keep = rng;
-    static int ep[NV][NSP]; /* the voices' controls as played: the song, and the right stick (or MIDI) on top */
-    played_params(ep);
+    vs->sdiv = sub_divs[song.gp[GP_SUBDIV]];
+    vs->sub_g = song.gp[GP_SUB] / 100.f * 3.f;
+    vs->sub_r = expf(-1.f / ((0.06f + 1.5f * song.gp[GP_SUBRES] / 100.f) * sr));
+    vs->sb_a2 = vs->sub_r * vs->sub_r;
+}
+
+/* voice s: how its hand touches and gates it */
+static void voice_touch(Voices *vs, VoiceK *vk, int s)
+{
+    int q = VSRC(s); /* a key voice: the string it sounds like */
+    const int *P = played[s];
+    vk->harm_n = P[SP_HARM] ? (float)(P[SP_HARM] + 1) : 0.f;
+    vk->hand_t = s < NS && (str[s].hand || str[s].latched || str[s].hand_hold) ? 1.f : 0.f;
+    if (str[s].over) /* touched by hand: the next harmonic up */
+        vk->harm_n = vk->harm_n > 0.f ? fminf(vk->harm_n + 1.f, 6.f) : 2.f;
+    vk->gate_d = vs->latch_mode ? 1.f : song.sp[q][SP_GATE] / 100.f; /* LATCH: the sound follows the latch */
+    if (s >= NS) /* a key voice: the key decides (a latch follows its bow; else its pluck rings on) */
+        vk->gate_d = str[s].klatch ? 1.f : 0.f;
+    if (s < NS && song.fx[FX_AIR] > 0 && song.sp[s][SP_LISTEN] == AIR_LISTENS)
+        vk->gate_d = 0.f; /* a listener is never played: nothing of its own to gate it */
+}
+
+/* voice s: its string, its bow and its colours from its controls */
+static void voice_setup(Voices *vs, VoiceK *vk, int s)
+{
+    const int *P = played[s];
+    String *st = &str[s];
+    st->drift_t -= vs->frames;
+    if (st->drift_t <= 0.f) {
+        st->drift_t = (1.f + 2.f * frand()) * sr;
+        st->drift_target = fnoise();
+    }
+    st->drift += (st->drift_target - st->drift) * 0.002f * vs->frames / 64.f;
+    float cents = P[SP_FINE] + st->drift * 25.f * vs->drift_amt;
+    int note = vs->mono ? played[0][SP_NOTE] : P[SP_NOTE];
+    if (s >= NS) /* a key voice: the key, with the voice's drift */
+        vk->midi = key_note[s] + st->drift * 0.25f * vs->drift_amt;
+    else
+        vk->midi = song.gp[GP_ROOT] + (deg_cents(vs->sc, note) + cents) / 100.f;
+    vk->lp_k = 0.08f + 0.9f * powf(P[SP_BRIGHT] / 100.f, 1.5f);
+    float d = P[SP_DECAY] / 100.f;
+    vk->rho = 0.85f + 0.14995f * powf(d, 0.35f);
+    vk->bow_amp = P[SP_BOW] / 100.f * 0.02f;
+    vk->bow_col = 0.05f + 0.5f * P[SP_BRIGHT] / 100.f;
+    vk->pk_col = 0.12f + 0.6f * P[SP_BRIGHT] / 100.f;
+    vk->pk_gain = 1.4f / sqrtf(vk->pk_col / (2.f - vk->pk_col)); /* make up the noise lowpass's loss */
+    /* BUZZ: a jawari-like bridge; past a threshold the string's swing
+     * is squashed, so a strong note buzzes and the buzz blooms and
+     * fades as it decays */
+    float bz = P[SP_BUZZ] / 100.f;
+    vk->buzz_th = 0.4f * (1.f - bz) * (1.f - bz) + 0.01f;
+    vk->buzz_k = bz > 0.f ? 40.f * bz : 0.f;
+    /* bow ring: the bow swells in and out over about half a step */
+    vk->latch = s < NS ? vs->latch_mode : st->klatch; /* a key voice latches on its own */
+    if (vk->latch) /* LATCH: the hand's latch holds the bow (see latch_k) */
+        st->bow_open = st->latched != LATCH_OFF;
+    else if (s >= NS) /* a key voice has no rings: only the key bows it */
+        st->bow_open = 0;
+    else if (!live.playing && play_g < 1e-4f) /* the drone stopped: its rings rest */
+        st->bow_open = 0;
+    else if (!P[SP_BON])
+        st->bow_open = 1;
+    if (LISTENING(st)) /* never played: it only hears */
+        st->bow_open = 0, st->hand = 0, st->bow_env = st->hand_env = 0.f, st->burst = 0, st->art_t = -1.f, st->hm_on = 0;
+    vk->bow_k = vk->latch ? latch_k(st, P, 0)
+                          : 1.f - expf(-1.f / fmaxf(0.2f * vs->sps16 * rate16(P[SP_RATE]), 0.03f * sr));
+    /* tone shapers: FOLD drives the output into a wavefolder, STIFF
+     * sets the allpass dispersion in the loop (inharmonic, bell-like),
+     * POS is the pick-position comb (0 = off, else 1 .. 50% along) */
+    vk->fold_g = P[SP_FOLD] / 100.f;
+    vk->stiff_a = P[SP_STIFF] / 100.f * 0.7f;
+    vk->pos_f = P[SP_POS] ? 0.005f + 0.495f * P[SP_POS] / 100.f : 0.f;
+}
+
+static void voices_setup(Voices *vs, int frames)
+{
+    voices_shared(vs, frames);
+    air_setup(vs);
+    played_params(played);
     for (int s = 0; s < NV; s++) {
-        int q = VSRC(s); /* a key voice: the string it sounds like */
-        harm_n[s] = ep[s][SP_HARM] ? (float)(ep[s][SP_HARM] + 1) : 0.f;
-        ht[s] = s < NS && (str[s].hand || str[s].latched || str[s].hand_hold) ? 1.f : 0.f;
-        if (str[s].over) /* touched by hand: the next harmonic up */
-            harm_n[s] = harm_n[s] > 0.f ? fminf(harm_n[s] + 1.f, 6.f) : 2.f;
-        gate_d[s] = latch_mode ? 1.f : song.sp[q][SP_GATE] / 100.f; /* LATCH: the sound follows the latch */
-        if (s >= NS) /* a key voice: the key decides (a latch follows its bow; else its pluck rings on) */
-            gate_d[s] = str[s].klatch ? 1.f : 0.f;
-        if (s < NS && song.fx[FX_AIR] > 0 && song.sp[s][SP_LISTEN] == AIR_LISTENS)
-            gate_d[s] = 0.f; /* a listener is never played: nothing of its own to gate it */
+        vs->v[s].peak = vs->v[s].meter = 0.f;
+        voice_touch(vs, &vs->v[s], s);
     }
     /* sympathetic strings: where they are tuned (they sound in engine_effects) */
-    int nsy = song.fx[FX_SCOUNT];
-    b->nsy = nsy;
-    if (nsy)
-        symp_tune(sc, nsy);
+    if (vs->nsy)
+        symp_tune(vs->sc, vs->nsy);
     for (int s = 0; s < NV; s++) {
-        if (s == NS) /* the key voices: their own random numbers */
-            rng_keep = rng, rng = rng_k;
-        if (s >= NS && !key_live[s])
-            continue;
-        const int *P = ep[s];
-        String *st = &str[s];
-        st->drift_t -= frames;
-        if (st->drift_t <= 0.f) {
-            st->drift_t = (1.f + 2.f * frand()) * sr;
-            st->drift_target = fnoise();
+        if (s == NS)
+            rng_swap();
+        if (s < NS || key_live[s])
+            voice_setup(vs, &vs->v[s], s);
+    }
+    rng_swap();
+}
+
+/* the LFOs, once a SUB: on the voices (vs), on the effects (sm) and on the rings' next steps */
+static void voices_mod(Voices *vs, SubMod *sm)
+{
+    double pos16 = engine_position();
+    float m_cut = 0.f, m_dly = 1.f, m_verb = 1.f, m_body = 0.f;
+    vs->m_lvl = 1.f, vs->m_pitch = 0.f, vs->m_bow = 1.f, vs->m_vow = 0.f;
+    mod_swing = mod_loose = mod_pulses = mod_rot = 0.f;
+    for (int l = 0; l < NLFO; l++) {
+        float v = lfo_value(l, pos16), depth = song.lfo[l][LP_DEPTH] / 100.f;
+        live.lfo_val[l] = v;
+        switch (song.lfo[l][LP_TARGET]) {
+        case LT_CUTOFF: m_cut += depth * 3.f * (v - 0.5f) * 2.f; break; /* octaves */
+        case LT_LEVEL: vs->m_lvl *= 1.f - depth * (1.f - v); break;
+        case LT_PITCH: vs->m_pitch += depth * (v - 0.5f) * 2.f; break; /* semitones */
+        case LT_BOW: vs->m_bow *= 1.f - depth * (1.f - v); break;
+        case LT_DELAY: m_dly *= 1.f - depth * (1.f - v); break;
+        case LT_VERB: m_verb *= 1.f - depth * (1.f - v); break;
+        case LT_SWING: mod_swing += depth * (v - 0.5f); break; /* (on the rings' next steps) */
+        case LT_LOOSE: mod_loose += depth * (v - 0.5f); break;
+        case LT_PULSES: mod_pulses += depth * (v - 0.5f); break;
+        case LT_ROTATE: mod_rot += depth * (v - 0.5f); break;
+        case LT_BODY: m_body += depth * (v - 0.5f); break;
+        case LT_VOWEL: vs->m_vow += depth * (v - 0.5f); break;
         }
-        st->drift += (st->drift_target - st->drift) * 0.002f * frames / 64.f;
-        float cents = P[SP_FINE] + st->drift * 25.f * drift_amt;
-        int note = mono ? ep[0][SP_NOTE] : P[SP_NOTE];
-        if (s >= NS) /* a key voice: the key, with the voice's drift */
-            base_midi[s] = key_note[s] + st->drift * 0.25f * drift_amt;
+    }
+    sm->cut = m_cut + ex_tone, sm->dly = m_dly, sm->verb = m_verb * (1.f + ex_space), sm->body = m_body;
+    for (int k = 0; k < vs->nsy; k++)
+        sm->sy_target[k] = song.gp[GP_ROOT] + (deg_cents(vs->sc, symp_deg[k]) + symp_fine[k]) / 100.f;
+}
+
+/* voice s for the next nn samples: its pitch, glided and moved, and what makes its sound tuned to it */
+static void voice_tune(Voices *vs, VoiceK *vk, int s, int nn)
+{
+    int q = VSRC(s);
+    String *st = &str[s];
+    const int *P = played[s];
+    /* portamento: a lag toward the target pitch that settles in
+     * about the GLIDE time (4 time constants) */
+    if (!st->midi_set) {
+        st->midi_cur = vk->midi;
+        st->midi_set = 1;
+    }
+    else
+        st->midi_cur += (vk->midi - st->midi_cur) * (1.f - expf(-4.f * nn / vs->glide_samps));
+    float vib = 0.f;
+    if (ex_vib[s] > 0.f) { /* MIDI vibrato: 5.5 Hz */
+        st->vib_ph += 5.5f * nn / sr;
+        st->vib_ph -= (float)(int)st->vib_ph;
+        vib = ex_vib[s] * sin01(st->vib_ph);
+    }
+    float hz = midi_hz(st->midi_cur + vs->m_pitch + ex_bend[s] + vib);
+    hz = fmaxf(20.f, fminf(hz, sr / 8.f));
+    /* a new kind of voice: the old one fades out first (20 ms), then
+     * what it left in the loop is cleared and the new one fades in,
+     * so a change never cuts the sound off with a click */
+    st->switching = song.sp[q][SP_VOICE] != st->voice_was;
+    if (st->switching && st->gain < 1e-3f) {
+        st->switching = 0;
+        st->voice_was = song.sp[q][SP_VOICE];
+        memset(st->buf, 0, sizeof st->buf);
+        memset(st->jet, 0, sizeof st->jet);
+        st->lp = st->env = st->dcx = st->dcy = st->odx = st->ody = st->lx1 = st->lx2 = st->lz1 = st->lz2 = 0.f;
+        st->tg = st->pr = st->chiff = st->corr = st->last_y = st->gain = 0.f;
+        st->ap[0][0] = st->ap[0][1] = st->ap[1][0] = st->ap[1][1] = 0.f;
+        st->burst = 0;
+        st->art_t = -1.f;
+        memset(st->zr, 0, sizeof st->zr);
+        memset(st->zi, 0, sizeof st->zi);
+        st->hm_on = 0;
+        memset(&st->sing, 0, sizeof st->sing);
+    }
+    vk->wv.sung = vkind(st->voice_was) == 3;
+    vk->blown = vkind(st->voice_was) == 1 || vk->wv.sung; /* the voice sounding now, until a change has faded */
+    vk->struck = vkind(st->voice_was) == 2;
+    if (vk->struck) {
+        float h = vk->latch ? fmaxf(st->hand_env, st->bow_env) : st->hand_env;
+        float bow = P[SP_BOW] / 100.f * fmaxf(st->bow_env, h) * vs->m_bow + 0.4f * h; /* the hand presses harder */
+        st->bow_env += ((float)st->bow_open - st->bow_env) * fminf(1.f, vk->bow_k * nn);
+        st->hand_env += (HAND_T(st) - st->hand_env) * fminf(1.f, (st->hand ? vs->hand_k : vs->hand_rel) * nn);
+        perc_setup(&perc_k[s], st, P, hz, bow);
+        st->f_sound = hz;
+    }
+    else if (vk->blown) {
+        if (vk->wv.sung)
+            sung_voice_setup(&vk->wv, st, P, hz, vs->sps16, vs->hand_rel, vs->m_vow, nn);
         else
-            base_midi[s] = song.gp[GP_ROOT] + (deg_cents(sc, note) + cents) / 100.f;
-        lp_k[s] = 0.08f + 0.9f * powf(P[SP_BRIGHT] / 100.f, 1.5f);
-        float d = P[SP_DECAY] / 100.f;
-        rho[s] = 0.85f + 0.14995f * powf(d, 0.35f);
-        bow_amp[s] = P[SP_BOW] / 100.f * 0.02f;
-        bow_col[s] = 0.05f + 0.5f * P[SP_BRIGHT] / 100.f;
-        pk_col[s] = 0.12f + 0.6f * P[SP_BRIGHT] / 100.f;
-        pk_gain[s] = 1.4f / sqrtf(pk_col[s] / (2.f - pk_col[s])); /* make up the noise lowpass's loss */
-        /* BUZZ: a jawari-like bridge; past a threshold the string's swing
-         * is squashed, so a strong note buzzes and the buzz blooms and
-         * fades as it decays */
-        float bz = P[SP_BUZZ] / 100.f;
-        buzz_th[s] = 0.4f * (1.f - bz) * (1.f - bz) + 0.01f;
-        buzz_k[s] = bz > 0.f ? 40.f * bz : 0.f;
-        /* bow ring: the bow swells in and out over about half a step */
-        int lm = s < NS ? latch_mode : st->klatch; /* a key voice latches on its own */
-        if (lm) /* LATCH: the hand's latch holds the bow (see latch_k) */
-            st->bow_open = st->latched != LATCH_OFF;
-        else if (s >= NS) /* a key voice has no rings: only the key bows it */
-            st->bow_open = 0;
-        else if (!live.playing && play_g < 1e-4f) /* the drone stopped: its rings rest */
-            st->bow_open = 0;
-        else if (!P[SP_BON])
-            st->bow_open = 1;
-        if (LISTENING(st)) /* never played: it only hears */
-            st->bow_open = 0, st->hand = 0, st->bow_env = st->hand_env = 0.f, st->burst = 0, st->art_t = -1.f, st->hm_on = 0;
-        bow_k[s] = lm ? latch_k(st, P, 0)
-                              : 1.f - expf(-1.f / fmaxf(0.2f * sps16 * rate16(P[SP_RATE]), 0.03f * sr));
-        /* tone shapers: FOLD drives the output into a wavefolder, STIFF
-         * sets the allpass dispersion in the loop (inharmonic, bell-like),
-         * POS is the pick-position comb (0 = off, else 1 .. 50% along) */
-        fold_g[s] = P[SP_FOLD] / 100.f;
-        stiff_a[s] = P[SP_STIFF] / 100.f * 0.7f;
-        pos_f[s] = P[SP_POS] ? 0.005f + 0.495f * P[SP_POS] / 100.f : 0.f;
+            wind_setup(&vk->wv, st, P, hz, vs->sps16, vs->hand_rel);
+        if (st->over_kick > 0)
+            st->over_kick -= nn;
+        vk->wv.base *= vs->m_bow;
+        if (st->D_cur <= 0.f)
+            st->D_cur = st->D;
     }
-    rng_k = rng, rng = rng_keep;
+    else {
+        st->f_sound = hz;
+        float lp_delay = (1.f - vk->lp_k) / vk->lp_k;
+        if (lp_delay > 6.f)
+            lp_delay = 6.f;
+        float ap_delay = vk->stiff_a > 0.f ? 2.f * (1.f - vk->stiff_a) / (1.f + vk->stiff_a) : 0.f;
+        st->D = fmaxf(3.f, fminf(sr / hz - lp_delay - ap_delay, DL_MAX - 4.f));
+        if (st->D_cur <= 0.f)
+            st->D_cur = st->D;
+    }
+    float l = P[SP_LEVEL] / 100.f;
+    st->lvl = l * l * vs->m_lvl;
+}
 
-    for (int n0 = 0; n0 < frames; n0 += SUB) {
-        int nn = frames - n0 < SUB ? frames - n0 : SUB;
-        SubMod *sm = &b->m[n0 / SUB];
-        /* modulation, once per sub-block */
-        double pos16 = engine_position();
-        float m_cut = 0.f, m_lvl = 1.f, m_pitch = 0.f, m_bow = 1.f, m_dly = 1.f, m_verb = 1.f, m_body = 0.f, m_vow = 0.f;
-        mod_swing = mod_loose = mod_pulses = mod_rot = 0.f;
-        for (int l = 0; l < NLFO; l++) {
-            float v = lfo_value(l, pos16), depth = song.lfo[l][LP_DEPTH] / 100.f;
-            live.lfo_val[l] = v;
-            switch (song.lfo[l][LP_TARGET]) {
-            case LT_CUTOFF: m_cut += depth * 3.f * (v - 0.5f) * 2.f; break; /* octaves */
-            case LT_LEVEL: m_lvl *= 1.f - depth * (1.f - v); break;
-            case LT_PITCH: m_pitch += depth * (v - 0.5f) * 2.f; break; /* semitones */
-            case LT_BOW: m_bow *= 1.f - depth * (1.f - v); break;
-            case LT_DELAY: m_dly *= 1.f - depth * (1.f - v); break;
-            case LT_VERB: m_verb *= 1.f - depth * (1.f - v); break;
-            case LT_SWING: mod_swing += depth * (v - 0.5f); break; /* (on the rings' next steps) */
-            case LT_LOOSE: mod_loose += depth * (v - 0.5f); break;
-            case LT_PULSES: mod_pulses += depth * (v - 0.5f); break;
-            case LT_ROTATE: mod_rot += depth * (v - 0.5f); break;
-            case LT_BODY: m_body += depth * (v - 0.5f); break;
-            case LT_VOWEL: m_vow += depth * (v - 0.5f); break;
-            }
+/* voice s's undertones, tuned to it */
+static void undertone_setup(const Voices *vs, VoiceK *vk, int s)
+{
+    float fv = fmaxf(str[s].f_sound, 20.f);
+    vk->sb_k = 1.f - expf(-6.2831853f * 1.3f * fv / sr);
+    for (int j = 0; j < 2; j++) {
+        if (!vs->sdiv[j]) {
+            vk->sb_a1[j] = vk->sb_amp[j] = 0.f;
+            continue;
         }
-        sm->cut = m_cut + ex_tone, sm->dly = m_dly, sm->verb = m_verb * (1.f + ex_space), sm->body = m_body;
-        for (int s = 0; s < NV; s++) {
-            if (s == NS)
-                rng_keep = rng, rng = rng_k;
-            if (s >= NS && !key_live[s])
-                continue;
-            int q = VSRC(s);
-            String *st = &str[s];
-            /* portamento: a lag toward the target pitch that settles in
-             * about the GLIDE time (4 time constants) */
-            if (!st->midi_set) {
-                st->midi_cur = base_midi[s];
-                st->midi_set = 1;
-            }
-            else
-                st->midi_cur += (base_midi[s] - st->midi_cur) * (1.f - expf(-4.f * nn / glide_samps));
-            float vib = 0.f;
-            if (ex_vib[s] > 0.f) { /* MIDI vibrato: 5.5 Hz */
-                st->vib_ph += 5.5f * nn / sr;
-                st->vib_ph -= (float)(int)st->vib_ph;
-                vib = ex_vib[s] * sin01(st->vib_ph);
-            }
-            float hz = midi_hz(st->midi_cur + m_pitch + ex_bend[s] + vib);
-            hz = fmaxf(20.f, fminf(hz, sr / 8.f));
-            /* a new kind of voice: the old one fades out first (20 ms), then
-             * what it left in the loop is cleared and the new one fades in,
-             * so a change never cuts the sound off with a click */
-            st->switching = song.sp[q][SP_VOICE] != st->voice_was;
-            if (st->switching && st->gain < 1e-3f) {
-                st->switching = 0;
-                st->voice_was = song.sp[q][SP_VOICE];
-                memset(st->buf, 0, sizeof st->buf);
-                memset(st->jet, 0, sizeof st->jet);
-                st->lp = st->env = st->dcx = st->dcy = st->odx = st->ody = st->lx1 = st->lx2 = st->lz1 = st->lz2 = 0.f;
-                st->tg = st->pr = st->chiff = st->corr = st->last_y = st->gain = 0.f;
-                st->ap[0][0] = st->ap[0][1] = st->ap[1][0] = st->ap[1][1] = 0.f;
-                st->burst = 0;
-                st->art_t = -1.f;
-                memset(st->zr, 0, sizeof st->zr);
-                memset(st->zi, 0, sizeof st->zi);
-                st->hm_on = 0;
-                memset(&st->sing, 0, sizeof st->sing);
-            }
-            wv[s].sung = vkind(st->voice_was) == 3;
-            wv_on[s] = vkind(st->voice_was) == 1 || wv[s].sung; /* the voice sounding now, until a change has faded */
-            pv_on[s] = vkind(st->voice_was) == 2;
-            if (pv_on[s]) {
-                const int *P = ep[s];
-                float h = (s < NS ? latch_mode : st->klatch) ? fmaxf(st->hand_env, st->bow_env) : st->hand_env;
-                float bow = P[SP_BOW] / 100.f * fmaxf(st->bow_env, h) * m_bow + 0.4f * h; /* the hand presses harder */
-                st->bow_env += ((float)st->bow_open - st->bow_env) * fminf(1.f, bow_k[s] * nn);
-                st->hand_env += (HAND_T(st) - st->hand_env) * fminf(1.f, (st->hand ? hand_k : hand_rel) * nn);
-                perc_setup(&pv[s], st, P, hz, bow);
-                st->f_sound = hz;
-                float l = P[SP_LEVEL] / 100.f;
-                st->lvl = l * l * m_lvl;
-                continue;
-            }
-            if (wv_on[s]) {
-                if (wv[s].sung)
-                    sung_voice_setup(&wv[s], st, ep[s], hz, sps16, hand_rel, m_vow, nn);
-                else
-                    wind_setup(&wv[s], st, ep[s], hz, sps16, hand_rel);
-                if (st->over_kick > 0)
-                    st->over_kick -= nn;
-                wv[s].base *= m_bow;
-                if (st->D_cur <= 0.f)
-                    st->D_cur = st->D;
-                float l = ep[s][SP_LEVEL] / 100.f;
-                st->lvl = l * l * m_lvl;
-                continue;
-            }
-            st->f_sound = hz;
-            float lp_delay = (1.f - lp_k[s]) / lp_k[s];
-            if (lp_delay > 6.f)
-                lp_delay = 6.f;
-            float ap_delay = stiff_a[s] > 0.f ? 2.f * (1.f - stiff_a[s]) / (1.f + stiff_a[s]) : 0.f;
-            st->D = fmaxf(3.f, fminf(sr / hz - lp_delay - ap_delay, DL_MAX - 4.f));
-            if (st->D_cur <= 0.f)
-                st->D_cur = st->D;
-            float l = ep[s][SP_LEVEL] / 100.f;
-            st->lvl = l * l * m_lvl;
+        float w = 6.2831853f * fv / vs->sdiv[j] / sr;
+        vk->sb_a1[j] = 2.f * vs->sub_r * cosf(w);
+        /* a pulse per sub period keeps the ring at the voice's level */
+        vk->sb_amp[j] = sinf(w) * (1.f - powf(vs->sub_r, sr * vs->sdiv[j] / fv));
+    }
+}
+
+static void voices_tune(Voices *vs, int nn)
+{
+    for (int s = 0; s < NV; s++) {
+        if (s == NS)
+            rng_swap();
+        if (s < NS || key_live[s])
+            voice_tune(vs, &vs->v[s], s, nn);
+    }
+    rng_swap();
+    for (int s = 0; s < NV; s++) {
+        VoiceK *vk = &vs->v[s];
+        if (vs->sub_g > 0.f)
+            undertone_setup(vs, vk, s);
+        vk->dD = (str[s].D - str[s].D_cur) / nn;
+        vk->dl = (str[s].lvl - str[s].lvl_cur) / nn;
+    }
+}
+
+/* the beat, a sample on: the rings' steps and the keys held on it */
+static inline void beat_tick(void)
+{
+    beat_phase += bpm_f / 60.f / sr * sync_rate;
+    if (beat_phase >= 1.0) {
+        beat_phase -= 1.0;
+        beat++;
+        live.beat = beat;
+    }
+    int64_t k24 = (int64_t)beat * 24 + (int)(beat_phase * 24.0);
+    if (k24 != last24) {
+        last24 = k24;
+        on_step(k24);
+    }
+    held_tick();
+}
+
+/* FOLD: triangle fold back into -1..1, anti-aliased: the average of the
+ * fold over each sample step (from its antiderivative) instead of a point
+ * sample */
+static inline float fold_tick(String *st, float amt, float x)
+{
+    float g = 1.f + amt * 5.f, xf = x * g, dx = xf - st->fold_x1, f;
+    if (fabsf(dx) > 1e-4f)
+        f = (fold_F(xf) - fold_F(st->fold_x1)) / dx;
+    else
+        f = fold_f(0.5f * (xf + st->fold_x1));
+    st->fold_x1 = xf;
+    return f * (0.8f / sqrtf(g));
+}
+
+/* a string, one sample: pg the gate it sounds through, air what it hears of the others. Returns its swing at the
+ * bridge, *po its sound */
+static inline float string_tick(const Voices *vs, const VoiceK *vk, String *st, float pg, float air, float *po)
+{
+    /* fractional read D samples back: four-point Hermite, which
+     * keeps the highs that linear interpolation would dull on
+     * every pass, and still glides under pitch modulation */
+    float rp = ring_back(st->w - st->D_cur, DL_MAX);
+    int ri = (int)rp;
+    float fr = rp - ri;
+    int r0 = ri ? ri - 1 : DL_MAX - 1, r2 = ri + 1 < DL_MAX ? ri + 1 : 0, r3 = r2 + 1 < DL_MAX ? r2 + 1 : 0;
+    float y0 = st->buf[r0], y1 = st->buf[ri], y2 = st->buf[r2], y3 = st->buf[r3];
+    float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.f * y2 - 0.5f * y3;
+    float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+    float y = ((c3 * fr + c2) * fr + c1) * fr + y1;
+    if (vk->harm_n > 0.f) {
+        /* HARM: a light touch at 1/n of the string. Taps spaced
+         * D/n apart agree only on multiples of the n-th harmonic,
+         * so in the loop the others fade and a flageolet blooms */
+        float acc = y;
+        int nn_ = (int)vk->harm_n;
+        for (int j = 1; j < nn_; j++) {
+            float rq = rp + st->D_cur * j / vk->harm_n;
+            if (rq >= DL_MAX)
+                rq -= DL_MAX;
+            int qi = (int)rq, qj = qi + 1 < DL_MAX ? qi + 1 : 0;
+            acc += st->buf[qi] + (st->buf[qj] - st->buf[qi]) * (rq - qi);
         }
-        rng_k = rng, rng = rng_keep;
-        if (sub_g > 0.f)
-            for (int s = 0; s < NV; s++) {
-                float fv = fmaxf(str[s].f_sound, 20.f);
-                sb_k[s] = 1.f - expf(-6.2831853f * 1.3f * fv / sr);
-                for (int j = 0; j < 2; j++) {
-                    if (!sdiv[j]) {
-                        sb_a1[s][j] = sb_amp[s][j] = 0.f;
-                        continue;
-                    }
-                    float w = 6.2831853f * fv / sdiv[j] / sr;
-                    sb_a1[s][j] = 2.f * sub_r * cosf(w);
-                    /* a pulse per sub period keeps the ring at the voice's level */
-                    sb_amp[s][j] = sinf(w) * (1.f - powf(sub_r, sr * sdiv[j] / fv));
-                }
-            }
-        for (int k = 0; k < nsy; k++)
-            sm->sy_target[k] = song.gp[GP_ROOT] + (deg_cents(sc, symp_deg[k]) + symp_fine[k]) / 100.f;
-        float dD[NV], dl[NV];
-        for (int s = 0; s < NV; s++) {
-            dD[s] = (str[s].D - str[s].D_cur) / nn;
-            dl[s] = (str[s].lvl - str[s].lvl_cur) / nn;
+        y = 0.6f * y + 0.4f * acc / vk->harm_n;
+    }
+    *po = y;
+    if (vk->pos_f > 0.f) {
+        /* comb with a tap further back: the pick-position filter */
+        float rq = ring_back(rp - st->D_cur * vk->pos_f, DL_MAX);
+        int qi = (int)rq, qj = qi + 1 < DL_MAX ? qi + 1 : 0;
+        *po = y - (st->buf[qi] + (st->buf[qj] - st->buf[qi]) * (rq - qi));
+    }
+    float x = y;
+    if (vk->stiff_a > 0.f)
+        for (int k = 0; k < 2; k++) {
+            float *st2 = st->ap[k];
+            float yk = vk->stiff_a * x + st2[0] - vk->stiff_a * st2[1];
+            st2[0] = x;
+            st2[1] = yk;
+            x = yk;
         }
+    if (vk->buzz_k > 0.f && x > vk->buzz_th) {
+        float e = x - vk->buzz_th;
+        x = vk->buzz_th + e / (1.f + vk->buzz_k * e);
+    }
+    st->lp += (x - st->lp) * vk->lp_k;
+    float fbk = st->lp * vk->rho;
 
-        for (int n = n0; n < n0 + nn; n++) {
-            if (live.playing) {
-                beat_phase += bpm_f / 60.f / sr * sync_rate;
-                if (beat_phase >= 1.0) {
-                    beat_phase -= 1.0;
-                    beat++;
-                    live.beat = beat;
-                }
-                int64_t k24 = (int64_t)beat * 24 + (int)(beat_phase * 24.0);
-                if (k24 != last24) {
-                    last24 = k24;
-                    on_step(k24);
-                }
-                held_tick();
-            }
-            play_g += (play_t - play_g) * (play_t > play_g ? att_k : rel_k);
-
-            float L = 0.f, R = 0.f, br = 0.f, pg_most = play_g;
-            float lane[NS] = {0};
-            for (int s = 0; s < NV; s++) {
-                if (s == NS) /* the key voices: their own random numbers */
-                    rng_keep = rng, rng = rng_k;
-                if (s >= NS && !key_live[s])
-                    continue;
-                String *st = &str[s];
-                int key = s >= NS, von = key || song.on[s]; /* a key voice is out of the air, never muted */
-                float on_t = von && !st->switching ? 1.f : 0.f;
-                st->gain += (on_t - st->gain) * g_ramp;
-                st->D_cur += dD[s];
-                st->lvl_cur += dl[s];
-                if (air_on && !key)
-                    air_hist[s][air_w] = 0.f; /* silent unless it sounds below */
-                if (st->gain < 1e-4f && !von)
-                    continue;
-                /* the gate it sounds through: the drone's, or while the drone
-                 * is stopped, the hand's; a key voice is always played */
-                if (!key && (st->hand_g > 0.f || ht[s] > 0.f))
-                    st->hand_g = ht[s] >= st->hand_g ? ht[s] : st->hand_g + (ht[s] - st->hand_g) * rel_k;
-                float pg = key ? 1.f : fmaxf(play_g, st->hand_g);
-                pg_most = fmaxf(pg_most, pg);
-                float air = 0.f;
-                int listening = LISTENING(st);
-                const float *hk = listening ? air_k : air_kb;
-                if (air_on && !key) { /* the voices it hears, as their sound reaches it */
-                    for (int j = 0; j < NS; j++)
-                        air += air_g[s][j] * air_hist[j][(air_w - air_d[s][j]) & (AIRN - 1)];
-                    air = air / (1.f + fabsf(air) * 4.f); /* the air carries only so much */
-                }
-
-                float y, o;
-                if (pv_on[s] && st->bounce_n > 0) { /* the dropped mallet lands again on the body */
-                    float amp = st->bounce_amp;
-                    if (hammer_lands(st))
-                        perc_strike(st, amp, HM_HARD);
-                }
-                if (pv_on[s]) { /* a struck body barely hears the bridge */
-                    perc_tick(st, &pv[s], 0.2f * couple * (bridge - st->last_y) + hk[2] * air, &y, &o);
-                    if (fold_g[s] > 0.f) {
-                        float g = 1.f + fold_g[s] * 5.f, xf = o * g, dx = xf - st->fold_x1, f;
-                        f = fabsf(dx) > 1e-4f ? (fold_F(xf) - fold_F(st->fold_x1)) / dx : fold_f(0.5f * (xf + st->fold_x1));
-                        st->fold_x1 = xf;
-                        o = f * (0.8f / sqrtf(g));
-                    }
-                    st->last_y = y * st->gain;
-                    br += listening ? 0.f : st->last_y; /* a listener passes nothing on */
-                    goto voice_out;
-                }
-                if (wv_on[s]) { /* air couples more gently than a bridge */
-                    if (wv[s].sung) /* a throat rings with what comes in at the mouth */
-                        o = y = sung_voice_tick(st, &wv[s], 0.1f * hk[3] * air);
-                    else
-                        wind_tick(st, &wv[s], 0.3f * couple * (bridge - st->last_y) + hk[1] * air, &y, &o);
-                    if (fold_g[s] > 0.f) {
-                        float g = 1.f + fold_g[s] * 5.f, xf = o * g, dx = xf - st->fold_x1, f;
-                        f = fabsf(dx) > 1e-4f ? (fold_F(xf) - fold_F(st->fold_x1)) / dx : fold_f(0.5f * (xf + st->fold_x1));
-                        st->fold_x1 = xf;
-                        o = f * (0.8f / sqrtf(g));
-                    }
-                    st->last_y = y * st->gain;
-                    br += listening ? 0.f : st->last_y; /* a listener passes nothing on */
-                    goto voice_out;
-                }
-                /* fractional read D samples back: four-point Hermite, which
-                 * keeps the highs that linear interpolation would dull on
-                 * every pass, and still glides under pitch modulation */
-                float rp = ring_back(st->w - st->D_cur, DL_MAX);
-                int ri = (int)rp;
-                float fr = rp - ri;
-                int r0 = ri ? ri - 1 : DL_MAX - 1, r2 = ri + 1 < DL_MAX ? ri + 1 : 0, r3 = r2 + 1 < DL_MAX ? r2 + 1 : 0;
-                float y0 = st->buf[r0], y1 = st->buf[ri], y2 = st->buf[r2], y3 = st->buf[r3];
-                float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.f * y2 - 0.5f * y3;
-                float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
-                y = ((c3 * fr + c2) * fr + c1) * fr + y1;
-                if (harm_n[s] > 0.f) {
-                    /* HARM: a light touch at 1/n of the string. Taps spaced
-                     * D/n apart agree only on multiples of the n-th harmonic,
-                     * so in the loop the others fade and a flageolet blooms */
-                    float acc = y;
-                    int nn_ = (int)harm_n[s];
-                    for (int j = 1; j < nn_; j++) {
-                        float rq = rp + st->D_cur * j / harm_n[s];
-                        if (rq >= DL_MAX)
-                            rq -= DL_MAX;
-                        int qi = (int)rq, qj = qi + 1 < DL_MAX ? qi + 1 : 0;
-                        acc += st->buf[qi] + (st->buf[qj] - st->buf[qi]) * (rq - qi);
-                    }
-                    y = 0.6f * y + 0.4f * acc / harm_n[s];
-                }
-                o = y;
-                if (pos_f[s] > 0.f) {
-                    /* comb with a tap further back: the pick-position filter */
-                    float rq = ring_back(rp - st->D_cur * pos_f[s], DL_MAX);
-                    int qi = (int)rq, qj = qi + 1 < DL_MAX ? qi + 1 : 0;
-                    o = y - (st->buf[qi] + (st->buf[qj] - st->buf[qi]) * (rq - qi));
-                }
-                if (fold_g[s] > 0.f) {
-                    /* triangle fold back into -1..1, anti-aliased: the
-                     * average of the fold over each sample step (from its
-                     * antiderivative) instead of a point sample */
-                    float g = 1.f + fold_g[s] * 5.f, xf = o * g, dx = xf - st->fold_x1, f;
-                    if (fabsf(dx) > 1e-4f)
-                        f = (fold_F(xf) - fold_F(st->fold_x1)) / dx;
-                    else
-                        f = fold_f(0.5f * (xf + st->fold_x1));
-                    st->fold_x1 = xf;
-                    o = f * (0.8f / sqrtf(g));
-                }
-                float x = y;
-                if (stiff_a[s] > 0.f)
-                    for (int k = 0; k < 2; k++) {
-                        float *st2 = st->ap[k];
-                        float yk = stiff_a[s] * x + st2[0] - stiff_a[s] * st2[1];
-                        st2[0] = x;
-                        st2[1] = yk;
-                        x = yk;
-                    }
-                if (buzz_k[s] > 0.f && x > buzz_th[s]) {
-                    float e = x - buzz_th[s];
-                    x = buzz_th[s] + e / (1.f + buzz_k[s] * e);
-                }
-                st->lp += (x - st->lp) * lp_k[s];
-                float fbk = st->lp * rho[s];
-
-                st->env = fmaxf(fabsf(y), st->env * 0.9997f);
-                float headroom = fmaxf(0.f, 1.f - st->env * 1.6f);
-                /* the ring opens and closes the bow; the hand draws its own bow,
-                 * slowly, pressing harder (even at BOW 0), over whatever the ring
-                 * is doing, and keeps the string singing while it is held */
-                st->bow_env += ((float)st->bow_open - st->bow_env) * bow_k[s];
-                st->hand_env += (HAND_T(st) - st->hand_env) * (st->hand ? hand_k : hand_rel);
-                float h = (s < NS ? latch_mode : st->klatch) ? fmaxf(st->hand_env, st->bow_env) : st->hand_env; /* a latch bows like the hand */
-                float open = fmaxf(st->bow_env, h);
-                float hr = fmaxf(0.f, 1.f - st->env * 1.4f);
-                /* a bow being drawn starts darker and brightens as it bites */
-                st->bow_lp += (fnoise() - st->bow_lp) * bow_col[s] * (0.35f + 0.65f * open);
-                float lift = st->acc_env > 0.f ? 1.f - 0.85f * st->acc * st->acc_env : 1.f; /* ACCENT: the bow lifts */
-                float ex = st->bow_lp * pg * lift * (bow_amp[s] * m_bow * open * (headroom + (hr - headroom) * h) + 0.09f * h * hr);
-                /* the other strings, heard through the bridge */
-                ex += couple * (bridge - st->last_y) + hk[0] * air;
-                st->last_y = y * st->gain;
-                br += listening ? 0.f : st->last_y; /* a listener passes nothing on */
-                if (st->bounce_n > 0) { /* the dropped hammer lands again */
-                    float amp = st->bounce_amp;
-                    if (hammer_lands(st)) {
-                        st->burst = st->burst_len = (int)(0.00025f * sr) + 2;
-                        st->burst_amp = amp;
-                        st->hammer = 1;
-                    }
-                }
-                if (st->burst > 0) {
-                    /* coloured by BRIGHT, windowed, and with less push into
-                     * a string that is already loud, so the loop never
-                     * clips on a pluck */
-                    float ph = 1.f - (float)st->burst / st->burst_len;
-                    float soft = pg * pk_gain[s] * (1.f - 0.6f * (1.f - st->acc) * fminf(1.f, st->env));
-                    st->burst--;
-                    if (st->hammer) /* a hammer: a short round push, bright, with a little felt noise */
-                        ex += (2.4f * sin01(ph) + 0.9f * fnoise()) * st->burst_amp * soft; /* one cycle: no DC left in the loop */
-                    else {
-                        float win = 0.5f - 0.5f * cosf(6.2831853f * ph);
-                        st->burst_lp += (fnoise() - st->burst_lp) * pk_col[s];
-                        ex += st->burst_lp * st->burst_amp * win * soft;
-                    }
-                }
-                st->buf[st->w] = softclip(fbk + ex);
-                st->w = st->w + 1 < DL_MAX ? st->w + 1 : 0;
-
-            voice_out:
-                if (stats.detail && !key) /* the last moments of each voice as heard, for the log's pitch reading */
-                    vcap[s][vcap_w] = o;
-                if (sub_g > 0.f) {
-                    /* undertones: every n-th upward crossing of the voice (lowpassed
-                     * to its fundamental) strikes a resonance n times lower */
-                    st->sb_a += (y - st->sb_a) * sb_k[s];
-                    st->sb_b += (st->sb_a - st->sb_b) * sb_k[s];
-                    int cross = st->sb_prev < 0.f && st->sb_b >= 0.f;
-                    st->sb_prev = st->sb_b;
-                    if (cross)
-                        st->sb_n = (st->sb_n + 1) % 12;
-                    float sub = 0.f;
-                    for (int j = 0; j < 2; j++) {
-                        if (!sdiv[j])
-                            continue;
-                        float *r = st->sb_r[j];
-                        float in = cross && st->sb_n % sdiv[j] == 0 ? sb_amp[s][j] * fminf(st->env, 0.6f) * 1.6f : 0.f;
-                        float z = in + sb_a1[s][j] * r[0] - sb_a2 * r[1];
-                        r[1] = r[0];
-                        r[0] = z;
-                        sub += z;
-                    }
-                    /* a touch of saturation gives the undertone overtones a small
-                     * speaker can play; the ear hears the low note from them */
-                    o += (sub + 0.35f * softclip(sub * 4.f)) * sub_g;
-                }
-                /* GATE: the voice's sound follows its bow (breath) ring */
-                o *= st->lvl_cur * st->gain * pg * (1.f - gate_d[s] + gate_d[s] * fmaxf(st->bow_env, st->hand_env));
-                if (st->acc_env > 0.f) { /* ACCENT: the hit pushed out of the drone, dying in about 70 ms */
-                    o *= 1.f + 1.2f * st->acc * st->acc_env;
-                    st->acc_env = st->acc_env > 1e-4f ? st->acc_env * acc_dec : 0.f;
-                }
-                float pan = clk_out ? 0.f : song.sp[VSRC(s)][SP_PAN] / 50.f;
-                L += o * (1.f - pan);
-                R += o * (1.f + pan);
-                vpk[s] = fmaxf(vpk[s], fabsf(o));
-                if (key)
-                    continue;
-                lane[s] = o; /* as the mix has it at the centre (pan 0) */
-                if (fabsf(o) > engine_vout_pk[s])
-                    engine_vout_pk[s] = fabsf(o);
-                if (air_on) /* its sound goes into the air (who hears it: see air_g) */
-                    air_hist[s][air_w] = o * air_send[pv_on[s] ? 2 : !wv_on[s] ? 0 : wv[s].sung ? 3 : 1];
-                float a = fabsf(y);
-                if (a > meter[s])
-                    meter[s] = a;
-                st->vis_ph += 0.6f / st->D_cur;
-            }
-            rng_k = rng, rng = rng_keep;
-            if (stats.detail)
-                vcap_w = (vcap_w + 1) & (VCAP - 1);
-            /* the bridge, without DC, for the next sample */
-            bridge_hp = br - bridge_x1 + 0.995f * bridge_hp;
-            bridge_x1 = br;
-            bridge = bridge_hp;
-            air_w = (air_w + 1) & (AIRN - 1);
-            /* the dither once drew from this generator (two numbers a channel); it
-             * has its own now, but the voices keep the same random sequence as
-             * before, so a song plays the same progressions and patterns */
-            xr(), xr();
-            if (!clk_out)
-                xr(), xr();
-
-            VoiceOut *vo = &b->v[n];
-            vo->L = L, vo->R = R, vo->br = bridge, vo->play = pg_most;
-            memcpy(vo->lane, lane, sizeof lane);
-            vo->phase = beat_phase;
-            vo->playing = live.playing;
-        }
-        for (int s = 0; s < NV; s++) {
-            str[s].D_cur = str[s].D;
-            str[s].lvl_cur = str[s].lvl;
+    st->env = fmaxf(fabsf(y), st->env * 0.9997f);
+    float headroom = fmaxf(0.f, 1.f - st->env * 1.6f);
+    /* the ring opens and closes the bow; the hand draws its own bow,
+     * slowly, pressing harder (even at BOW 0), over whatever the ring
+     * is doing, and keeps the string singing while it is held */
+    st->bow_env += ((float)st->bow_open - st->bow_env) * vk->bow_k;
+    st->hand_env += (HAND_T(st) - st->hand_env) * (st->hand ? vs->hand_k : vs->hand_rel);
+    float h = vk->latch ? fmaxf(st->hand_env, st->bow_env) : st->hand_env; /* a latch bows like the hand */
+    float open = fmaxf(st->bow_env, h);
+    float hr = fmaxf(0.f, 1.f - st->env * 1.4f);
+    /* a bow being drawn starts darker and brightens as it bites */
+    st->bow_lp += (fnoise() - st->bow_lp) * vk->bow_col * (0.35f + 0.65f * open);
+    float lift = st->acc_env > 0.f ? 1.f - 0.85f * st->acc * st->acc_env : 1.f; /* ACCENT: the bow lifts */
+    float ex = st->bow_lp * pg * lift * (vk->bow_amp * vs->m_bow * open * (headroom + (hr - headroom) * h) + 0.09f * h * hr);
+    /* the other strings, heard through the bridge */
+    ex += vs->couple * (bridge - st->last_y) + air;
+    if (st->bounce_n > 0) { /* the dropped hammer lands again */
+        float amp = st->bounce_amp;
+        if (hammer_lands(st)) {
+            st->burst = st->burst_len = (int)(0.00025f * sr) + 2;
+            st->burst_amp = amp;
+            st->hammer = 1;
         }
     }
+    if (st->burst > 0) {
+        /* coloured by BRIGHT, windowed, and with less push into
+         * a string that is already loud, so the loop never
+         * clips on a pluck */
+        float ph = 1.f - (float)st->burst / st->burst_len;
+        float soft = pg * vk->pk_gain * (1.f - 0.6f * (1.f - st->acc) * fminf(1.f, st->env));
+        st->burst--;
+        if (st->hammer) /* a hammer: a short round push, bright, with a little felt noise */
+            ex += (2.4f * sin01(ph) + 0.9f * fnoise()) * st->burst_amp * soft; /* one cycle: no DC left in the loop */
+        else {
+            float win = 0.5f - 0.5f * cosf(6.2831853f * ph);
+            st->burst_lp += (fnoise() - st->burst_lp) * vk->pk_col;
+            ex += st->burst_lp * st->burst_amp * win * soft;
+        }
+    }
+    st->buf[st->w] = softclip(fbk + ex);
+    st->w = st->w + 1 < DL_MAX ? st->w + 1 : 0;
+    return y;
+}
+
+/* voice s's undertones, one sample, y its own swing */
+static inline float undertone_tick(const Voices *vs, const VoiceK *vk, String *st, float y)
+{
+    /* undertones: every n-th upward crossing of the voice (lowpassed
+     * to its fundamental) strikes a resonance n times lower */
+    st->sb_a += (y - st->sb_a) * vk->sb_k;
+    st->sb_b += (st->sb_a - st->sb_b) * vk->sb_k;
+    int cross = st->sb_prev < 0.f && st->sb_b >= 0.f;
+    st->sb_prev = st->sb_b;
+    if (cross)
+        st->sb_n = (st->sb_n + 1) % 12;
+    float sub = 0.f;
+    for (int j = 0; j < 2; j++) {
+        if (!vs->sdiv[j])
+            continue;
+        float *r = st->sb_r[j];
+        float in = cross && st->sb_n % vs->sdiv[j] == 0 ? vk->sb_amp[j] * fminf(st->env, 0.6f) * 1.6f : 0.f;
+        float z = in + vk->sb_a1[j] * r[0] - vs->sb_a2 * r[1];
+        r[1] = r[0];
+        r[0] = z;
+        sub += z;
+    }
+    /* a touch of saturation gives the undertone overtones a small
+     * speaker can play; the ear hears the low note from them */
+    return (sub + 0.35f * softclip(sub * 4.f)) * vs->sub_g;
+}
+
+/* the voices voice s hears through the air, as their sound reaches it */
+static inline float air_tick(const Voices *vs, int s)
+{
+    float air = 0.f;
+    for (int j = 0; j < NS; j++)
+        air += vs->air_g[s][j] * air_hist[j][(air_w - vs->air_d[s][j]) & (AIRN - 1)];
+    return air / (1.f + fabsf(air) * 4.f); /* the air carries only so much */
+}
+
+/* voice s, one sample, into the mix: the voices panned, the bridge, its own lane, and how far the gates are open */
+static inline void voice_tick(const Voices *vs, VoiceK *vk, int s, VoiceOut *vo)
+{
+    String *st = &str[s];
+    int key = s >= NS, von = key || song.on[s]; /* a key voice is out of the air, never muted */
+    float on_t = von && !st->switching ? 1.f : 0.f;
+    st->gain += (on_t - st->gain) * vs->g_ramp;
+    st->D_cur += vk->dD;
+    st->lvl_cur += vk->dl;
+    if (vs->air_on && !key)
+        air_hist[s][air_w] = 0.f; /* silent unless it sounds below */
+    if (st->gain < 1e-4f && !von)
+        return;
+    /* the gate it sounds through: the drone's, or while the drone
+     * is stopped, the hand's; a key voice is always played */
+    if (!key && (st->hand_g > 0.f || vk->hand_t > 0.f))
+        st->hand_g = vk->hand_t >= st->hand_g ? vk->hand_t : st->hand_g + (vk->hand_t - st->hand_g) * vs->rel_k;
+    float pg = key ? 1.f : fmaxf(play_g, st->hand_g);
+    vo->play = fmaxf(vo->play, pg);
+    int listening = LISTENING(st);
+    const float *hk = listening ? air_k : air_kb;
+    float air = vs->air_on && !key ? air_tick(vs, s) : 0.f;
+
+    float y, o;
+    if (vk->struck) { /* a struck body barely hears the bridge */
+        if (st->bounce_n > 0) { /* the dropped mallet lands again on the body */
+            float amp = st->bounce_amp;
+            if (hammer_lands(st))
+                perc_strike(st, amp, HM_HARD);
+        }
+        perc_tick(st, &perc_k[s], 0.2f * vs->couple * (bridge - st->last_y) + hk[2] * air, &y, &o);
+    }
+    else if (vk->blown && vk->wv.sung) /* a throat rings with what comes in at the mouth */
+        o = y = sung_voice_tick(st, &vk->wv, 0.1f * hk[3] * air);
+    else if (vk->blown) /* air couples more gently than a bridge */
+        wind_tick(st, &vk->wv, 0.3f * vs->couple * (bridge - st->last_y) + hk[1] * air, &y, &o);
+    else
+        y = string_tick(vs, vk, st, pg, hk[0] * air, &o);
+    if (vk->fold_g > 0.f)
+        o = fold_tick(st, vk->fold_g, o);
+    st->last_y = y * st->gain;
+    vo->br += listening ? 0.f : st->last_y; /* a listener passes nothing on */
+    if (stats.detail && !key) /* the last moments of each voice as heard, for the log's pitch reading */
+        vcap[s][vcap_w] = o;
+    if (vs->sub_g > 0.f)
+        o += undertone_tick(vs, vk, st, y);
+    /* GATE: the voice's sound follows its bow (breath) ring */
+    o *= st->lvl_cur * st->gain * pg * (1.f - vk->gate_d + vk->gate_d * fmaxf(st->bow_env, st->hand_env));
+    if (st->acc_env > 0.f) { /* ACCENT: the hit pushed out of the drone, dying in about 70 ms */
+        o *= 1.f + 1.2f * st->acc * st->acc_env;
+        st->acc_env = st->acc_env > 1e-4f ? st->acc_env * acc_dec : 0.f;
+    }
+    float pan = vs->clk_out ? 0.f : song.sp[VSRC(s)][SP_PAN] / 50.f;
+    vo->L += o * (1.f - pan);
+    vo->R += o * (1.f + pan);
+    vk->peak = fmaxf(vk->peak, fabsf(o));
+    if (key)
+        return;
+    vo->lane[s] = o; /* as the mix has it at the centre (pan 0) */
+    if (fabsf(o) > engine_vout_pk[s])
+        engine_vout_pk[s] = fabsf(o);
+    if (vs->air_on) /* its sound goes into the air (who hears it: see vs->air_g) */
+        air_hist[s][air_w] = o * air_send[vk->struck ? 2 : !vk->blown ? 0 : vk->wv.sung ? 3 : 1];
+    float a = fabsf(y);
+    if (a > vk->meter)
+        vk->meter = a;
+    st->vis_ph += 0.6f / st->D_cur;
+}
+
+/* a block's end: hands let go and gone quiet, and what the screen and the log show */
+static void voices_finish(const Voices *vs)
+{
     /* a string played by hand with the drone stopped: its gate stays open
      * until it is let go and has been silent a tenth of a second (playing,
      * the drone's gate is open anyway) */
@@ -2287,8 +2317,8 @@ void engine_voices(EngineBlock *b, int frames)
         String *st = &str[s];
         if (!st->hand_hold)
             continue;
-        int quiet = !st->hand && !st->latched && vpk[s] < 1e-5f;
-        st->hand_quiet = quiet ? st->hand_quiet + frames : 0;
+        int quiet = !st->hand && !st->latched && vs->v[s].peak < 1e-5f;
+        st->hand_quiet = quiet ? st->hand_quiet + vs->frames : 0;
         if (live.playing || st->hand_quiet > (int)(0.1f * sr))
             st->hand_hold = st->hand_quiet = 0;
     }
@@ -2297,29 +2327,78 @@ void engine_voices(EngineBlock *b, int frames)
         String *st = &str[v];
         if (!key_live[v])
             continue;
-        int quiet = !st->hand && !st->latched && vpk[v] < 1e-5f && st->hand_env < 1e-3f && st->bow_env < 1e-3f;
-        key_quiet[v] = quiet ? key_quiet[v] + frames : 0;
+        int quiet = !st->hand && !st->latched && vs->v[v].peak < 1e-5f && st->hand_env < 1e-3f && st->bow_env < 1e-3f;
+        key_quiet[v] = quiet ? key_quiet[v] + vs->frames : 0;
         if (key_quiet[v] > (int)(0.1f * sr))
             key_live[v] = 0;
     }
-    float fl = expf(-frames / (0.3f * sr));
+    float fl = expf(-vs->frames / (0.3f * sr));
     for (int s = 0; s < NS; s++) {
-        live.meter[s] = meter[s];
+        live.meter[s] = vs->v[s].meter;
         live.phase[s] = str[s].vis_ph;
         live.bow_env[s] = fmaxf(str[s].bow_env, str[s].hand_env);
         live.hand_env[s] = str[s].hand_env;
-    }
-    for (int s = 0; s < NS; s++) {
         for (int r = 0; r < NRING; r++)
             live.flash[s][r] = flash[s][r] *= fl;
-    }
-    for (int s = 0; s < NS; s++) {
         String *st = &str[s];
         stats.f_target[s] = st->f_sound;
         stats.meter[s] = live.meter[s];
         stats.breath[s] = engine_voice_wind(s) || engine_voice_sung(s) ? st->pr : fmaxf(st->bow_env, st->hand_env);
         stats.corr[s] = st->corr > 0.f ? st->corr : 1.f;
     }
+}
+
+void engine_voices(EngineBlock *b, int frames)
+{
+    flush_denormals();
+    if (frames > b->cap)
+        frames = b->cap;
+    static Voices vs_; /* (one thread makes the voices) */
+    Voices *vs = &vs_;
+    voices_setup(vs, frames);
+    b->frames = frames;
+    b->agc_hold = vs->agc_hold;
+    b->nsy = vs->nsy;
+    for (int n0 = 0; n0 < frames; n0 += SUB) {
+        int nn = frames - n0 < SUB ? frames - n0 : SUB;
+        voices_mod(vs, &b->m[n0 / SUB]);
+        voices_tune(vs, nn);
+        for (int n = n0; n < n0 + nn; n++) {
+            if (live.playing)
+                beat_tick();
+            play_g += (vs->play_t - play_g) * (vs->play_t > play_g ? vs->att_k : vs->rel_k);
+            VoiceOut *vo = &b->v[n];
+            *vo = (VoiceOut){.play = play_g};
+            for (int s = 0; s < NV; s++) {
+                if (s == NS)
+                    rng_swap();
+                if (s < NS || key_live[s])
+                    voice_tick(vs, &vs->v[s], s, vo);
+            }
+            rng_swap();
+            if (stats.detail)
+                vcap_w = (vcap_w + 1) & (VCAP - 1);
+            /* the bridge, without DC, for the next sample */
+            bridge_hp = vo->br - bridge_x1 + 0.995f * bridge_hp;
+            bridge_x1 = vo->br;
+            bridge = bridge_hp;
+            air_w = (air_w + 1) & (AIRN - 1);
+            /* the dither once drew from this generator (two numbers a channel); it
+             * has its own now, but the voices keep the same random sequence as
+             * before, so a song plays the same progressions and patterns */
+            xr(), xr();
+            if (!vs->clk_out)
+                xr(), xr();
+            vo->br = bridge;
+            vo->phase = beat_phase;
+            vo->playing = live.playing;
+        }
+        for (int s = 0; s < NV; s++) {
+            str[s].D_cur = str[s].D;
+            str[s].lvl_cur = str[s].lvl;
+        }
+    }
+    voices_finish(vs);
 }
 
 /* the drone's effects in the order chosen on the ROUTING page. TONE isn't one to place: it is the drone's own
