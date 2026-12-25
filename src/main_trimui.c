@@ -343,6 +343,7 @@ static void bio_process_mc(const float *in, int in_ch, float *out, int out_ch, i
                 stereo[i] = s[i] * (1.f / 32768.f);
             link_send(stereo, n, t0, done);
         }
+        perf_audio_gain(g0 + (g1 - g0) * (float)done / (float)frames, g0 + (g1 - g0) * (float)(done + n) / (float)frames, n); /* (the dip below) */
         perf_audio_output(s, n); /* JUMP: a click made here */
         track_peak(s, n);
         done += n;

@@ -639,15 +639,17 @@ on the shoulder buttons.
 the drone plays on and START still starts and stops it. Up / down choose a row, left / right (or Y / X) change
 it, A runs it, B or MENU closes it. OUTPUT (AUTO, a USB interface first, or one by name), OUT CH (the pair of a
 multichannel interface), BUFFER (AUTO or 32-2048 frames; A keeps the buffer running now, AUTO's after it grew,
-as that interface's own), AUDIO MODE (full speed, interrupts off the audio cores: OFF at once, ON from the next
-start), DRIVER (brickio's newer USB audio driver or the kernel's own, from the next start), and CLOCK, USB MIDI and IPAD USB when they apply (see
-below); below them what runs. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
+as that interface's own), CLOCK when it applies (see below), and one line that says how it runs (OK or CHECK, the delay,
+the rate, the dropouts). Its **MORE** row (A opens it, B goes back) has what is set once: AUDIO MODE (full speed,
+interrupts off the audio cores: OFF at once, ON from the next start), DRIVER (brickio's newer USB audio driver or the
+kernel's own, from the next start), Wi-Fi, USB MIDI and IPAD USB when they apply, and the status in full. Every choice is kept in `audio.txt` for the next time; `JD_TUNE`,
 `JD_DRIVER` and `JD_BUFFER` in `launch.sh` still win. Under JAFFEDRONE, Jaffedrone's own row:
 **ROUTING** (left / right step its presets, A opens the ROUTING page: the inputs, their effects, and where
 everything goes); see *Routing* below. **RECORD** chooses what START + R1 keeps: MIX, or MIX + EACH STRING.
 
 <!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
-**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply:
+**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply, the last
+three on the page its **MORE** row opens (A; B goes back):
 
 - **CLOCK**, for an interface with more than one clock source, such as the MCHStreamer: INTERNAL (its own) or ADAT
   (the clock on its ADAT input). **CLOCK ... NOT LOCKED** comes up when the chosen one has no signal: with ADAT, the
