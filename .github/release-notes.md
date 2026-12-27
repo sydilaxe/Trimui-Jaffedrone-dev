@@ -4,6 +4,19 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**New in 1.6: voices by kind, and ready-made rhythms**
+- **A on VOICE** (SOUND) opens the 25 voices by kind, each plucked as you come to it. A keeps it, B puts back what was. Mute on that row
+  is now **L2 + A**.
+- **START + Y on RHYTHM** opens eight ready-made rhythms for all five strings, heard and drawn as you go through them.
+
+**Also in 1.6**
+- **The audio pop-up is one page** (hold MENU). What is set once, like LATENCY, AUDIO MODE and DRIVER, is on the page its **MORE** row
+  opens, with the status in full.
+- **The Roland E-4** goes to the newer USB audio driver by itself; it was silent on the built-in one. The switch by itself
+  hasn't been tried on an E-4 yet.
+- **An interface that stops answering no longer freezes the app.**
+- **Fewer needless buffer changes**: AUTO's buffer no longer grows because an interface was unplugged (BrickIO 0.10.0).
+
 **New in 1.5: singers**
 - **BASS, TENOR, SOPRANO, CHOIR and THROAT**, five sung voices on SOUND's VOICE row. They are modelled, not sampled: VOWEL slides
   from OO to EE, HEAD sets the size of the head, RASP growls an octave below, and THROAT is overtone singing.
