@@ -4,6 +4,10 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**Fixed in 1.6.1**
+- **No feedback with no interface plugged in.** An input switched on in the routing could take Jaffedrone's own output. With no USB interface
+  there is now no input, unless you choose one by name (BrickIO 0.10.2).
+
 **New in 1.6: voices by kind, and ready-made rhythms**
 - **A on VOICE** (SOUND) opens the 25 voices by kind, each plucked as you come to it. A keeps it, B puts back what was. Mute on that row
   is now **L2 + A**.
