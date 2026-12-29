@@ -7,7 +7,8 @@
  * Where a string's own output takes up the main pair (the pop-up's OUT CH), the mix isn't sent at all.
  *
  * Presets: MIX ONLY (the mix on OUT CH, exactly as before) and STEMS (the mix on OUT CH, strings 1-5 on 3-7,
- * each mono: the old MULTICHANNEL ON). Kept in jaffedrone_routing.cfg; the old jaffedrone_audio.cfg
+ * each mono: the old MULTICHANNEL ON), TWO OUTS (the strings together on 3-4) and FOUR OUTS (strings 1-2 on 3-4, 3-4 on
+ * 5-6, 5 on 7-8), for a stereo interface on each pair (brickio's OUTPUT 2 to 4). Kept in jaffedrone_routing.cfg; the old jaffedrone_audio.cfg
  * multichannel=1 is read into it once.
  *
  * The main thread changes the routing (the page) and publishes it (route_box); the audio thread follows it

@@ -610,7 +610,7 @@ static void test_inputs(const char *out, uint32_t *fb)
         ui_tick(1000); /* any message has gone */
     int pg = !strcmp(ui_route_preset_name(), "MIX ONLY");
     press(BTN_RIGHT); /* PRESET */
-    route_press(BTN_X, 4);
+    route_press(BTN_X, 6);
     pg &= !strcmp(ui_route_preset_name(), "RESONATOR") && in_cfg.c[0].fx[0] == IF_BODY && in_cfg.c[0].in == UAR_IN_MAIN;
     press(BTN_R1);
     route_press(BTN_DOWN, 3); /* IN, LEVEL, EFFECT 1 */
@@ -3784,6 +3784,32 @@ int main(int argc, char **argv)
         route_default(&route_r);
         int back = uar_load(&route_page, "build/test/routing_test.cfg") && !memcmp(&was, &route_r, sizeof was);
         remove("build/test/routing_test.cfg");
+        /* TWO OUTS: the mix on 1-2, every string on 3-4. FOUR OUTS: strings 1-2 on 3-4, 3-4 on 5-6, 5 on 7-8; those past the
+         * interface's channels only in the mix */
+        int outs = 1;
+        for (int four = 0; four < 2; four++) {
+            ui_route_preset_step(+1);
+            outs &= !strcmp(ui_route_preset_name(), four ? "FOUR OUTS" : "TWO OUTS");
+            for (int och = 2; och <= 8; och += 2) {
+                Route t;
+                route_make(&t, &route_r, och, 0);
+                memset(out, 0, sizeof out);
+                route_apply(&t, mix, lanes, out, och, F);
+                for (int i = 0; i < F; i++)
+                    for (int c = 0; c < och; c++) {
+                        float w = mix[2 * i + (c & 1)] * k16;
+                        if (c >= 2) {
+                            w = 0.f;
+                            for (int k = 0; k < NS; k++)
+                                if (c / 2 == 1 + (four ? k / 2 : 0))
+                                    w += lanes[NS * i + k];
+                        }
+                        outs &= fabsf(out[i * och + c] - w) < 1e-6f;
+                    }
+            }
+        }
+        printf("routing outs: TWO OUTS the strings on 3-4, FOUR OUTS on 3-4, 5-6 and 7-8, the mix on 1-2: %d\n", outs);
+        ui_route_preset_step(-1), ui_route_preset_step(-1);
         ui_route_preset_step(-1);
         printf("routing page: MIX ONLY %d, the ROUTING row steps to STEMS %d, saved and read back %d, a string on the "
                "main pair takes it over %d (want 1s)\n", p0, p1, saved && back, takeover);
