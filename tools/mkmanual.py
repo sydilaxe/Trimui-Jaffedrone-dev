@@ -971,6 +971,8 @@ def build(out):
           Spacer(1, 6), ImageFlow("routing", 300),
           Paragraph("One stereo input through a body, sympathetic strings, gongs and binaural.", P),
           Paragraph("<b>Presets.</b> MIX ONLY: the drone alone, as at first. STEMS: strings 1-5 on outputs 3-7 too. "
+                    "TWO OUTS: the strings together on 3-4. FOUR OUTS: strings 1-2 on 3-4, 3-4 on 5-6 and 5 on 7-8, for "
+                    "up to four USB interfaces on a powered hub (choose the others on the pop-up: MORE, OUTPUT 2 to 4). "
                     "THROUGH: the input in plain stereo. SEND FX: for a mixer's send, only what the effects make comes "
                     "back. RESONATOR: the same effects with the input heard too.", P),
           Paragraph("<b>An input</b> has IN, LEVEL (80 is as it comes), its effects in order, DRY SOUND (ON or WET "

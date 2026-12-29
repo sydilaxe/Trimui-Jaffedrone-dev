@@ -648,8 +648,30 @@ kernel's own, from the next start), Wi-Fi, USB MIDI and IPAD USB when they apply
 everything goes); see *Routing* below. **RECORD** chooses what START + R1 keeps: MIX, or MIX + EACH STRING.
 
 <!-- brickio popup-rows: this text is brickio's (docs/popup-rows.md), the same in every app; change it there -->
-**CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when they apply, the last
-three on the page its **MORE** row opens (A; B goes back):
+**OUTPUT 2 to 4, INPUT 2 to 4, CLOCK, USB MIDI, IPAD USB and BRICK AUDIO** are rows of the audio pop-up that show only when
+they apply, all but CLOCK on the page its **MORE** row opens (A; B goes back):
+
+- **OUTPUT 2**, **OUTPUT 3** and **OUTPUT 4**, in the apps with a ROUTING page: up to three more USB interfaces joined to
+  the first as one device, like an aggregate device on a Mac. Put them all on a powered USB hub in the top port and
+  choose the second here; the row for the next one then shows. The first is outputs 1-2 (or as many as it has), and each
+  of the others the ones after: its row says which, such as **OUT 3-4**. Four stereo ones are outputs 1 to 8. ROUTING
+  then sends each part to any of them.
+  - They are kept in time with each other, which makes the sound a little later (LATENCY on the same page counts it).
+  - With one unplugged its parts go into the main mix until it's plugged in again. The others keep their outputs.
+  - Several of the same interface work. If two or more are pulled out and put back they may change places: choose them
+    again.
+  - If the hub has no room for them all, the last ones play in 16 bits, and one that still doesn't fit says **not
+    playing**.
+  - Not yet tried on a Brick.
+
+- **INPUT 2**, **INPUT 3** and **INPUT 4**, in the apps with a ROUTING page that take an input: the same for inputs. The
+  first interface is inputs 1-2 (or as many as it has), and each of the others the ones after, such as **IN 3-4**.
+  IN CH and the app's own input settings then have them all.
+  - Set the interfaces to the same sample rate. One that can't run at the app's is converted.
+  - One unplugged is silent until it's plugged in again. The others keep their inputs.
+  - Inputs and outputs are chosen apart, so one interface can be both. Both ways on several at once may be more than one
+    hub can carry.
+  - Not yet tried on a Brick.
 
 - **CLOCK**, for an interface with more than one clock source, such as the MCHStreamer: INTERNAL (its own) or ADAT
   (the clock on its ADAT input). **CLOCK ... NOT LOCKED** comes up when the chosen one has no signal: with ADAT, the
@@ -681,8 +703,8 @@ three on the page its **MORE** row opens (A; B goes back):
   - It is OFF each time the app starts. LISTEN and IPAD USB use the same port: turning one on turns the other off.
   - Not yet tried on two Bricks.
 
-CLOCK and USB MIDI are kept for each interface, in `audio.txt`: `clock@<vendor:product>=internal` or `=adat`, and
-`midi@<vendor:product>=off`.
+OUTPUT 2 to 4 and INPUT 2 to 4 are kept in `audio.txt` (`out2=<vendor:product>`, `in2=` and so on), and CLOCK and USB MIDI there for each interface:
+`clock@<vendor:product>=internal` or `=adat`, and `midi@<vendor:product>=off`.
 <!-- end brickio popup-rows -->
 
 Jaffedrone has no BRICK AUDIO row: it always sends its sound to the Bricks listening on the hub in its top port. On the
@@ -812,9 +834,18 @@ output at once, how loud each input comes in, and the inputs' load.
 |---|---|
 | **MIX ONLY** | the drone alone, the mix on OUT CH's pair (1-2 at first): the default, exactly as before |
 | **STEMS** | the same, and strings 1-5 on outputs 3-7, each mono |
+| **TWO OUTS** | for two stereo interfaces: the mix on OUT CH, strings 1-5 together on 3-4 |
+| **FOUR OUTS** | for four: the mix on OUT CH, strings 1 and 2 on 3-4, 3 and 4 on 5-6, 5 on 7-8 |
 | **THROUGH** | the interface's input in plain stereo, with the drone |
 | **SEND FX** | the input through BODY, SYMP, AURA GONG and BINAURAL, WET ONLY: for a mixer's send and return |
 | **RESONATOR** | the same effects with the input itself heard too |
+
+**Up to four interfaces at once**, for a player, an effect or a mixer channel on each: put them all on a powered USB hub in
+the top port and choose the second on the pop-up (hold MENU, **MORE**, **OUTPUT 2**), then the third and fourth on the
+rows that show below it. The first is outputs 1-2, the second 3-4, the third 5-6 and the fourth 7-8; then step ROUTING to
+TWO OUTS or FOUR OUTS, or send each string where you want it. The strings go out dry, each on both sides of its pair, and stay
+in the mix too: the whole drone with its effects is on the first interface (put the DRONE's OUT to OFF to hear the strings
+alone). Not yet tried on a Brick.
 
 **An input:** IN (MAIN is the pop-up's IN CH pair, or a pair of its own), LEVEL (80 is as it comes), its effects in
 order, DRY SOUND (ON, or WET ONLY) and OUT (the main mix, a pair or channel of its own, or the drone's own

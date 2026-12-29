@@ -48,8 +48,8 @@ static int items(Item *it)
 }
 
 /* ------------------------------------------------------------ the presets */
-enum { RP_MIX, RP_STEMS, RP_THROUGH, RP_SEND, RP_RESONATOR, NRP };
-static const char *const rp_names[NRP] = {"MIX ONLY", "STEMS", "THROUGH", "SEND FX", "RESONATOR"};
+enum { RP_MIX, RP_STEMS, RP_TWO_OUTS, RP_FOUR_OUTS, RP_THROUGH, RP_SEND, RP_RESONATOR, NRP };
+static const char *const rp_names[NRP] = {"MIX ONLY", "STEMS", "TWO OUTS", "FOUR OUTS", "THROUGH", "SEND FX", "RESONATOR"};
 static InputsCfg own_in; /* the routing made by hand, kept while the presets are stepped through */
 static UarRouting own_r;
 static int have_own;
@@ -59,6 +59,9 @@ static void preset_make(int p, InputsCfg *c, UarRouting *r)
     route_default(r);
     if (p == RP_STEMS)
         uar_fill_stems(r, ROUTE_LANES);
+    if (p == RP_TWO_OUTS || p == RP_FOUR_OUTS) /* a stereo interface to each pair: brickio's OUTPUT 2 to 4 */
+        for (int k = 0; k < ROUTE_LANES; k++)
+            r->l[k].out = (unsigned char)(UAR_OUT_PAIR + 1 + (p == RP_FOUR_OUTS ? k / 2 : 0));
     if (p < RP_THROUGH)
         return;
     InChain *h = &c->c[0];
@@ -390,8 +393,8 @@ const char *route_help(char *name, int n)
     snprintf(name, (size_t)n, "%s: %s", nm, val);
     switch (it[row].kind) {
     case RI_MODE: return "STANDARD: one stereo input with five effects. MULTI: up to five inputs, each a pair or one channel, with three effects each.";
-    case RI_PRESET: return "MIX ONLY: the drone alone. STEMS: strings on 3-7 too. THROUGH: the input in plain stereo. SEND FX: a mixer's "
-                           "send, wet only. RESONATOR: the input with body, strings, gongs and binaural. One made by hand comes round again.";
+    case RI_PRESET: return "MIX ONLY: the drone alone. STEMS: strings on 3-7 too. TWO OUTS: all on 3-4. FOUR OUTS: on 3-4, 5-6, 7-8. THROUGH: "
+                           "the input, plain. SEND FX: a mixer's send, wet only. RESONATOR: the input with effects. Yours comes round again.";
     case RI_IN: return "Where this input comes from: MAIN is the pop-up's IN CH pair, or a pair or channel of the interface.";
     case RI_LEVEL: return "How loud the input comes in. 80 is as it is.";
     case RI_SLOT: return "B / X: the effect here. R2 + B / X: how much of it. SYMP and AURA are tuned to the drone's notes. DELAY, "
