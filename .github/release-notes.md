@@ -4,6 +4,13 @@ Jaffedrone for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS.
 `Jaffedrone-mustardos-brickpro.muxapp` (Brick Pro) into the `ARCHIVE` folder of the first SD card, install it
 from **Applications → Archive Manager**, then open **Applications → Jaffedrone**.
 
+**New in 1.7: up to four USB interfaces at once**
+- **OUTPUT 2 to 4 and INPUT 2 to 4**, on the audio pop-up's **MORE** page (hold MENU), join more interfaces to the first, on a powered hub
+  (BrickIO 0.13.0).
+- Two ROUTING presets are made for them, with the mix on 1-2: **TWO OUTS** puts strings 1-5 on 3-4, and **FOUR OUTS** strings 1 and 2 on
+  3-4, strings 3 and 4 on 5-6 and string 5 on 7-8. The strings' own outputs are dry, and they stay in the mix too.
+- Not yet tried on a Brick with several real interfaces.
+
 **Fixed in 1.6.1**
 - **No feedback with no interface plugged in.** An input switched on in the routing could take Jaffedrone's own output. With no USB interface
   there is now no input, unless you choose one by name (BrickIO 0.10.2).

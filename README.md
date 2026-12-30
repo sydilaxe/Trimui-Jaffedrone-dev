@@ -7,7 +7,7 @@ for meditation.
 
 **Manual:** [docs/Jaffedrone-Manual.pdf](docs/Jaffedrone-Manual.pdf) shows each command on a drawing of the Brick, with the app's screens (`make manual` rebuilds it). Each [release](../../releases) also has it as a download of its own.
 
-**Latest release:** [v1.6.1](../../releases/tag/v1.6.1) · [all releases](../../releases)
+**Latest release:** [v1.7](../../releases/tag/v1.7) · [all releases](../../releases)
 
 ## Install
 
